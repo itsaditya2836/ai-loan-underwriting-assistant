@@ -41,7 +41,7 @@ STREAMLIT_AUTH_REQUIRED=true .venv/bin/streamlit run app/main.py --server.port 8
 - **Disclose:** All 100 profiles (`APP0001`–`APP0100`) and 30 PDF packages are **100% synthetic**—zero real PII or bank records.
 
 ### Step 2 — Present System Architecture (1:00)
-- **Show:** Architecture diagram in [`PROJECT_ARCHITECTURE.md`](PROJECT_ARCHITECTURE.md).
+- **Show:** Architecture diagram in [`PROJECT_ARCHITECTURE.md`](../architecture/PROJECT_ARCHITECTURE.md).
 - **Explain:** Multi-agent sequential orchestration flows from Document Intake -> Eligibility -> Fraud/Consistency -> ML Risk -> 7-tier Fail-Closed Decision Engine -> Append-Only SQLite Audit Trail -> Human Underwriter Review, protected by Argon2id/JWT RBAC in FastAPI.
 
 ### Step 3 — Launch Services & Confirm Clean Health (0:30)
