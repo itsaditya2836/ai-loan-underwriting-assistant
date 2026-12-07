@@ -25,13 +25,18 @@ from app.schemas.underwriting import (
     OrchestrationStatus,
     UnderwritingAnalysisResult,
 )
+from scripts.synthetic_evaluation import synthetic_evaluation_dossiers
 
 TOTAL_APPLICANTS = 30
 
 
 def evaluate_orchestrator() -> Dict[str, Any]:
     """Execute and evaluate UnderwritingOrchestrator across APP0001 to APP0030."""
-    orchestrator = UnderwritingOrchestrator()
+    with synthetic_evaluation_dossiers() as sources:
+        return _evaluate_orchestrator(UnderwritingOrchestrator(**sources))
+
+
+def _evaluate_orchestrator(orchestrator: UnderwritingOrchestrator) -> Dict[str, Any]:
 
     cohorts: Dict[str, Dict[str, Any]] = {
         "Normal / Consistent (01-05)": {

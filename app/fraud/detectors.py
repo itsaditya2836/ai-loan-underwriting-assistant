@@ -118,8 +118,16 @@ class CrossDocumentAnomalyDetector:
             self._check_identity_consistency(declared_data, doc_fields_by_type)
         )
         flags.extend(self._check_income_consistency(declared_data, doc_fields_by_type))
-        flags.extend(self._check_liability_consistency(declared_data, doc_fields))
-        flags.extend(self._check_balance_consistency(declared_data, doc_fields))
+        flags.extend(
+            self._check_liability_consistency(
+                declared_data, doc_fields, doc_fields_by_type=doc_fields_by_type
+            )
+        )
+        flags.extend(
+            self._check_balance_consistency(
+                declared_data, doc_fields, doc_fields_by_type=doc_fields_by_type
+            )
+        )
         flags.extend(
             self._check_employer_consistency(declared_data, doc_fields_by_type)
         )
@@ -380,42 +388,141 @@ class CrossDocumentAnomalyDetector:
                     )
                     break
 
+        # 5. Applicant intake profile vs submitted Loan Application Form PDF (single-doc or supporting-doc-masked divergence)
+        if (
+            declared.get("_from_applicant_profile")
+            and decl_income is not None
+            and not flags
+        ):
+            decl_val = float(decl_income)
+            for app_doc in doc_fields_by_type.get("loan_application", []):
+                ef_app = next(
+                    (
+                        app_doc.get(k)
+                        for k in (
+                            "monthly_income",
+                            "declared_monthly_income",
+                            "net_income",
+                        )
+                        if _is_usable_field(app_doc.get(k))
+                    ),
+                    None,
+                )
+                if ef_app is None:
+                    continue
+                app_val = float(ef_app.value)
+                denom = max(abs(decl_val), abs(app_val), 1.0)
+                pct_diff = (abs(decl_val - app_val) / denom) * 100.0
+                if pct_diff > thresh:
+                    sev = (
+                        AnomalySeverity.HIGH
+                        if pct_diff >= 30.0
+                        else AnomalySeverity.MEDIUM
+                    )
+                    flags.append(
+                        AnomalyFlag(
+                            rule_id="ANOM-INC-001",
+                            anomaly_type="INCOME_MISMATCH",
+                            severity=sev,
+                            description=(
+                                f"Income discrepancy between applicant intake declaration (INR {decl_val:,.2f}) "
+                                f"and submitted loan application document (INR {app_val:,.2f}) by {pct_diff:.1f}%."
+                            ),
+                            expected_value=f"Applicant Profile: INR {decl_val:,.2f}",
+                            observed_value=f"Loan Application PDF: INR {app_val:,.2f}",
+                            source_documents=[
+                                "applicant_profile",
+                                ef_app.source_document or "loan_application",
+                            ],
+                            evidence=f"Loan application income excerpt: '{ef_app.evidence}'",
+                        )
+                    )
+                    break
+
         return flags
 
     def _check_liability_consistency(
         self,
         declared: Dict[str, Any],
         doc_fields: Dict[str, Dict[str, ExtractedField]],
+        *,
+        doc_fields_by_type: Optional[Dict[str, List[Dict[str, ExtractedField]]]] = None,
     ) -> List[AnomalyFlag]:
-        """Check for undisclosed recurring liabilities observed in bank statements (ANOM-FIN-001)."""
+        """Check for undisclosed recurring liabilities in bank statements and application forms (ANOM-FIN-001)."""
         flags: List[AnomalyFlag] = []
         decl_emi = float(declared.get("existing_emi") or 0.0)
 
-        bank_fields = doc_fields.get("bank_statement", {})
-        ef_emi = bank_fields.get("emi_debit")
-        if _is_usable_field(ef_emi):
-            observed_emi = float(ef_emi.value)
-            undisclosed_amount = observed_emi - decl_emi
-            if undisclosed_amount > self.config.undisclosed_emi_threshold_inr:
-                flags.append(
-                    AnomalyFlag(
-                        rule_id="ANOM-FIN-001",
-                        anomaly_type="UNDISCLOSED_LIABILITY",
-                        severity=AnomalySeverity.HIGH,
-                        description=(
-                            f"Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring "
-                            f"loan EMI debits (INR {observed_emi:,.2f}) exceeding declared existing obligations "
-                            f"(INR {decl_emi:,.2f}) by INR {undisclosed_amount:,.2f}."
-                        ),
-                        expected_value=f"Declared EMI: INR {decl_emi:,.2f}",
-                        observed_value=f"Bank EMI Debits: INR {observed_emi:,.2f}",
-                        source_documents=[
-                            "loan_application",
-                            ef_emi.source_document or "bank_statement",
-                        ],
-                        evidence=f"Bank statement debit transaction: '{ef_emi.evidence}'",
+        bank_docs = (
+            doc_fields_by_type.get("bank_statement", [])
+            if doc_fields_by_type is not None
+            else [doc_fields.get("bank_statement", {})]
+        )
+        for bank_fields in bank_docs:
+            ef_emi = bank_fields.get("emi_debit")
+            if _is_usable_field(ef_emi):
+                observed_emi = float(ef_emi.value)
+                undisclosed_amount = observed_emi - decl_emi
+                if undisclosed_amount > self.config.undisclosed_emi_threshold_inr:
+                    flags.append(
+                        AnomalyFlag(
+                            rule_id="ANOM-FIN-001",
+                            anomaly_type="UNDISCLOSED_LIABILITY",
+                            severity=AnomalySeverity.HIGH,
+                            description=(
+                                f"Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring "
+                                f"loan EMI debits (INR {observed_emi:,.2f}) exceeding declared existing obligations "
+                                f"(INR {decl_emi:,.2f}) by INR {undisclosed_amount:,.2f}."
+                            ),
+                            expected_value=f"Declared EMI: INR {decl_emi:,.2f}",
+                            observed_value=f"Bank EMI Debits: INR {observed_emi:,.2f}",
+                            source_documents=[
+                                "loan_application",
+                                ef_emi.source_document or "bank_statement",
+                            ],
+                            evidence=f"Bank statement debit transaction: '{ef_emi.evidence}'",
+                        )
                     )
+                    break
+
+        if not flags and declared.get("_from_applicant_profile"):
+            app_docs = (
+                doc_fields_by_type.get("loan_application", [])
+                if doc_fields_by_type is not None
+                else [doc_fields.get("loan_application", {})]
+            )
+            for app_fields in app_docs:
+                ef_app_emi = next(
+                    (
+                        app_fields.get(k)
+                        for k in ("existing_emi", "declared_existing_emi")
+                        if _is_usable_field(app_fields.get(k))
+                    ),
+                    None,
                 )
+                if ef_app_emi is None:
+                    continue
+                obs_app_emi = float(ef_app_emi.value)
+                diff_emi = abs(obs_app_emi - decl_emi)
+                if diff_emi > self.config.undisclosed_emi_threshold_inr:
+                    flags.append(
+                        AnomalyFlag(
+                            rule_id="ANOM-FIN-001",
+                            anomaly_type="UNDISCLOSED_LIABILITY",
+                            severity=AnomalySeverity.HIGH,
+                            description=(
+                                f"Liability discrepancy between applicant intake declaration (INR {decl_emi:,.2f}) "
+                                f"and submitted loan application document (INR {obs_app_emi:,.2f}) by INR {diff_emi:,.2f}."
+                            ),
+                            expected_value=f"Applicant Profile EMI: INR {decl_emi:,.2f}",
+                            observed_value=f"Loan Application PDF EMI: INR {obs_app_emi:,.2f}",
+                            source_documents=[
+                                "applicant_profile",
+                                ef_app_emi.source_document or "loan_application",
+                            ],
+                            evidence=f"Loan application EMI excerpt: '{ef_app_emi.evidence}'",
+                        )
+                    )
+                    break
 
         return flags
 
@@ -423,27 +530,87 @@ class CrossDocumentAnomalyDetector:
         self,
         declared: Dict[str, Any],
         doc_fields: Dict[str, Dict[str, ExtractedField]],
+        *,
+        doc_fields_by_type: Optional[Dict[str, List[Dict[str, ExtractedField]]]] = None,
     ) -> List[AnomalyFlag]:
-        """Check for bank balance discrepancies between declared and closing balance (ANOM-FIN-002)."""
+        """Check for bank balance discrepancies across profile, application form, and closing balance (ANOM-FIN-002)."""
         flags: List[AnomalyFlag] = []
         decl_bal = float(declared.get("bank_balance") or 0.0)
-        if decl_bal <= 0:
-            return flags
 
-        bank_fields = doc_fields.get("bank_statement", {})
-        ef_bal = bank_fields.get("closing_balance")
-        if _is_usable_field(ef_bal):
-            observed_bal = float(ef_bal.value)
-            if decl_bal > observed_bal:
-                shortfall = decl_bal - observed_bal
-                pct_shortfall = (shortfall / decl_bal) * 100.0
+        if decl_bal > 0:
+            bank_docs = (
+                doc_fields_by_type.get("bank_statement", [])
+                if doc_fields_by_type is not None
+                else [doc_fields.get("bank_statement", {})]
+            )
+            for bank_fields in bank_docs:
+                ef_bal = bank_fields.get("closing_balance")
+                if _is_usable_field(ef_bal):
+                    observed_bal = float(ef_bal.value)
+                    if decl_bal > observed_bal:
+                        shortfall = decl_bal - observed_bal
+                        pct_shortfall = (shortfall / decl_bal) * 100.0
+                        if (
+                            pct_shortfall
+                            > self.config.balance_discrepancy_threshold_pct
+                            and shortfall > self.config.balance_discrepancy_min_inr
+                        ):
+                            sev = (
+                                AnomalySeverity.HIGH
+                                if pct_shortfall >= 50.0
+                                else AnomalySeverity.MEDIUM
+                            )
+                            flags.append(
+                                AnomalyFlag(
+                                    rule_id="ANOM-FIN-002",
+                                    anomaly_type="BALANCE_MISMATCH",
+                                    severity=sev,
+                                    description=(
+                                        f"Bank balance inconsistency detected: Declared bank balance (INR {decl_bal:,.2f}) "
+                                        f"materially exceeds verified statement closing balance (INR {observed_bal:,.2f}) "
+                                        f"by {pct_shortfall:.1f}% (Shortfall: INR {shortfall:,.2f})."
+                                    ),
+                                    expected_value=f"Declared Balance: INR {decl_bal:,.2f}",
+                                    observed_value=f"Verified Closing Balance: INR {observed_bal:,.2f}",
+                                    source_documents=[
+                                        "loan_application",
+                                        ef_bal.source_document or "bank_statement",
+                                    ],
+                                    evidence=f"Bank statement balance excerpt: '{ef_bal.evidence}'",
+                                )
+                            )
+                            break
+
+        if not flags and declared.get("_from_applicant_profile"):
+            app_docs = (
+                doc_fields_by_type.get("loan_application", [])
+                if doc_fields_by_type is not None
+                else [doc_fields.get("loan_application", {})]
+            )
+            for app_fields in app_docs:
+                ef_app_bal = next(
+                    (
+                        app_fields.get(k)
+                        for k in ("bank_balance", "declared_bank_balance")
+                        if _is_usable_field(app_fields.get(k))
+                    ),
+                    None,
+                )
+                if ef_app_bal is None:
+                    continue
+                obs_app_bal = float(ef_app_bal.value)
+                if decl_bal <= 0 and obs_app_bal <= 0:
+                    continue
+                diff_bal = abs(decl_bal - obs_app_bal)
+                denom = max(abs(decl_bal), abs(obs_app_bal), 1.0)
+                pct_diff = (diff_bal / denom) * 100.0
                 if (
-                    pct_shortfall > self.config.balance_discrepancy_threshold_pct
-                    and shortfall > self.config.balance_discrepancy_min_inr
+                    pct_diff > self.config.balance_discrepancy_threshold_pct
+                    and diff_bal > self.config.balance_discrepancy_min_inr
                 ):
                     sev = (
                         AnomalySeverity.HIGH
-                        if pct_shortfall >= 50.0
+                        if pct_diff >= 50.0
                         else AnomalySeverity.MEDIUM
                     )
                     flags.append(
@@ -452,19 +619,20 @@ class CrossDocumentAnomalyDetector:
                             anomaly_type="BALANCE_MISMATCH",
                             severity=sev,
                             description=(
-                                f"Bank balance inconsistency detected: Declared bank balance (INR {decl_bal:,.2f}) "
-                                f"materially exceeds verified statement closing balance (INR {observed_bal:,.2f}) "
-                                f"by {pct_shortfall:.1f}% (Shortfall: INR {shortfall:,.2f})."
+                                f"Bank balance inconsistency between applicant intake declaration (INR {decl_bal:,.2f}) "
+                                f"and submitted loan application document (INR {obs_app_bal:,.2f}) "
+                                f"by {pct_diff:.1f}% (Difference: INR {diff_bal:,.2f})."
                             ),
-                            expected_value=f"Declared Balance: INR {decl_bal:,.2f}",
-                            observed_value=f"Verified Closing Balance: INR {observed_bal:,.2f}",
+                            expected_value=f"Applicant Profile Balance: INR {decl_bal:,.2f}",
+                            observed_value=f"Loan Application PDF Balance: INR {obs_app_bal:,.2f}",
                             source_documents=[
-                                "loan_application",
-                                ef_bal.source_document or "bank_statement",
+                                "applicant_profile",
+                                ef_app_bal.source_document or "loan_application",
                             ],
-                            evidence=f"Bank statement balance excerpt: '{ef_bal.evidence}'",
+                            evidence=f"Loan application balance excerpt: '{ef_app_bal.evidence}'",
                         )
                     )
+                    break
 
         return flags
 
@@ -560,6 +728,7 @@ class CrossDocumentAnomalyDetector:
                 "monthly_income": applicant_profile.monthly_income,
                 "existing_emi": applicant_profile.existing_emi,
                 "bank_balance": applicant_profile.bank_balance,
+                "_from_applicant_profile": True,
             }
 
         if isinstance(target, DocumentPackageResult):
@@ -572,27 +741,34 @@ class CrossDocumentAnomalyDetector:
                 doc_fields_by_type.setdefault(doc.document_type, []).append(fields_copy)
 
             app_fields = doc_fields.get("loan_application", {})
-            if _is_usable_field(app_fields.get("applicant_name")):
+            if not str(declared_data.get("name") or "").strip() and _is_usable_field(
+                app_fields.get("applicant_name")
+            ):
                 declared_data["name"] = app_fields["applicant_name"].value
-            if _is_usable_field(app_fields.get("monthly_income")):
-                declared_data["monthly_income"] = app_fields["monthly_income"].value
-            elif _is_usable_field(app_fields.get("declared_monthly_income")):
-                declared_data["monthly_income"] = app_fields[
-                    "declared_monthly_income"
-                ].value
-            if _is_usable_field(app_fields.get("existing_emi")):
-                declared_data["existing_emi"] = app_fields["existing_emi"].value
-            elif _is_usable_field(app_fields.get("declared_existing_emi")):
-                declared_data["existing_emi"] = app_fields[
-                    "declared_existing_emi"
-                ].value
-            if _is_usable_field(app_fields.get("bank_balance")):
-                declared_data["bank_balance"] = app_fields["bank_balance"].value
-            elif _is_usable_field(app_fields.get("declared_bank_balance")):
-                declared_data["bank_balance"] = app_fields[
-                    "declared_bank_balance"
-                ].value
-            if _is_usable_field(app_fields.get("employer_name")):
+            if declared_data.get("monthly_income") is None:
+                if _is_usable_field(app_fields.get("monthly_income")):
+                    declared_data["monthly_income"] = app_fields["monthly_income"].value
+                elif _is_usable_field(app_fields.get("declared_monthly_income")):
+                    declared_data["monthly_income"] = app_fields[
+                        "declared_monthly_income"
+                    ].value
+            if declared_data.get("existing_emi") is None:
+                if _is_usable_field(app_fields.get("existing_emi")):
+                    declared_data["existing_emi"] = app_fields["existing_emi"].value
+                elif _is_usable_field(app_fields.get("declared_existing_emi")):
+                    declared_data["existing_emi"] = app_fields[
+                        "declared_existing_emi"
+                    ].value
+            if declared_data.get("bank_balance") is None:
+                if _is_usable_field(app_fields.get("bank_balance")):
+                    declared_data["bank_balance"] = app_fields["bank_balance"].value
+                elif _is_usable_field(app_fields.get("declared_bank_balance")):
+                    declared_data["bank_balance"] = app_fields[
+                        "declared_bank_balance"
+                    ].value
+            if not str(
+                declared_data.get("employer_name") or ""
+            ).strip() and _is_usable_field(app_fields.get("employer_name")):
                 declared_data["employer_name"] = app_fields["employer_name"].value
 
         elif isinstance(target, Applicant):

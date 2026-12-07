@@ -130,9 +130,12 @@ def enforce_not_self_review(
         MakerCheckerError: If reviewer and submitter are the same user.
     """
     if submitter_user_id and reviewer_user_id and reviewer_user_id == submitter_user_id:
+        op_phrase = operation.strip()
+        suffix = "" if "their own" in op_phrase.lower() else " their own submission"
+        op_phrase = operation.strip()
+        suffix = "" if "their own" in op_phrase.lower() else " their own submission"
         raise MakerCheckerError(
-            f"Maker-Checker violation: User '{reviewer_user_id}' cannot {operation} "
-            f"their own submission."
+            f"Maker-Checker violation: User '{reviewer_user_id}' cannot {op_phrase}{suffix}."
         )
 
 

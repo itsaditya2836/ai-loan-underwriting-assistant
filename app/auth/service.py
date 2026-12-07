@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, inspect, select, text, update
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from app.auth.models import (
     Role,
@@ -64,15 +64,6 @@ def _get_engine() -> Engine:
 def reset_engine() -> None:
     """Reset engine cache (for testing with temporary databases)."""
     _shared_reset_engine()
-
-
-def _normalize_utc(dt: Optional[datetime]) -> Optional[datetime]:
-    """Normalize naive datetimes (e.g., from SQLite) to UTC-aware datetimes."""
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
 
 
 def init_auth_tables(engine: Optional[Engine] = None) -> None:
@@ -331,95 +322,97 @@ class AuthService:
         if not user_id:
             raise AuthenticationError("Invalid refresh token claims.")
 
-        tok_hash = hash_token(refresh_tok)
-        with self.engine.connect() as conn:
-            row = conn.execute(
-                select(refresh_tokens_table).where(
-                    refresh_tokens_table.c.token_hash == tok_hash
-                )
-            ).fetchone()
-
-        if row is None:
-            raise AuthenticationError("Refresh token not found or revoked.")
-
-        mapping = row._mapping
-        # Reuse detection: an already-revoked token was re-presented -> revoke full session family!
-        if bool(mapping["revoked"]):
-            logger.warning(
-                "Refresh token reuse detected for user '%s'; revoking all active sessions.",
-                user_id,
-            )
-            self.logout(str(user_id))
-            raise AuthenticationError("Refresh token not found or revoked.")
-
-        expires_at = _normalize_utc(mapping.get("expires_at"))
-        if expires_at is not None and expires_at <= datetime.now(timezone.utc):
-            with self.engine.begin() as conn:
-                conn.execute(
-                    update(refresh_tokens_table)
-                    .where(refresh_tokens_table.c.token_hash == tok_hash)
-                    .values(revoked=True)
-                )
-            raise AuthenticationError("Invalid or expired refresh token.")
-
-        # Revoke old refresh token (single-use rotation)
+        token_hash = hash_token(refresh_tok)
+        now = datetime.now(timezone.utc)
+        target = (refresh_tokens_table.c.token_hash == token_hash) & (
+            refresh_tokens_table.c.user_id == str(user_id)
+        )
         with self.engine.begin() as conn:
-            conn.execute(
+            # The first statement acquires the writer lock. Only one transaction
+            # can consume a live predecessor, even across SQLite connections.
+            consumed = conn.execute(
                 update(refresh_tokens_table)
-                .where(refresh_tokens_table.c.token_hash == tok_hash)
+                .where(
+                    target,
+                    refresh_tokens_table.c.revoked.is_(False),
+                    refresh_tokens_table.c.expires_at > now,
+                )
                 .values(revoked=True)
+            ).rowcount
+            if consumed == 1:
+                account = (
+                    conn.execute(
+                        select(users_table).where(users_table.c.user_id == str(user_id))
+                    )
+                    .mappings()
+                    .first()
+                )
+                if account is None or not account["is_active"] or account["is_locked"]:
+                    raise AuthenticationError("User account not found or deactivated.")
+                if int(claims.get("ver", 0)) != account["token_version"]:
+                    raise AuthenticationError("Session has been revoked.")
+                new_access = create_access_token(
+                    {
+                        "sub": str(user_id),
+                        "username": account["username"],
+                        "role": account["role"],
+                        "ver": account["token_version"],
+                    }
+                )
+                new_refresh = create_refresh_token(
+                    {"sub": str(user_id), "ver": account["token_version"]}
+                )
+                self._insert_refresh_token(
+                    conn,
+                    str(user_id),
+                    new_refresh,
+                    timedelta(days=settings.refresh_token_expire_days),
+                )
+                return TokenPair(
+                    access_token=new_access,
+                    refresh_token=new_refresh,
+                    expires_in=settings.access_token_expire_minutes * 60,
+                )
+
+            predecessor = conn.execute(
+                select(refresh_tokens_table.c.revoked).where(target)
+            ).scalar_one_or_none()
+            if predecessor:
+                # Concurrent reuse follows the same policy as sequential replay.
+                self._revoke_sessions(conn, str(user_id))
+                logger.warning("Refresh token reuse detected; sessions revoked.")
+            elif predecessor is not None:
+                conn.execute(
+                    update(refresh_tokens_table).where(target).values(revoked=True)
+                )
+
+        if predecessor is not None and not predecessor:
+            raise AuthenticationError("Invalid or expired refresh token.")
+        raise AuthenticationError("Refresh token not found or revoked.")
+
+    @staticmethod
+    def _revoke_sessions(conn: Connection, user_id: str) -> None:
+        conn.execute(
+            update(refresh_tokens_table)
+            .where(
+                refresh_tokens_table.c.user_id == user_id,
+                refresh_tokens_table.c.revoked.is_(False),
             )
-
-        user = self.get_user_by_id(str(user_id))
-        if user is None or not user.is_active or user.is_locked:
-            raise AuthenticationError("User account not found or deactivated.")
-
-        token_ver = int(claims.get("ver", 0))
-        if token_ver != user.token_version:
-            raise AuthenticationError("Session has been revoked.")
-
-        new_access = create_access_token(
-            {
-                "sub": user.user_id,
-                "username": user.username,
-                "role": user.role.value,
-                "ver": user.token_version,
-            }
+            .values(revoked=True)
         )
-        new_refresh = create_refresh_token(
-            {"sub": user.user_id, "ver": user.token_version}
-        )
-        self._store_refresh_token(
-            user.user_id,
-            new_refresh,
-            timedelta(days=settings.refresh_token_expire_days),
-        )
-
-        return TokenPair(
-            access_token=new_access,
-            refresh_token=new_refresh,
-            expires_in=settings.access_token_expire_minutes * 60,
+        conn.execute(
+            update(users_table)
+            .where(users_table.c.user_id == user_id)
+            .values(
+                token_version=users_table.c.token_version + 1,
+                updated_at=datetime.now(timezone.utc),
+            )
         )
 
     def logout(self, user_id: str) -> None:
-        """Revoke all refresh tokens and increment token_version to invalidate active access tokens."""
+        """Revoke all refresh tokens and invalidate existing access tokens."""
         with self.engine.begin() as conn:
-            conn.execute(
-                update(refresh_tokens_table)
-                .where(
-                    (refresh_tokens_table.c.user_id == user_id)
-                    & (refresh_tokens_table.c.revoked == False)  # noqa: E712
-                )
-                .values(revoked=True)
-            )
-            conn.execute(
-                update(users_table)
-                .where(users_table.c.user_id == user_id)
-                .values(
-                    token_version=users_table.c.token_version + 1,
-                    updated_at=datetime.now(timezone.utc),
-                )
-            )
+            self._revoke_sessions(conn, user_id)
         logger.info("Revoked all active sessions/tokens for user '%s'.", user_id)
 
     def get_current_user(self, token: str) -> User:
@@ -483,22 +476,25 @@ class AuthService:
         token: str,
         expires_delta: timedelta,
     ) -> None:
-        """Store hashed refresh token in the database."""
-        token_id = f"RT-{uuid.uuid4().hex[:12]}"
-        tok_hash = hash_token(token)
-        expires_at = datetime.now(timezone.utc) + expires_delta
-
+        """Store a hashed refresh token issued at login."""
         with self.engine.begin() as conn:
-            conn.execute(
-                refresh_tokens_table.insert().values(
-                    token_id=token_id,
-                    user_id=user_id,
-                    token_hash=tok_hash,
-                    expires_at=expires_at,
-                    revoked=False,
-                    created_at=datetime.now(timezone.utc),
-                )
+            self._insert_refresh_token(conn, user_id, token, expires_delta)
+
+    @staticmethod
+    def _insert_refresh_token(
+        conn: Connection, user_id: str, token: str, expires_delta: timedelta
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        conn.execute(
+            refresh_tokens_table.insert().values(
+                token_id=f"RT-{uuid.uuid4().hex[:12]}",
+                user_id=user_id,
+                token_hash=hash_token(token),
+                expires_at=now + expires_delta,
+                revoked=False,
+                created_at=now,
             )
+        )
 
     def _record_login_attempt(
         self,

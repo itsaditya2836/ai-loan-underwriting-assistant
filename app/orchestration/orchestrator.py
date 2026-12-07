@@ -19,15 +19,23 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from app.agents.document_agent import DocumentIntakeAgent
 from app.agents.eligibility_agent import EligibilityAgent
 from app.agents.fraud_agent import FraudAnomalyAgent
 from app.agents.risk_agent import RiskAgent
+from app.database.workflow_store import resolve_sqlite_db_path
 from app.document_processing.document_package import (
     SALARIED_REQUIRED_DOCS,
     SELF_EMPLOYED_REQUIRED_DOCS,
+)
+from app.document_processing.dossier import (
+    DossierIntegrityError,
+    bind_snapshot_provenance,
+    dossier_directory,
+    verified_dossier,
 )
 from app.orchestration.consistency import (
     AUTHORITATIVE_SOURCES,
@@ -53,6 +61,7 @@ from app.schemas.underwriting import (
     UnderwritingAnalysisResult,
 )
 from app.utils.helpers import get_logger
+from config.settings import get_settings
 
 if TYPE_CHECKING:
     from app.agents.decision_agent import DecisionReasoningAgent
@@ -84,7 +93,7 @@ class UnderwritingOrchestrator:
         self.risk_agent = risk_agent or RiskAgent()
         self.fraud_agent = fraud_agent or FraudAnomalyAgent()
         self.applicants_data_path = applicants_data_path or DEFAULT_APPLICANTS_JSON
-        self.documents_dir = documents_dir or DEFAULT_DOCUMENTS_DIR
+        self.documents_dir = documents_dir or get_settings().documents_base_dir
         self.pipeline_version = pipeline_version
         self._applicant_cache: Optional[Dict[str, Dict[str, Any]]] = None
 
@@ -97,6 +106,8 @@ class UnderwritingOrchestrator:
         self,
         application_id: str,
         package_dir: Optional[str] = None,
+        *,
+        staged_documents: Optional[Dict[str, tuple[int, str]]] = None,
     ) -> UnderwritingAnalysisResult:
         """Execute the deterministic analytical underwriting pipeline for application_id."""
         pipeline_start_utc = datetime.now(timezone.utc)
@@ -142,7 +153,13 @@ class UnderwritingOrchestrator:
         # -------------------------------------------------------------------
         # Step 1: Document Processing (DocumentIntakeAgent)
         # -------------------------------------------------------------------
-        doc_dir = package_dir or os.path.join(self.documents_dir, application_id)
+        canonical = dossier_directory(self.documents_dir, application_id)
+        directory = Path(os.path.abspath(package_dir)) if package_dir else canonical
+        if staged_documents is None and directory != canonical and directory.exists():
+            raise DossierIntegrityError(
+                "The dossier location does not belong to this application."
+            )
+        doc_dir = str(directory)
         doc_status = AgentExecutionStatus(
             agent_name="document_agent",
             status=AgentStatus.RUNNING,
@@ -151,9 +168,19 @@ class UnderwritingOrchestrator:
         )
         doc_start_perf = time.perf_counter()
         try:
-            raw_doc_res = self.document_agent.process_package(
-                applicant_id=application_id, package_dir=doc_dir
-            )
+            with verified_dossier(
+                directory,
+                application_id,
+                resolve_sqlite_db_path(),
+                expected=staged_documents,
+            ) as (snapshot, _):
+                raw_doc_res = bind_snapshot_provenance(
+                    self.document_agent.process_package(
+                        applicant_id=application_id, package_dir=snapshot
+                    ),
+                    snapshot,
+                    doc_dir,
+                )
             document_result = validate_document_output(raw_doc_res, application_id)
             doc_duration = (time.perf_counter() - doc_start_perf) * 1000.0
             doc_status.completed_at = datetime.now(timezone.utc)
@@ -204,6 +231,8 @@ class UnderwritingOrchestrator:
                 len(document_result.documents_found),
                 len(document_result.documents_missing),
             )
+        except DossierIntegrityError:
+            raise
         except Exception as exc:
             doc_duration = (time.perf_counter() - doc_start_perf) * 1000.0
             document_result = None
@@ -558,6 +587,8 @@ class UnderwritingOrchestrator:
         applicant: Applicant,
         documents: Optional[List[Document]] = None,
         package_dir: Optional[str] = None,
+        *,
+        staged_documents: Optional[Dict[str, tuple[int, str]]] = None,
     ) -> UnderwritingAnalysisResult:
         """Execute underwriting pipeline for a pre-loaded Applicant domain model."""
         if self._applicant_cache is None:
@@ -566,7 +597,9 @@ class UnderwritingOrchestrator:
             self._applicant_cache[applicant.applicant_id] = applicant.model_dump()
 
         return self.process(
-            application_id=applicant.applicant_id, package_dir=package_dir
+            application_id=applicant.applicant_id,
+            package_dir=package_dir,
+            staged_documents=staged_documents,
         )
 
     # -----------------------------------------------------------------------

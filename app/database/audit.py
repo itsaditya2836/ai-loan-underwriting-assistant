@@ -16,7 +16,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.database.db import get_database_connection
-from app.document_processing.security import mask_identifier, mask_sensitive_text
+from app.document_processing.security import (
+    mask_identifier,
+    mask_sensitive_text,
+    sanitize_processing_error,
+)
 from app.schemas.decision import DecisionReasoningResult
 from app.schemas.underwriting import UnderwritingAnalysisResult
 from app.utils.helpers import get_logger
@@ -63,7 +67,7 @@ def _stable_json_dumps(value: Any) -> str:
     )
 
 
-def init_audit_table() -> None:
+def init_audit_table(*, db_path: Optional[str] = None) -> None:
     """Initialize underwriting_runs table, migrate new columns safely, and create indexes."""
     create_table_sql = """
     CREATE TABLE IF NOT EXISTS underwriting_runs (
@@ -115,7 +119,11 @@ def init_audit_table() -> None:
     CREATE INDEX IF NOT EXISTS idx_runs_initiator ON underwriting_runs (initiated_by_user_id);
     """
 
-    with get_database_connection() as conn:
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(create_table_sql)
 
@@ -240,7 +248,13 @@ def _build_masked_details_snapshot(
         }
         doc_payload = {
             "processing_status": doc_res.processing_status,
-            "processing_errors": list(doc_res.processing_errors),
+            "processing_errors": [
+                sanitize_processing_error(
+                    err,
+                    known_paths=[doc_res.package_dir] if doc_res.package_dir else None,
+                )
+                for err in doc_res.processing_errors
+            ],
             "is_complete": bool(doc_res.is_complete),
             "ocr_used": bool(doc_res.ocr_used),
             "expected_documents": list(doc_res.expected_documents),
@@ -339,7 +353,11 @@ def _build_masked_details_snapshot(
                 "output_available": st.output_available,
                 "duration_ms": st.duration_ms,
                 "warnings": list(st.warnings),
-                "error": st.error,
+                "error": (
+                    mask_sensitive_text(st.error).replace("<", "[").replace(">", "]")
+                    if st.error
+                    else None
+                ),
                 "evidence_references": list(st.evidence_references),
             }
             for k, st in sorted(analysis.agent_statuses.items())
@@ -359,9 +377,12 @@ def save_underwriting_run(
     initiated_by_user_id: Optional[str] = None,
     initiated_by_username: Optional[str] = None,
     initiated_by_role: Optional[str] = None,
+    extra_snapshot_metadata: Optional[Dict[str, Any]] = None,
+    *,
+    db_path: Optional[str] = None,
 ) -> str:
     """Record an immutable underwriting analysis run into the SQLite audit trail."""
-    init_audit_table()
+    init_audit_table(db_path=db_path)
 
     app_id = analysis.application_id or decision.application_id
     now_utc = datetime.now(timezone.utc).isoformat()
@@ -435,6 +456,9 @@ def save_underwriting_run(
     conflicts = decision.consistency_conflicts or analysis.consistency_conflicts
     val_warnings = decision.validation_warnings or analysis.validation_warnings
     details_snapshot = _build_masked_details_snapshot(analysis, decision)
+    if extra_snapshot_metadata:
+        for k, v in extra_snapshot_metadata.items():
+            details_snapshot.setdefault(k, v)
     if initiated_by_user_id:
         details_snapshot["initiated_by_user_id"] = initiated_by_user_id
     if initiated_by_username:
@@ -480,7 +504,11 @@ def save_underwriting_run(
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """
 
-    with get_database_connection() as conn:
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(
             insert_sql,
@@ -538,6 +566,9 @@ def save_underwriting_run_safe(
     initiated_by_user_id: Optional[str] = None,
     initiated_by_username: Optional[str] = None,
     initiated_by_role: Optional[str] = None,
+    extra_snapshot_metadata: Optional[Dict[str, Any]] = None,
+    *,
+    db_path: Optional[str] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Persist audit run without masking persistence failures behind exceptions.
 
@@ -553,6 +584,8 @@ def save_underwriting_run_safe(
             initiated_by_user_id=initiated_by_user_id,
             initiated_by_username=initiated_by_username,
             initiated_by_role=initiated_by_role,
+            extra_snapshot_metadata=extra_snapshot_metadata,
+            db_path=db_path,
         )
         return saved_id, None
     except Exception as exc:
@@ -576,6 +609,8 @@ def get_audit_runs(
     application_id_prefix: Optional[str] = None,
     initiated_by_user_id: Optional[str] = None,
     limit: int = 200,
+    *,
+    offset: int = 0,
 ) -> List[Dict[str, Any]]:
     """Retrieve filtered historical underwriting runs from the audit database."""
     init_audit_table()
@@ -611,14 +646,14 @@ def get_audit_runs(
         query += " AND initiated_by_user_id = ?"
         params.append(initiated_by_user_id)
 
-    query += " ORDER BY timestamp DESC LIMIT ?"
-    params.append(limit)
+    query += " ORDER BY timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
+    params.extend((limit, offset))
 
     with get_database_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(query, params)
         rows = cursor.fetchall()
-        return [_row_to_dict(r) for r in rows]
+        return _rows_to_enriched_dicts(rows, conn=conn)
 
 
 def get_latest_runs_per_application(
@@ -629,24 +664,26 @@ def get_latest_runs_per_application(
 
     where_clause = "WHERE pipeline_status != 'FAILED'" if exclude_failed else ""
     query = f"""
-    SELECT r.*
-    FROM underwriting_runs r
-    INNER JOIN (
-        SELECT application_id, MAX(timestamp) AS max_ts
+    WITH ranked AS (
+        SELECT rowid AS run_rowid,
+               ROW_NUMBER() OVER (
+                   PARTITION BY application_id
+                   ORDER BY timestamp DESC, rowid DESC
+               ) AS position
         FROM underwriting_runs
         {where_clause}
-        GROUP BY application_id
-    ) latest
-        ON r.application_id = latest.application_id
-       AND r.timestamp = latest.max_ts
-    GROUP BY r.application_id
-    ORDER BY r.timestamp DESC
+    )
+    SELECT r.*
+    FROM ranked
+    JOIN underwriting_runs r ON r.rowid = ranked.run_rowid
+    WHERE ranked.position = 1
+    ORDER BY r.timestamp DESC, r.rowid DESC
     LIMIT ?;
     """
     with get_database_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(query, (limit,))
-        return [_row_to_dict(row) for row in cursor.fetchall()]
+        return _rows_to_enriched_dicts(cursor.fetchall(), conn=conn)
 
 
 def get_audit_daily_trends() -> List[Dict[str, Any]]:
@@ -671,17 +708,23 @@ def get_audit_daily_trends() -> List[Dict[str, Any]]:
         return [dict(r) for r in cursor.fetchall()]
 
 
-def get_audit_run_by_id(run_id: str) -> Optional[Dict[str, Any]]:
+def get_audit_run_by_id(
+    run_id: str, *, db_path: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """Retrieve full details of a specific historical underwriting run."""
-    init_audit_table()
+    init_audit_table(db_path=db_path)
 
     query = "SELECT * FROM underwriting_runs WHERE run_id = ?"
-    with get_database_connection() as conn:
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(query, (run_id,))
         row = cursor.fetchone()
         if row:
-            return _row_to_dict(row)
+            return _rows_to_enriched_dicts([row], conn=conn)[0]
     return None
 
 
@@ -843,7 +886,76 @@ def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
         d["risk_score"] = None
 
     d["human_review_required"] = bool(d.get("human_review_required", 1))
+    d.setdefault("latest_human_decision", None)
+    d.setdefault("human_review_status", "PENDING")
     return d
+
+
+def _rows_to_enriched_dicts(
+    rows: List[sqlite3.Row], *, conn: sqlite3.Connection
+) -> List[Dict[str, Any]]:
+    """Convert run rows and project latest per-run human review decisions."""
+    dicts = [_row_to_dict(r) for r in rows]
+    run_ids = [str(d["run_id"]) for d in dicts if d.get("run_id")]
+    if not run_ids:
+        return dicts
+
+    cursor = conn.cursor()
+    review_by_run: Dict[str, Tuple[Optional[str], str]] = {}
+
+    cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='human_review_events';"
+    )
+    if cursor.fetchone():
+        placeholders = ", ".join("?" for _ in run_ids)
+        cursor.execute(
+            f"""
+            SELECT source_run_id, human_decision, new_review_status
+            FROM human_review_events
+            WHERE source_run_id IN ({placeholders})
+            ORDER BY review_timestamp DESC, rowid DESC;
+            """,
+            run_ids,
+        )
+        for rev_run_id, human_decision, new_status in cursor.fetchall():
+            key = str(rev_run_id)
+            if key not in review_by_run:
+                review_by_run[key] = (
+                    str(human_decision) if human_decision is not None else None,
+                    str(new_status or "PENDING"),
+                )
+
+    missing_run_ids = [rid for rid in run_ids if rid not in review_by_run]
+    if missing_run_ids:
+        cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workflow_threads';"
+        )
+        if cursor.fetchone():
+            placeholders = ", ".join("?" for _ in missing_run_ids)
+            cursor.execute(
+                f"""
+                SELECT latest_run_id, human_review_status
+                FROM workflow_threads
+                WHERE latest_run_id IN ({placeholders})
+                ORDER BY updated_at DESC, created_at DESC;
+                """,
+                missing_run_ids,
+            )
+            missing_set = set(missing_run_ids)
+            for lat_id, thr_rev_status in cursor.fetchall():
+                st_val = str(thr_rev_status or "PENDING")
+                dec_val = st_val if st_val in {"APPROVED", "REJECTED"} else None
+                c_str = str(lat_id or "")
+                if c_str in missing_set and c_str not in review_by_run:
+                    review_by_run[c_str] = (dec_val, st_val)
+
+    for d in dicts:
+        rid = str(d.get("run_id") or "")
+        if rid in review_by_run:
+            hum_dec, hum_status = review_by_run[rid]
+            d["latest_human_decision"] = hum_dec
+            d["human_review_status"] = hum_status
+    return dicts
 
 
 __all__ = [

@@ -25,6 +25,7 @@ def isolated_ui_redesign_db(tmp_path, monkeypatch):
     """Isolate SQLite DB per test strictly via DATABASE_URL."""
     db_file = tmp_path / "ui_overhaul_test.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+    monkeypatch.setenv("STREAMLIT_AUTH_REQUIRED", "false")
     get_settings.cache_clear()
     init_db()
     yield db_file

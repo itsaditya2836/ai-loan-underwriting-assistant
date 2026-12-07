@@ -20,7 +20,9 @@ from app.integrations.kyc_provider import (
 )
 from app.integrations.llm_provider import (
     DisabledLocalLLMProvider,
+    IndividualLLMProviderHealthAdapter,
     LLMReasoningProvider,
+    MultiProviderLLMIntegrationAdapter,
 )
 from app.integrations.registry import (
     IntegrationRegistry,
@@ -36,6 +38,7 @@ __all__ = [
     "CreditBureauProvider",
     "DisabledLocalLLMProvider",
     "ExternalServiceAdapter",
+    "IndividualLLMProviderHealthAdapter",
     "IntegrationHealth",
     "IntegrationRegistry",
     "IntegrationResult",
@@ -44,6 +47,7 @@ __all__ = [
     "LLMReasoningProvider",
     "LocalSyntheticCreditBureauAdapter",
     "LocalSyntheticKYCAdapter",
+    "MultiProviderLLMIntegrationAdapter",
     "NoOpWebhookPublisher",
     "get_integration_statuses",
 ]

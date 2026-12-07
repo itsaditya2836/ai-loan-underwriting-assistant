@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import html
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import streamlit as st
 
@@ -171,28 +171,26 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
 
         /* App canvas, header & sidebar */
         .stApp,
-        [data-testid="stAppViewContainer"] {{
-            background-color: var(--bank-bg);
-            color: var(--bank-text);
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"] {{
+            background-color: var(--bank-bg) !important;
+            color: var(--bank-text) !important;
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }}
         [data-testid="stHeader"] {{
-            background-color: var(--bank-bg);
+            background-color: var(--bank-bg) !important;
         }}
         [data-testid="stSidebar"] {{
-            background-color: var(--bank-surface);
-            border-right: 1px solid var(--bank-border);
-            color: var(--bank-text);
+            background-color: #111D35 !important;
+            border-right: 1px solid rgba(148, 163, 184, 0.18);
+            color: #E7EDF8 !important;
         }}
-        [data-testid="stSidebar"] p,
-        [data-testid="stSidebar"] span,
-        [data-testid="stSidebar"] label,
-        [data-testid="stSidebar"] small {{
-            color: var(--bank-text);
+        [data-testid="stSidebar"] > div:first-child {{
+            background-color: #111D35 !important;
         }}
         .block-container {{
-            max-width: 1360px;
-            padding-top: 1.4rem;
+            max-width: 1440px;
+            padding-top: 3.1rem;
             padding-bottom: 2.5rem;
         }}
 
@@ -245,6 +243,9 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         .stNumberInput input,
         .stTextArea textarea,
         .stDateInput input,
+        [data-testid="stTextInputRootElement"],
+        [data-testid="stTextInputRootElement"] > div,
+        [data-testid="stTextInputRootElement"] button,
         [data-baseweb="input"],
         [data-baseweb="input"] > div,
         [data-baseweb="base-input"],
@@ -263,17 +264,23 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             opacity: 1 !important;
         }}
         [data-baseweb="select"],
-        [data-baseweb="select"] div {{
+        [data-baseweb="select"] div,
+        [data-testid="stSelectbox"] .react-aria-ComboBox [role="group"],
+        [data-testid="stSelectbox"] .react-aria-ComboBox input,
+        [data-testid="stSelectbox"] .react-aria-ComboBox button {{
             background-color: var(--bank-input-bg) !important;
             color: var(--bank-text) !important;
             border-color: var(--bank-border-strong) !important;
         }}
-        [data-baseweb="select"] > div {{
+        [data-baseweb="select"] > div,
+        [data-testid="stSelectbox"] .react-aria-ComboBox [role="group"] {{
             border-radius: 7px !important;
         }}
         [data-baseweb="select"] span,
         [data-baseweb="select"] input,
-        [data-baseweb="select"] svg {{
+        [data-baseweb="select"] svg,
+        [data-testid="stSelectbox"] .react-aria-ComboBox svg,
+        [data-testid="stTextInputRootElement"] svg {{
             color: var(--bank-text) !important;
             fill: var(--bank-text) !important;
         }}
@@ -284,17 +291,23 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             border-radius: 7px !important;
         }}
         [data-baseweb="popover"],
-        [data-baseweb="menu"] {{
+        [data-baseweb="menu"],
+        [data-testid="stSelectboxVirtualDropdown"],
+        [role="listbox"] {{
             background-color: var(--bank-surface) !important;
             color: var(--bank-text) !important;
             border: 1px solid var(--bank-border-strong) !important;
+            border-radius: 8px !important;
         }}
         [data-baseweb="menu"] li,
-        [data-baseweb="menu"] [role="option"] {{
+        [data-baseweb="menu"] [role="option"],
+        [role="listbox"] [role="option"] {{
             background-color: var(--bank-surface) !important;
             color: var(--bank-text) !important;
         }}
-        [data-baseweb="menu"] [role="option"]:hover {{
+        [data-baseweb="menu"] [role="option"]:hover,
+        [role="listbox"] [role="option"]:hover,
+        [role="listbox"] [role="option"][aria-selected="true"] {{
             background-color: var(--bank-surface-hover) !important;
         }}
         .stNumberInput button,
@@ -335,11 +348,13 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         }}
 
         /* Tabs */
-        button[role="tab"] {{
+        button[role="tab"],
+        [role="tab"] {{
             color: var(--bank-muted) !important;
             font-weight: 500 !important;
         }}
-        button[role="tab"][aria-selected="true"] {{
+        button[role="tab"][aria-selected="true"],
+        [role="tab"][aria-selected="true"] {{
             color: var(--bank-primary-text) !important;
             font-weight: 600 !important;
             border-bottom-color: var(--bank-primary) !important;
@@ -373,12 +388,26 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             border-color: var(--bank-primary) !important;
         }}
 
-        /* Alerts in both themes */
+        /* Alerts & Interactive Controls in both themes */
         [data-testid="stAlert"] {{
             background-color: var(--bank-surface-alt) !important;
-            border: 1px solid var(--bank-border) !important;
+            border: 1px solid var(--bank-border-strong) !important;
             color: var(--bank-text) !important;
             border-radius: 8px !important;
+        }}
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] span,
+        [data-testid="stAlert"] li {{
+            color: var(--bank-text) !important;
+        }}
+        [data-testid="stCheckbox"] label p,
+        [data-testid="stRadio"] label p,
+        [data-baseweb="tag"] {{
+            color: var(--bank-text) !important;
+        }}
+        [data-baseweb="tag"] {{
+            background-color: var(--bank-primary-soft) !important;
+            border: 1px solid var(--bank-border-strong) !important;
         }}
 
         /* ---------------- Custom Reusable Banking Primitives ---------------- */
@@ -388,13 +417,13 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             gap: 0.6rem;
             padding-bottom: 0.8rem;
             margin-bottom: 0.75rem;
-            border-bottom: 1px solid var(--bank-border);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
         }}
         .banking-brand-mark {{
             width: 32px;
             height: 32px;
             border-radius: 8px;
-            background-color: var(--bank-primary);
+            background-color: #5B5CE2;
             color: #FFFFFF;
             font-weight: 700;
             font-size: 0.85rem;
@@ -407,12 +436,12 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         .banking-brand-title {{
             font-size: 0.98rem;
             font-weight: 700;
-            color: var(--bank-text);
+            color: #F8FAFC;
             line-height: 1.2;
         }}
         .banking-brand-sub {{
             font-size: 0.72rem;
-            color: var(--bank-muted);
+            color: #9DB0CC;
             margin-top: 0.1rem;
         }}
         .banking-sidebar-section {{
@@ -420,12 +449,12 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.07em;
-            color: var(--bank-muted);
+            color: #9DB0CC;
             margin: 0.45rem 0 0.35rem 0;
         }}
         .banking-session-card {{
-            background-color: var(--bank-surface-alt);
-            border: 1px solid var(--bank-border);
+            background-color: rgba(255, 255, 255, 0.055);
+            border: 1px solid rgba(148, 163, 184, 0.16);
             border-radius: 8px;
             padding: 0.6rem 0.75rem;
             margin-bottom: 0.45rem;
@@ -433,17 +462,40 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         .banking-session-name {{
             font-size: 0.85rem;
             font-weight: 600;
-            color: var(--bank-text);
+            color: #F8FAFC;
+            overflow-wrap: anywhere;
         }}
         .banking-session-role {{
             font-size: 0.74rem;
-            color: var(--bank-muted);
+            color: #9DB0CC;
             margin-top: 0.15rem;
+            overflow-wrap: anywhere;
         }}
         .banking-sidebar-note {{
             font-size: 0.73rem;
-            color: var(--bank-muted);
+            color: #9DB0CC;
             line-height: 1.4;
+        }}
+        [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+            background-color: #5B5CE2 !important;
+            border-color: #5B5CE2 !important;
+        }}
+        [data-testid="stSidebar"] .stButton button[kind="secondary"] {{
+            background-color: rgba(255, 255, 255, 0.055) !important;
+            border-color: rgba(148, 163, 184, 0.24) !important;
+            color: #E7EDF8 !important;
+        }}
+        [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
+            color: #D9E3F2 !important;
+            font-size: 0.82rem;
+        }}
+        [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child {{
+            background-color: transparent !important;
+            border-color: #60718E !important;
+        }}
+        [data-testid="stSidebar"] [data-baseweb="radio"][aria-checked="true"] > div:first-child {{
+            background-color: #6366F1 !important;
+            border-color: #6366F1 !important;
         }}
 
         /* Page Header & Breadcrumbs */
@@ -473,11 +525,44 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             letter-spacing: -0.02em;
             line-height: 1.2;
             margin: 0;
+            overflow-wrap: anywhere;
         }}
         .banking-subtitle {{
             font-size: 0.9rem;
             color: var(--bank-text-secondary);
             margin-top: 0.25rem;
+            overflow-wrap: anywhere;
+        }}
+        .banking-case-context {{
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+            background: var(--bank-surface);
+            border: 1px solid var(--bank-border);
+            border-left: 3px solid var(--bank-primary);
+            border-radius: 8px;
+            padding: 0.7rem 0.85rem;
+            margin: 0 0 1rem 0;
+            box-shadow: var(--bank-shadow);
+        }}
+        .banking-case-id {{
+            font-size: 0.78rem;
+            color: var(--bank-primary-text);
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            overflow-wrap: anywhere;
+        }}
+        .banking-case-name {{
+            font-size: 0.9rem;
+            color: var(--bank-text);
+            font-weight: 650;
+            margin-right: 0.2rem;
+            overflow-wrap: anywhere;
+        }}
+        .banking-case-meta {{
+            color: var(--bank-muted);
+            font-size: 0.76rem;
         }}
         .banking-section-title {{
             font-size: 1rem;
@@ -726,12 +811,14 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: var(--bank-text);
             vertical-align: middle;
             font-variant-numeric: tabular-nums;
+            overflow-wrap: break-word;
+            word-break: normal;
         }}
-        .banking-table td:first-child,
-        .banking-table td:last-child {{
-            white-space: nowrap;
+        .banking-table th:first-child,
+        .banking-table td:first-child {{
+            min-width: 112px;
         }}
-        .banking-table tr:last-child td {{
+        .banking-table tbody tr:last-child td {{
             border-bottom: none;
         }}
         .banking-table tbody tr:hover {{
@@ -832,6 +919,108 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             font-size: 0.82rem;
             color: var(--bank-muted);
         }}
+
+        /* Authoritative dark-navy sidebar overrides (placed after global rules) */
+        [data-testid="stSidebar"] p,
+        [data-testid="stSidebar"] span,
+        [data-testid="stSidebar"] label,
+        [data-testid="stSidebar"] small,
+        [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
+        [data-testid="stSidebar"] [data-testid="stCheckbox"] label p,
+        [data-testid="stSidebar"] [data-testid="stRadio"] label,
+        [data-testid="stSidebar"] [data-testid="stRadio"] label p,
+        [data-testid="stSidebar"] [data-testid="stRadio"] div[data-testid="stMarkdownContainer"] p,
+        [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
+            color: #E7EDF8 !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
+            color: #B4C4DC !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stExpander"],
+        [data-testid="stSidebar"] [data-testid="stExpander"] details {{
+            background-color: #16233C !important;
+            border: 1px solid rgba(148, 163, 184, 0.28) !important;
+            border-radius: 8px !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stExpander"] details > summary,
+        [data-testid="stSidebar"] [data-testid="stExpander"] summary {{
+            background-color: #1B2B4B !important;
+            color: #F8FAFC !important;
+            border-radius: 7px !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stExpander"] details > summary:hover,
+        [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {{
+            background-color: #23365B !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stExpander"] summary p,
+        [data-testid="stSidebar"] [data-testid="stExpander"] summary span {{
+            color: #F8FAFC !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stExpander"] svg,
+        [data-testid="stSidebar"] [data-baseweb="select"] svg,
+        [data-testid="stSidebar"] .react-aria-ComboBox svg,
+        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] svg,
+        [data-testid="stSidebar"] .stTextInput button svg {{
+            color: #E2E8F0 !important;
+            fill: #E2E8F0 !important;
+        }}
+        [data-testid="stSidebar"] .stTextInput input,
+        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
+        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] > div,
+        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] button,
+        [data-testid="stSidebar"] [data-baseweb="input"],
+        [data-testid="stSidebar"] [data-baseweb="input"] > div,
+        [data-testid="stSidebar"] [data-baseweb="base-input"],
+        [data-testid="stSidebar"] [data-baseweb="base-input"] > div,
+        [data-testid="stSidebar"] .stTextInput button,
+        [data-testid="stSidebar"] [data-baseweb="select"],
+        [data-testid="stSidebar"] [data-baseweb="select"] > div,
+        [data-testid="stSidebar"] [data-baseweb="select"] div,
+        [data-testid="stSidebar"] .react-aria-ComboBox,
+        [data-testid="stSidebar"] .react-aria-ComboBox [role="group"],
+        [data-testid="stSidebar"] .react-aria-ComboBox input,
+        [data-testid="stSidebar"] .react-aria-ComboBox button {{
+            background-color: #192844 !important;
+            color: #F8FAFC !important;
+            border-color: rgba(148, 163, 184, 0.34) !important;
+        }}
+        [data-testid="stSidebar"] [data-baseweb="select"] span,
+        [data-testid="stSidebar"] [data-baseweb="select"] input,
+        [data-testid="stSidebar"] .react-aria-ComboBox input {{
+            color: #F8FAFC !important;
+        }}
+        [data-testid="stSidebar"] .banking-session-card .banking-pill {{
+            background-color: rgba(99, 102, 241, 0.28) !important;
+            border: 1px solid rgba(165, 180, 252, 0.45) !important;
+            color: #E0E7FF !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadio"] > div {{
+            gap: 0.22rem !important;
+        }}
+
+        /* Responsive tablet / narrow viewport rules (768px - 960px) */
+        @media (max-width: 960px) {{
+            .block-container {{
+                padding-top: 2.9rem;
+                padding-left: 1rem;
+                padding-right: 1rem;
+            }}
+            .banking-kpi-grid,
+            .banking-kv-grid,
+            .banking-stepper,
+            .banking-pipeline-grid {{
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            }}
+        }}
+        @media (max-width: 640px) {{
+            .banking-kpi-grid,
+            .banking-kv-grid,
+            .banking-stepper,
+            .banking-pipeline-grid {{
+                grid-template-columns: minmax(0, 1fr) !important;
+            }}
+        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -874,6 +1063,18 @@ def format_compact_status(raw: Optional[str]) -> str:
         "INCOMPLETE": "Incomplete",
         "SYNTHETIC_CATALOG": "Catalog",
         "UNAVAILABLE": "Unavailable",
+        "CONSISTENT": "Consistent",
+        "CONFLICT": "Conflict",
+        "HUMAN_VERIFIED": "Human Verified",
+        "ORIGINAL": "Original",
+        "SUPPLEMENTARY": "Supplementary",
+        "PROCESSED": "Processed",
+        "UPLOADED": "Uploaded",
+        "DUPLICATE_SKIPPED": "Duplicate Skipped",
+        "PENDING_REPROCESSING": "Pending Reprocessing",
+        "PENDING REPROCESSING": "Pending Reprocessing",
+        "ON_DISK": "On Disk",
+        "PRESENT (EXTRACTED)": "Present (Extracted)",
     }
     if val in mapping:
         return mapping[val]
@@ -892,6 +1093,12 @@ def status_variant_for(raw: Optional[str]) -> str:
         "VALID",
         "SUCCESS",
         "COMPLETE",
+        "COMPLETED",
+        "PROCESSED",
+        "HUMAN_VERIFIED",
+        "HUMAN VERIFIED",
+        "VERIFIED",
+        "INCORPORATED",
     }:
         return "success"
     if val in {
@@ -903,6 +1110,8 @@ def status_variant_for(raw: Optional[str]) -> str:
         "INVALID",
         "BLOCKING",
         "PIPELINE FAILED",
+        "EXTRACTION FAILED",
+        "CONFLICT",
     }:
         return "danger"
     if val in {
@@ -911,6 +1120,11 @@ def status_variant_for(raw: Optional[str]) -> str:
         "BORDERLINE",
         "MEDIUM",
         "PENDING",
+        "UPLOADED",
+        "DUPLICATE_SKIPPED",
+        "DUPLICATE SKIPPED",
+        "PENDING_REPROCESSING",
+        "PENDING REPROCESSING",
         "ADDITIONAL_INFO_REQUESTED",
         "INFO REQUESTED",
         "INVESTIGATION_REQUIRED",
@@ -919,15 +1133,140 @@ def status_variant_for(raw: Optional[str]) -> str:
         "INCOMPLETE",
         "INCOMPLETE DOCS",
         "MISSING DOCS",
+        "PARTIAL",
         "UNAVAILABLE",
         "REVIEW_REQUIRED",
     }:
         return "warning"
-    if val in {"IN_REVIEW", "IN REVIEW", "UNDERWRITTEN"}:
+    if val in {
+        "IN_REVIEW",
+        "IN REVIEW",
+        "UNDERWRITTEN",
+        "CONSISTENT",
+        "SUPPLEMENTARY",
+        "AWAITING HUMAN VERIFICATION",
+        "AWAITING VERIFICATION",
+    }:
         return "info"
-    if val in {"SYNTHETIC_CATALOG", "CATALOG", "SUBMITTED"}:
+    if val in {"SYNTHETIC_CATALOG", "CATALOG", "SUBMITTED", "PRESENT (EXTRACTED)"}:
         return "teal"
     return "neutral"
+
+
+def format_structured_conflicts(raw_items: Any) -> str:
+    """Format dict/list conflict or invalid-field payloads cleanly for human display."""
+    if not raw_items:
+        return "None reported."
+    if isinstance(raw_items, str):
+        return raw_items
+    if isinstance(raw_items, Mapping):
+        parts: List[str] = []
+        for field_name, detail in raw_items.items():
+            if isinstance(detail, list):
+                summary_bits: List[str] = []
+                for entry in detail[:4]:
+                    if isinstance(entry, Mapping):
+                        src = entry.get("source") or entry.get("document") or "doc"
+                        val = entry.get("value")
+                        summary_bits.append(f"{src}: {val}")
+                    else:
+                        summary_bits.append(str(entry))
+                parts.append(f"{field_name} ({'; '.join(summary_bits)})")
+            elif isinstance(detail, Mapping):
+                msg = detail.get("message") or detail.get("reason") or str(detail)
+                parts.append(f"{field_name}: {msg}")
+            else:
+                parts.append(f"{field_name}: {detail}")
+        return " | ".join(parts)
+    if isinstance(raw_items, list):
+        return "; ".join(str(x) for x in raw_items[:6])
+    return str(raw_items)
+
+
+def _has_partial_specialist_issue(record: Mapping[str, Any]) -> bool:
+    """Return True when a PARTIAL_SUCCESS record has missing docs or failed/skipped specialists."""
+    missing_count = record.get("documents_missing_count")
+    if missing_count is not None:
+        try:
+            if int(missing_count) > 0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    if record.get("missing_documents") or record.get("documents_missing"):
+        return True
+    snap = record.get("details_snapshot") or {}
+    snap_pkg = (
+        (snap.get("document_package") if isinstance(snap, Mapping) else None)
+        or record.get("document_package")
+        or {}
+    )
+    if isinstance(snap_pkg, Mapping) and snap_pkg.get("documents_missing"):
+        return True
+    doc_ver = (
+        str(
+            record.get("document_verification_status")
+            or (
+                snap.get("document_verification_status")
+                if isinstance(snap, Mapping)
+                else ""
+            )
+            or ""
+        )
+        .strip()
+        .upper()
+    )
+    if doc_ver == "INCOMPLETE":
+        return True
+    statuses = record.get("agent_statuses") or {}
+    if not statuses and isinstance(snap, Mapping):
+        statuses = snap.get("agent_execution_details") or {}
+    if isinstance(statuses, Mapping):
+        for st_val in statuses.values():
+            raw = st_val.get("status") if isinstance(st_val, Mapping) else st_val
+            if str(raw or "").strip().upper() in {"FAILED", "SKIPPED"}:
+                return True
+    return False
+
+
+def is_clean_awaiting_verification(record: Mapping[str, Any]) -> bool:
+    """Return True when PARTIAL_SUCCESS represents a clean pre-review pause."""
+    if str(record.get("pipeline_status") or "").strip().upper() != "PARTIAL_SUCCESS":
+        return False
+    if _has_partial_specialist_issue(record):
+        return False
+    human_dec = (
+        str(record.get("latest_human_decision") or record.get("human_decision") or "")
+        .strip()
+        .upper()
+    )
+    human_rev = str(record.get("human_review_status") or "").strip().upper()
+    if human_dec in {"APPROVE", "APPROVED", "REJECT", "REJECTED"} or human_rev in {
+        "APPROVED",
+        "REJECTED",
+    }:
+        return False
+    return True
+
+
+def format_pipeline_status_display(record: Mapping[str, Any]) -> str:
+    """Format pipeline status without labeling clean pre-review pauses as Partial."""
+    raw_pipe = str(record.get("pipeline_status") or "").strip().upper()
+    if raw_pipe != "PARTIAL_SUCCESS":
+        return format_compact_status(raw_pipe)
+    if _has_partial_specialist_issue(record):
+        return "Partial"
+    human_dec = (
+        str(record.get("latest_human_decision") or record.get("human_decision") or "")
+        .strip()
+        .upper()
+    )
+    human_rev = str(record.get("human_review_status") or "").strip().upper()
+    if human_dec in {"APPROVE", "APPROVED", "REJECT", "REJECTED"} or human_rev in {
+        "APPROVED",
+        "REJECTED",
+    }:
+        return "Completed"
+    return "Awaiting Human Verification"
 
 
 def render_status_pill(label: str, variant: Optional[str] = None) -> str:
@@ -967,6 +1306,42 @@ def render_page_header(
             {sub_html}
         </div>
         """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_case_context_bar(
+    application_id: str,
+    applicant_name: str,
+    *,
+    ai_recommendation: Optional[str] = None,
+    human_review_status: Optional[str] = None,
+    source: Optional[str] = None,
+) -> None:
+    """Render the persistent visual identity for the active case workspace."""
+    badges: List[str] = []
+    if ai_recommendation:
+        badges.append(
+            render_status_pill(
+                f"AI: {format_compact_status(ai_recommendation)}",
+                variant=status_variant_for(ai_recommendation),
+            )
+        )
+    if human_review_status:
+        badges.append(
+            render_status_pill(
+                f"Review: {format_compact_status(human_review_status)}",
+                variant=status_variant_for(human_review_status),
+            )
+        )
+    source_text = f" · {_esc(source.title())}" if source else ""
+    st.markdown(
+        f"<div class='banking-case-context'>"
+        f"<span class='banking-case-id'>{_esc(application_id)}</span>"
+        f"<span class='banking-case-name'>{_esc(applicant_name)}</span>"
+        f"{''.join(badges)}"
+        f"<span class='banking-case-meta'>Active case{source_text}</span>"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -1226,8 +1601,11 @@ def render_factor_cards(
     negative_factors: List[str],
     blocking_factors: List[str],
 ) -> None:
-    """Render structured three-column factor breakdown cards."""
-    c1, c2, c3 = st.columns(3)
+    """Render a balanced support-versus-attention factor breakdown."""
+    # A three-column split leaves a large dead area when a case has one short
+    # blocking factor next to dense supportive/adverse evidence. Combining
+    # adverse factors and safeguards creates a clearer underwriting comparison.
+    c1, c2 = st.columns(2, gap="medium")
     with c1:
         st.markdown("**Positive Factors**")
         if positive_factors:
@@ -1248,39 +1626,141 @@ def render_factor_cards(
                 )
         else:
             st.caption("No negative factors recorded.")
-    with c3:
-        st.markdown("**Blocking Safeguards**")
-        if blocking_factors:
+    if blocking_factors:
+        with c2:
+            st.markdown("**Blocking Safeguards**")
             for item in blocking_factors:
                 st.markdown(
                     f'<div class="banking-factor factor-blocking">{_esc(item)}</div>',
                     unsafe_allow_html=True,
                 )
-        else:
-            st.caption("No blocking conditions triggered.")
 
 
-def render_conflicts_panel(conflicts: List[Dict[str, Any]]) -> None:
-    """Render cross-agent consistency conflicts explicitly."""
+def render_fraud_assessment_panel(
+    anom: Optional[Dict[str, Any]],
+    *,
+    show_kv_grid: bool = True,
+    show_clean_banner: bool = True,
+    table_heading: Optional[str] = None,
+) -> None:
+    """Render FraudAnomalyAgent status, distinguishing unavailable, incomplete, flagged, and clean."""
+    if not isinstance(anom, dict) or not anom:
+        render_alert_box(
+            "Fraud Assessment Unavailable",
+            "FraudAnomalyAgent output is unavailable; never treated as clean.",
+            variant="danger",
+        )
+        return
+
+    sev = str(anom.get("severity") or "").upper()
+    status = str(anom.get("status") or "").upper()
+    if (
+        anom.get("available") is False
+        or sev in {"UNAVAILABLE", "FAILED"}
+        or status == "UNAVAILABLE"
+    ):
+        render_alert_box(
+            "Fraud Assessment Unavailable",
+            "FraudAnomalyAgent output is unavailable; never treated as clean.",
+            variant="danger",
+        )
+        return
+
+    flags = list(anom.get("flags") or [])
+    missing_ev = list(anom.get("missing_evidence") or [])
+    unresolved = list(anom.get("unresolved_concerns") or [])
+
+    if show_kv_grid:
+        render_kv_grid(
+            [
+                (
+                    "Anomaly Severity",
+                    format_fraud_status_display(anom.get("severity")),
+                ),
+                (
+                    "Anomaly Score",
+                    f"{float(anom.get('anomaly_score') or 0.0):.1f} / 100",
+                ),
+                ("Detected Flags", str(len(flags))),
+            ],
+            columns=3,
+        )
+
+    if missing_ev:
+        st.info(
+            "Unverified due to missing documents (not treated as fraud): "
+            + ", ".join(str(x) for x in missing_ev)
+        )
+
+    if flags:
+        if table_heading:
+            st.markdown(f"**{table_heading}**")
+        render_banking_table(
+            headers=[
+                "Rule",
+                "Type",
+                "Severity",
+                "Observed",
+                "Expected",
+                "Description",
+            ],
+            rows=[
+                [
+                    str(f.get("rule_id", "")),
+                    str(f.get("anomaly_type", "")),
+                    str(f.get("severity", "")),
+                    str(f.get("observed_value", "")),
+                    str(f.get("expected_value", "")),
+                    str(f.get("description", "")),
+                ]
+                for f in flags
+            ],
+            pill_columns={2},
+        )
+        st.caption("Anomalies require human investigation and are NOT proof of fraud.")
+    elif (
+        status in {"PARTIAL", "REQUIRES_REVIEW", "INCOMPLETE"}
+        or bool(missing_ev)
+        or bool(unresolved)
+    ):
+        render_alert_box(
+            "Fraud Screening Incomplete",
+            "No anomalies fired on currently available files, but screening is incomplete due to missing or unverified evidence; NOT treated as verified clean.",
+            variant="warning",
+        )
+    elif show_clean_banner:
+        st.success(
+            "No cross-document anomalies detected among complete available documents. "
+            "Note: absence of flags is not independent proof of document authenticity."
+        )
+
+
+def render_conflicts_panel(conflicts: List[Any]) -> None:
+    """Render cross-agent consistency conflicts explicitly (supports dicts or summary strings)."""
     if not conflicts:
         st.success("No cross-agent consistency contradictions detected.")
         return
     st.error(f"{len(conflicts)} cross-agent consistency conflict(s) detected:")
     for conflict in conflicts:
-        cid = conflict.get("conflict_id", "CONFLICT")
-        sev = conflict.get("severity", "BLOCKING")
-        desc = conflict.get("description", "")
-        sources = ", ".join(conflict.get("conflicting_sources", [])) or "N/A"
-        auth = conflict.get("authoritative_source", "N/A")
-        st.markdown(
-            f"- **`{cid}` ({sev})**: {desc}  \n"
-            f"  *Sources:* `{sources}` | *Authoritative:* `{auth}`"
-        )
+        if isinstance(conflict, dict):
+            cid = conflict.get("conflict_id", "CONFLICT")
+            sev = conflict.get("severity", "BLOCKING")
+            desc = conflict.get("description", "")
+            sources = ", ".join(conflict.get("conflicting_sources", [])) or "N/A"
+            auth = conflict.get("authoritative_source", "N/A")
+            st.markdown(
+                f"- **`{cid}` ({sev})**: {desc}  \n"
+                f"  *Sources:* `{sources}` | *Authoritative:* `{auth}`"
+            )
+        else:
+            st.markdown(f"- **`CONFLICT` (BLOCKING)**: {_esc(conflict)}")
 
 
 def render_human_vs_ai_summary_panel(case_summary: Dict[str, Any]) -> None:
     """Display AI recommendation, pipeline status, human review status, and human decision separately."""
-    ai_rec = format_compact_status(case_summary.get("ai_recommendation", "NOT_EVALUATED"))
+    ai_rec = format_compact_status(
+        case_summary.get("ai_recommendation", "NOT_EVALUATED")
+    )
     pipe_st = format_compact_status(case_summary.get("pipeline_status", "NOT_RUN"))
     rev_st = format_compact_status(case_summary.get("human_review_status", "PENDING"))
     hum_dec = case_summary.get("human_decision")
@@ -1309,6 +1789,27 @@ def render_human_vs_ai_summary_panel(case_summary: Dict[str, Any]) -> None:
             f"(ID `{latest_rev['reviewer_user_id']}`, Role `{latest_rev.get('reviewer_role') or 'N/A'}`)"
         )
     else:
-        st.caption(
-            "Local session attribution active. Sign in via the sidebar or use the FastAPI `/api/v1` backend for verified JWT/RBAC attribution."
-        )
+        try:
+            from app.ui.state import (
+                get_authenticated_ui_user,
+                is_api_mode_enabled,
+            )
+
+            api_mode = is_api_mode_enabled()
+            auth_user = get_authenticated_ui_user()
+        except Exception:
+            api_mode = False
+            auth_user = None
+        if api_mode and auth_user is not None:
+            st.caption(
+                f"FastAPI JWT/RBAC session active as `{auth_user.username}` "
+                f"(ID `{auth_user.user_id}`, Role `{auth_user.role.value}`)."
+            )
+        elif api_mode:
+            st.caption(
+                "FastAPI backend mode active. Sign in via the sidebar for verified JWT/RBAC reviewer attribution."
+            )
+        else:
+            st.caption(
+                "Local session attribution active. Sign in via the sidebar or use the FastAPI `/api/v1` backend for verified JWT/RBAC attribution."
+            )

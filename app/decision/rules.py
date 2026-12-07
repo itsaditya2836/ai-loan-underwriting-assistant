@@ -582,9 +582,16 @@ class DecisionRulesEngine:
         # Document Factors
         if doc_res:
             if doc_res.documents_found:
-                positive_factors.append(
-                    f"{len(doc_res.documents_found)} mandatory supporting document(s) verified."
-                )
+                verified_originals = [
+                    d
+                    for d in doc_res.documents_found
+                    if not getattr(d, "is_reconstructed", False)
+                    and d.classification_status != "UNCLASSIFIED"
+                ]
+                if verified_originals:
+                    positive_factors.append(
+                        f"{len(verified_originals)} mandatory supporting document(s) verified."
+                    )
             if doc_res.documents_missing:
                 msg = f"Missing mandatory document(s): {', '.join(sorted(doc_res.documents_missing))}."
                 negative_factors.append(msg)
@@ -596,13 +603,20 @@ class DecisionRulesEngine:
 
             supporting_evidence.append(
                 {
-                    "source": "DocumentIntakeAgent",
+                    "source": (
+                        "LoanCaseStateReconstruction"
+                        if getattr(doc_res, "is_reconstructed", False)
+                        else "DocumentIntakeAgent"
+                    ),
                     "documents_found": [
                         d.document_type for d in doc_res.documents_found
                     ],
                     "documents_missing": sorted(doc_res.documents_missing),
                     "ocr_used": doc_res.ocr_used,
                     "processing_status": doc_res.processing_status,
+                    "is_reconstructed": bool(
+                        getattr(doc_res, "is_reconstructed", False)
+                    ),
                 }
             )
         elif self._has_unverified_documents(analysis):
@@ -757,6 +771,11 @@ class DecisionRulesEngine:
             or doc_res.invalid_fields
             or doc_res.ambiguous_fields
             or doc_res.field_conflicts
+            or any(
+                getattr(d, "classification_status", "CLASSIFIED")
+                in ("UNCLASSIFIED", "AMBIGUOUS")
+                for d in doc_res.documents_found
+            )
         ):
             return True
         return False
@@ -769,8 +788,15 @@ class DecisionRulesEngine:
         issues: List[str] = []
         if doc_res.processing_status in ("failed", "completed_with_errors"):
             issues.append(f"document processing status='{doc_res.processing_status}'")
-        if doc_res.unclassified_documents:
-            issues.append(f"unclassified files={doc_res.unclassified_documents}")
+        unclassified = list(doc_res.unclassified_documents) + [
+            d.document_id
+            for d in doc_res.documents_found
+            if getattr(d, "classification_status", "CLASSIFIED")
+            in ("UNCLASSIFIED", "AMBIGUOUS")
+            and d.document_id not in doc_res.unclassified_documents
+        ]
+        if unclassified:
+            issues.append(f"unclassified files={unclassified}")
         if doc_res.invalid_fields:
             issues.append(f"invalid fields in {sorted(doc_res.invalid_fields.keys())}")
         if doc_res.ambiguous_fields:

@@ -10,6 +10,7 @@ Distinguishes five explicit validation states for every extracted or expected fi
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -162,10 +163,12 @@ def validate_date_period(period_str: Any) -> Tuple[str, Optional[str]]:
     # Allow Month YYYY format (e.g. 'August 2026' or 'Aug 2026')
     for fmt in ("%B %Y", "%b %Y"):
         try:
-            datetime.strptime(text, fmt)
-            return VALIDATION_VALID, None
+            parsed = datetime.strptime(text, fmt)
         except ValueError:
             continue
+        if not 1900 <= parsed.year <= 2100:
+            return VALIDATION_INVALID, f"Date year {parsed.year} outside [1900, 2100]"
+        return VALIDATION_VALID, None
 
     _, ok_single, msg_single = parse_and_validate_date(text)
     if ok_single:
@@ -185,8 +188,10 @@ def validate_field_value(
     if field_name in STRICTLY_POSITIVE_MONETARY_FIELDS:
         try:
             num = float(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Non-numeric amount for '{field_name}'"
+        if not math.isfinite(num):
+            return VALIDATION_INVALID, None, f"Amount for '{field_name}' must be finite"
         if num <= 0.0:
             return (
                 VALIDATION_INVALID,
@@ -212,8 +217,10 @@ def validate_field_value(
     if field_name in NON_NEGATIVE_NUMERIC_FIELDS:
         try:
             num = float(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Non-numeric value for '{field_name}'"
+        if not math.isfinite(num):
+            return VALIDATION_INVALID, None, f"Value for '{field_name}' must be finite"
         if num < 0.0:
             return (
                 VALIDATION_INVALID,
@@ -250,7 +257,7 @@ def validate_field_value(
     if field_name == "age":
         try:
             age_val = int(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Invalid integer age '{value}'"
         if age_val < 18 or age_val > 100:
             return (
@@ -263,7 +270,7 @@ def validate_field_value(
     if field_name == "credit_score":
         try:
             score_val = int(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Invalid credit_score '{value}'"
         if score_val < 300 or score_val > 900:
             return (
@@ -276,7 +283,7 @@ def validate_field_value(
     if field_name == "loan_tenure":
         try:
             tenure_val = int(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Invalid loan_tenure '{value}'"
         if tenure_val <= 0 or tenure_val > 480:
             return (
@@ -289,7 +296,7 @@ def validate_field_value(
     if field_name == "days_paid":
         try:
             days_val = int(value)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return VALIDATION_INVALID, None, f"Invalid days_paid '{value}'"
         if days_val < 0 or days_val > 31:
             return (

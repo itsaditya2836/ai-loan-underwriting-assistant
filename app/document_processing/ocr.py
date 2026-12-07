@@ -301,30 +301,25 @@ class OCRProcessor:
         resolution = dpi or self.default_dpi
         pil_img = self._to_pil_image(image)
 
-        buf = io.BytesIO()
-        try:
-            pil_img.save(buf, format="PNG")
-            img_bytes = buf.getvalue()
-        finally:
-            buf.close()
-
-        cache_key = self._make_cache_key(img_bytes, resolution)
-        if self.config.cache_enabled and cache_key in self._ocr_cache:
-            cached = self._ocr_cache[cache_key]
-            return OCRPageResult(
-                page_number=page_number,
-                text=cached.text,
-                char_count=cached.char_count,
-                success=cached.success,
-                error=cached.error,
-                dpi=resolution,
-                orientation_corrected_deg=cached.orientation_corrected_deg,
-                preprocessing_steps=list(cached.preprocessing_steps),
-                from_cache=True,
-            )
-
         processed_img: Optional[Image.Image] = None
         try:
+            with io.BytesIO() as buf:
+                pil_img.save(buf, format="PNG")
+                cache_key = self._make_cache_key(buf.getvalue(), resolution)
+            if self.config.cache_enabled and cache_key in self._ocr_cache:
+                cached = self._ocr_cache[cache_key]
+                return OCRPageResult(
+                    page_number=page_number,
+                    text=cached.text,
+                    char_count=cached.char_count,
+                    success=cached.success,
+                    error=cached.error,
+                    dpi=resolution,
+                    orientation_corrected_deg=cached.orientation_corrected_deg,
+                    preprocessing_steps=list(cached.preprocessing_steps),
+                    from_cache=True,
+                )
+
             processed_img, steps, orient_deg = self.preprocess_image(pil_img)
             text = (
                 pytesseract.image_to_string(

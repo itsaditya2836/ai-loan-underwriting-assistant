@@ -24,13 +24,18 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from app.agents.decision_agent import DecisionReasoningAgent
 from app.orchestration.orchestrator import UnderwritingOrchestrator
 from app.schemas.decision import DecisionOutcome, DecisionReasoningResult
+from scripts.synthetic_evaluation import synthetic_evaluation_dossiers
 
 TOTAL_APPLICANTS = 30
 
 
 def evaluate_decisions() -> Dict[str, Any]:
     """Execute and evaluate DecisionReasoningAgent across APP0001 to APP0030."""
-    orchestrator = UnderwritingOrchestrator()
+    with synthetic_evaluation_dossiers() as sources:
+        return _evaluate_decisions(UnderwritingOrchestrator(**sources))
+
+
+def _evaluate_decisions(orchestrator: UnderwritingOrchestrator) -> Dict[str, Any]:
     decision_agent = DecisionReasoningAgent()
 
     results: List[DecisionReasoningResult] = []

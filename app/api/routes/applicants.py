@@ -13,14 +13,19 @@ from app.api.dependencies import (
     require_permission,
     sanitize_applicant_id,
 )
-from app.auth.models import User
+from app.auth.models import Role, User
 from app.auth.permissions import Permission, check_permission
 from app.database.applications import (
+    ApplicationAlreadyExistsError,
+    ApplicationLockedError,
+    ApplicationNotFoundError,
+    ApplicationOwnershipError,
+    create_submitted_application,
     get_submitted_application,
     list_submitted_applications,
-    save_submitted_application,
+    update_submitted_application,
 )
-from app.schemas.applicant import Applicant
+from app.schemas.applicant import Applicant, ApplicantUpdate
 from app.utils.helpers import get_logger
 
 logger = get_logger(__name__)
@@ -92,7 +97,7 @@ async def get_applicant(
     submitted = get_submitted_application(safe_id)
     if submitted:
         owner_id = submitted.get("submitted_by_user_id")
-        if not has_view_all and owner_id and owner_id != user.user_id:
+        if not has_view_all and (not owner_id or owner_id != user.user_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized to access another user's submitted application.",
@@ -117,12 +122,12 @@ async def create_applicant(
     applicant: Applicant,
     user: User = Depends(require_permission(Permission.APPLICANT_CREATE)),
 ) -> Dict[str, Any]:
-    """Register a new applicant."""
+    """Register a new applicant (creation-only; rejects duplicate IDs with 409 Conflict)."""
     safe_id = sanitize_applicant_id(applicant.applicant_id)
     if safe_id != applicant.applicant_id:
         applicant = applicant.model_copy(update={"applicant_id": safe_id})
     try:
-        saved = save_submitted_application(
+        saved = create_submitted_application(
             applicant=applicant,
             submission_hash=f"api-{user.user_id}-{applicant.applicant_id}",
             application_status="SUBMITTED",
@@ -136,9 +141,77 @@ async def create_applicant(
             user.username,
         )
         return saved
+    except ApplicationAlreadyExistsError as exc:
+        logger.warning(
+            "Duplicate applicant creation rejected for '%s' by user '%s': %s",
+            safe_id,
+            user.username,
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Applicant '{safe_id}' already exists.",
+        ) from exc
     except Exception as exc:
         logger.error("Failed to create applicant '%s': %s", safe_id, exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to register applicant profile.",
+        ) from exc
+
+
+@router.patch("/{applicant_id}", response_model=Dict[str, Any])
+async def update_applicant(
+    applicant_id: str,
+    payload: ApplicantUpdate,
+    user: User = Depends(require_permission(Permission.APPLICANT_CREATE)),
+) -> Dict[str, Any]:
+    """Update editable fields for an owned, unlocked submitted application."""
+    safe_id = sanitize_applicant_id(applicant_id)
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="At least one updatable applicant field must be provided.",
         )
+    is_admin = user.role == Role.ADMINISTRATOR
+    try:
+        updated = update_submitted_application(
+            safe_id,
+            updates,
+            actor_user_id=user.user_id,
+            allow_non_owner=is_admin,
+        )
+        logger.info(
+            "Applicant '%s' updated by user '%s' (role=%s).",
+            safe_id,
+            user.username,
+            user.role.value,
+        )
+        return updated
+    except ApplicationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Applicant '{safe_id}' not found.",
+        ) from exc
+    except ApplicationOwnershipError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to modify another user's submitted application.",
+        ) from exc
+    except ApplicationLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid applicant update payload: {exc}",
+        ) from exc
+    except Exception as exc:
+        logger.error("Failed to update applicant '%s': %s", safe_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to update applicant profile.",
+        ) from exc

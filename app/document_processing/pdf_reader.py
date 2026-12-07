@@ -23,7 +23,8 @@ from app.document_processing.security import (
     PDFProcessingError,
     PDFSizeLimitError,
     PDFValidationError,
-    validate_pdf_file,
+    open_validated_pdf,
+    sanitize_processing_error,
 )
 from app.utils.helpers import get_logger
 
@@ -88,38 +89,13 @@ class PDFReader:
         self, file_path: str
     ) -> tuple[pymupdf.Document, int, str, List[str]]:
         """Validate file headers/limits and open a PyMuPDF document safely."""
-        file_size, sha256, warnings = validate_pdf_file(
-            file_path, max_file_size_bytes=self.max_file_size_bytes
+        doc, file_size, sha256, warnings = open_validated_pdf(
+            file_path,
+            max_file_size_bytes=self.max_file_size_bytes,
+            max_pages=self.max_pages,
         )
         for warning in warnings:
             logger.warning("PDF security notice: %s", warning)
-
-        try:
-            doc = pymupdf.open(file_path)
-        except Exception as exc:
-            raise PDFCorruptedError(
-                f"Failed to open PDF {os.path.basename(file_path)}: {exc}"
-            ) from exc
-
-        try:
-            if getattr(doc, "needs_pass", False) or getattr(doc, "is_encrypted", False):
-                if getattr(doc, "needs_pass", False):
-                    raise PDFEncryptedError(
-                        f"PDF is password-protected/encrypted: {os.path.basename(file_path)}"
-                    )
-            page_count = len(doc)
-            if page_count <= 0:
-                raise PDFCorruptedError(
-                    f"PDF contains 0 pages: {os.path.basename(file_path)}"
-                )
-            if self.max_pages > 0 and page_count > self.max_pages:
-                raise PDFSizeLimitError(
-                    f"PDF page count ({page_count}) exceeds maximum allowed ({self.max_pages})"
-                )
-        except Exception:
-            doc.close()
-            raise
-
         return doc, file_size, sha256, warnings
 
     def read_pdf(self, file_path: str, strict: bool = False) -> PDFDocumentInfo:
@@ -133,7 +109,13 @@ class PDFReader:
         try:
             doc, file_size, sha256, sec_warnings = self._open_validated_doc(file_path)
         except (FileNotFoundError, PDFProcessingError) as exc:
-            err_msg = str(exc)
+            err_msg = sanitize_processing_error(
+                exc,
+                filename=(
+                    os.path.basename(file_path) if isinstance(file_path, str) else None
+                ),
+                known_paths=[file_path] if isinstance(file_path, str) else None,
+            )
             logger.error("%s", err_msg)
             if strict:
                 raise
@@ -201,8 +183,12 @@ class PDFReader:
                     text_parts.append(page_text)
                 except Exception as page_exc:
                     failed_pages += 1
-                    page_err = f"Page {page_num} unreadable: {page_exc}"
-                    logger.warning("%s (%s)", page_err, os.path.basename(file_path))
+                    safe_name = os.path.basename(file_path) or "document.pdf"
+                    clean_page_exc = sanitize_processing_error(
+                        page_exc, filename=safe_name, known_paths=[file_path]
+                    )
+                    page_err = f"Page {page_num} unreadable: {clean_page_exc}"
+                    logger.warning("%s (%s)", page_err, safe_name)
                     pages.append(
                         PageContent(
                             page_number=page_num,
@@ -247,7 +233,11 @@ class PDFReader:
                 security_warnings=sec_warnings,
             )
         except Exception as exc:
-            err_msg = f"Error reading pages from {os.path.basename(file_path)}: {exc}"
+            safe_name = os.path.basename(file_path) or "document.pdf"
+            clean_exc = sanitize_processing_error(
+                exc, filename=safe_name, known_paths=[file_path]
+            )
+            err_msg = f"Error reading pages from {safe_name}: {clean_exc}"
             logger.error("%s", err_msg)
             if strict:
                 raise PDFCorruptedError(err_msg) from exc

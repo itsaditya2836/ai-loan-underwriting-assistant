@@ -22,12 +22,20 @@ from app.database.audit import save_underwriting_run
 from app.orchestration.orchestrator import UnderwritingOrchestrator
 from app.schemas.decision import DecisionReasoningResult
 from app.schemas.underwriting import UnderwritingAnalysisResult
+from app.ui.api_client import (
+    ApiClientError,
+    UnderwritingApiClient,
+    build_ui_api_client,
+    get_configured_api_base_url,
+    is_api_mode_enabled,
+)
 from app.ui.components import (
     _esc,
     apply_fintech_styles,
     format_eligibility_metrics_summary,
     format_inr,
     get_ui_theme,
+    render_alert_box,
     render_banking_table,
     render_page_header,
     render_section_heading,
@@ -44,13 +52,16 @@ from app.ui.services import (
 )
 from app.ui.state import (
     NAV_PAGES,
+    STATE_API_CURRENT_USER,
     STATE_AUTH_ACCESS_TOKEN,
     STATE_AUTH_REFRESH_TOKEN,
     STATE_CURRENT_PAGE,
     STATE_SELECTED_APP_ID,
+    STATE_SELECTED_THREAD_ID,
     STATE_UI_THEME,
     apply_pending_state_transitions,
     can_role_access_page,
+    clear_stale_workflow_context,
     format_sidebar_nav_option,
     get_authenticated_ui_user,
     init_session_state,
@@ -62,7 +73,9 @@ from app.ui.views_portfolio import (
     render_application_details_view,
     render_applications_directory_view,
     render_audit_history_view,
+    render_controls_administration_view,
     render_dashboard_overview,
+    render_portfolio_view,
 )
 from app.ui.views_results import (
     render_document_review_view,
@@ -128,6 +141,8 @@ def _on_sidebar_app_change() -> None:
         ):
             st.session_state.pop(wk, None)
         st.session_state["ui_selected_run_id"] = None
+        st.session_state[STATE_SELECTED_THREAD_ID] = None
+        clear_stale_workflow_context(chosen)
 
 
 def _on_theme_toggle() -> None:
@@ -174,12 +189,17 @@ def _render_sidebar_theme_toggle() -> None:
 
 def _render_sidebar_auth_widget() -> Optional[Any]:
     """Render compact RBAC session sign-in / signed-in card separately from navigation."""
-    auth_user = get_authenticated_ui_user()
+    api_mode = is_api_mode_enabled()
+    auth_user = get_authenticated_ui_user(revalidate=True)
     settings = get_settings()
-    auth_enforced = settings.is_streamlit_auth_enforced()
+    auth_enforced = settings.is_streamlit_auth_enforced() or api_mode
 
     with st.sidebar:
         _render_sidebar_brand()
+        if api_mode:
+            st.caption("Backend: Connected FastAPI Mode")
+        else:
+            st.caption("Backend: Standalone Local Mode (Dev Opt-In — Legacy Pipeline)")
         st.markdown(
             '<div class="banking-sidebar-section">Session & Role</div>',
             unsafe_allow_html=True,
@@ -220,26 +240,55 @@ def _render_sidebar_auth_widget() -> Optional[Any]:
                     type="primary",
                     width="stretch",
                 ):
-                    try:
-                        from app.auth.service import AuthenticationError, AuthService
+                    if not uname.strip() or not pwd:
+                        st.warning("Please enter both username and password.")
+                    elif api_mode:
+                        base_url = get_configured_api_base_url()
+                        try:
+                            client = UnderwritingApiClient(
+                                base_url=base_url or "",
+                                connect_timeout_seconds=settings.api_connect_timeout_seconds,
+                                read_timeout_seconds=settings.api_read_timeout_seconds,
+                            )
+                            tokens = client.login(uname, pwd)
+                            st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens[
+                                "access_token"
+                            ]
+                            st.session_state[STATE_AUTH_REFRESH_TOKEN] = tokens[
+                                "refresh_token"
+                            ]
+                            st.session_state.pop(STATE_API_CURRENT_USER, None)
+                            st.rerun()
+                        except ApiClientError as exc:
+                            st.error(exc.message)
+                    else:
+                        try:
+                            from app.auth.service import (
+                                AuthenticationError,
+                                AuthService,
+                            )
 
-                        auth_svc = AuthService()
-                        auth_svc.init_tables()
-                        if not settings.is_production():
-                            auth_svc.seed_default_admin()
-                        tokens = auth_svc.login(uname, pwd)
-                        st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens.access_token
-                        st.session_state[STATE_AUTH_REFRESH_TOKEN] = (
-                            tokens.refresh_token
-                        )
-                        st.rerun()
-                    except AuthenticationError as exc:
-                        st.error(str(exc))
+                            auth_svc = AuthService()
+                            auth_svc.init_tables()
+                            if not settings.is_production():
+                                auth_svc.seed_default_admin()
+                            tokens = auth_svc.login(uname, pwd)
+                            st.session_state[STATE_AUTH_ACCESS_TOKEN] = (
+                                tokens.access_token
+                            )
+                            st.session_state[STATE_AUTH_REFRESH_TOKEN] = (
+                                tokens.refresh_token
+                            )
+                            st.session_state.pop(STATE_API_CURRENT_USER, None)
+                            st.rerun()
+                        except AuthenticationError as exc:
+                            st.error(str(exc))
     return auth_user
 
 
 def _render_unauthenticated_landing() -> None:
-    """Render clean enterprise sign-in gate when strict authentication is enforced."""
+    """Render clean enterprise sign-in gate when strict authentication or API mode is enforced."""
+    api_mode = is_api_mode_enabled()
     with st.sidebar:
         st.markdown("---")
         st.markdown(
@@ -254,10 +303,17 @@ def _render_unauthenticated_landing() -> None:
         "Sign in to access loan origination, multi-agent underwriting, and audit workflows.",
         breadcrumbs=["Platform", "Sign In"],
     )
-    st.info(
-        "Authentication is required (`APP_ENV=production` or `STREAMLIT_AUTH_REQUIRED=true`). "
-        "Please sign in using the sidebar Session & Role panel."
-    )
+    if api_mode:
+        st.info(
+            "Connected FastAPI Backend Mode is active (`API_BASE_URL` configured). "
+            "Sign in with an authorized account in the sidebar Session & Role panel "
+            "to load and execute persistent workflows."
+        )
+    else:
+        st.info(
+            "Authentication is required by default (`APP_ENV=production` or `STREAMLIT_AUTH_REQUIRED=true`). "
+            "Please sign in using the sidebar Session & Role panel (or set `API_BASE_URL` for Connected FastAPI Mode)."
+        )
     render_section_heading(
         "Role-Based Access Overview",
         "Authenticated sessions enforce separation of duties across intake, evaluation, and approval",
@@ -290,10 +346,65 @@ def _render_unauthenticated_landing() -> None:
     )
 
 
+def _render_global_case_search(catalog: List[Dict[str, Any]]) -> None:
+    """Render an in-session global case search without widening data access."""
+    search_col, status_col = st.columns([2.6, 1.4], vertical_alignment="bottom")
+    with search_col:
+        query = (
+            st.text_input(
+                "Search applications",
+                placeholder="Application ID or applicant name",
+                key="ui_global_case_search",
+                label_visibility="collapsed",
+            )
+            .strip()
+            .lower()
+        )
+    with status_col:
+        st.caption("Search uses applications visible in this session.")
+
+    if not query:
+        return
+    matches = [
+        rec
+        for rec in catalog
+        if query in str(rec.get("applicant_id", "")).lower()
+        or query in str(rec.get("name", "")).lower()
+    ][:20]
+    if not matches:
+        st.caption("No matching application or applicant found.")
+        return
+    labels = {
+        f"{rec['applicant_id']} — {rec.get('name', 'N/A')}": rec for rec in matches
+    }
+    pick_col, open_col = st.columns([3.1, 1.0], vertical_alignment="bottom")
+    with pick_col:
+        selected_label = st.selectbox(
+            "Search result",
+            options=list(labels),
+            key="ui_global_case_search_result",
+            label_visibility="collapsed",
+        )
+    with open_col:
+        if st.button(
+            "Open case",
+            key="ui_global_case_search_open",
+            icon=":material/arrow_forward:",
+            width="stretch",
+        ):
+            navigate_to(
+                "Application Details",
+                applicant_id=labels[selected_label]["applicant_id"],
+            )
+            st.rerun()
+
+
 def render_dashboard() -> None:
     """Render the complete Streamlit application controller with dual-theme styling."""
     settings = get_settings()
-    init_db()
+    api_mode = is_api_mode_enabled()
+    if not api_mode:
+        init_db()
     init_session_state(default_applicant_ref_fn=generate_applicant_reference)
 
     # Apply chosen Light or Dark theme tokens cleanly on every rerun
@@ -307,13 +418,35 @@ def render_dashboard() -> None:
         return
 
     auth_user = _render_sidebar_auth_widget()
-    if settings.is_streamlit_auth_enforced() and auth_user is None:
+    if (settings.is_streamlit_auth_enforced() or api_mode) and auth_user is None:
         _render_unauthenticated_landing()
         return
 
-    catalog = load_applicant_catalog()
+    if api_mode:
+        api_client = build_ui_api_client()
+        if api_client is None:
+            render_alert_box(
+                "Backend API Configuration Error",
+                "API_BASE_URL is configured but the API client could not be initialized.",
+                variant="danger",
+            )
+            return
+        try:
+            catalog = api_client.list_applicants(limit=500)
+        except ApiClientError as exc:
+            render_alert_box(
+                "Backend API Unavailable",
+                f"Failed to load applications from FastAPI without falling back locally: {exc.message}",
+                variant="danger",
+            )
+            return
+    else:
+        catalog = load_applicant_catalog()
+
     app_ids = [rec["applicant_id"] for rec in catalog]
     apply_pending_state_transitions(app_ids)
+
+    _render_global_case_search(catalog)
 
     active_role = auth_user.role if auth_user is not None else None
     can_create = can_role_access_page(active_role, "New Application")
@@ -373,8 +506,13 @@ def render_dashboard() -> None:
             )
             if chosen_id != st.session_state.get(STATE_SELECTED_APP_ID):
                 st.session_state[STATE_SELECTED_APP_ID] = chosen_id
+                clear_stale_workflow_context(chosen_id)
 
-            sel_rec = get_applicant_record(chosen_id)
+            sel_rec = (
+                next((r for r in catalog if r["applicant_id"] == chosen_id), None)
+                if api_mode
+                else get_applicant_record(chosen_id)
+            )
             if sel_rec:
                 st.caption(
                     f"{sel_rec.get('source', 'synthetic').title()} · "
@@ -402,7 +540,12 @@ def render_dashboard() -> None:
 
     active_page = st.session_state.get(STATE_CURRENT_PAGE, "Dashboard")
     active_app_id = st.session_state.get(STATE_SELECTED_APP_ID)
-    active_app_rec = get_applicant_record(active_app_id)
+    if api_mode:
+        active_app_rec = next(
+            (r for r in catalog if r["applicant_id"] == active_app_id), None
+        )
+    else:
+        active_app_rec = get_applicant_record(active_app_id)
 
     if active_page == "Dashboard":
         render_dashboard_overview()
@@ -418,8 +561,12 @@ def render_dashboard() -> None:
         render_underwriting_results_view()
     elif active_page == "Underwriter Review Queue":
         render_underwriter_review_queue_view()
+    elif active_page == "Portfolio":
+        render_portfolio_view()
     elif active_page == "Audit History":
         render_audit_history_view()
+    elif active_page == "Controls & Administration":
+        render_controls_administration_view()
 
 
 __all__ = [

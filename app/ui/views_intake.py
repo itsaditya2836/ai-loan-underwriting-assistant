@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import streamlit as st
 
+from app.auth.permissions import Permission, check_permission
 from app.review.service import get_case_review_summary
 from app.schemas.review import ReviewStatus
+from app.ui.api_client import (
+    ApiClientError,
+    build_ui_api_client,
+    is_api_mode_enabled,
+)
 from app.ui.components import (
     format_inr,
     render_alert_box,
@@ -37,18 +43,22 @@ from app.ui.state import (
     STATE_INTAKE_SEED_REF,
     STATE_INTAKE_WIZARD_STEP,
     STATE_LAST_SUBMISSION_RECEIPT,
+    STATE_SELECTED_RUN_ID,
     STATE_STAGED_UPLOADS,
     STATE_SUBMISSION_IN_PROGRESS,
     STATE_SUBMITTED_HASHES,
     STATE_UPLOAD_COUNTER,
     can_role_access_page,
     clear_intake_after_submission,
+    clear_workflow_draft_thread_id,
     default_intake_draft,
     get_authenticated_ui_user,
+    get_or_create_workflow_draft_thread_id,
     navigate_to,
     queue_new_applicant_ref,
     queue_wizard_step,
     store_live_result,
+    store_workflow_snapshot,
 )
 
 _WIZARD_STEPS: Tuple[Tuple[int, str, str], ...] = (
@@ -76,29 +86,169 @@ def _validate_step1_fields(applicant_id: str, name: str, age: int) -> List[str]:
     return errors
 
 
+_ESCALATED_REVIEW_STATUSES = frozenset(
+    {"ADDITIONAL_INFO_REQUESTED", "INVESTIGATION_REQUIRED"}
+)
+_ESCALATED_WORKFLOW_STATUSES = frozenset(
+    {"escalated", "awaiting_additional_information"}
+)
+_ACTIVE_LOCKED_WORKFLOW_STATUSES = frozenset(
+    {
+        "created",
+        "intake_complete",
+        "evaluating",
+        "partial_complete",
+        "awaiting_human_review",
+        "resuming",
+        "recovering",
+        "running",
+    }
+)
+_FINALIZED_WORKFLOW_STATUSES = frozenset(
+    {"human_reviewed", "approved", "rejected", "corrected", "completed"}
+)
+
+
+def _inspect_api_applicant_context(
+    client: Any,
+    app_id: str,
+    active_role: Optional[Any],
+) -> Dict[str, Any]:
+    """Inspect existing backend thread/review state for an applicant ID safely."""
+    ctx: Dict[str, Any] = {
+        "exists": False,
+        "is_escalated": False,
+        "is_active_locked": False,
+        "is_finalized": False,
+        "latest_thread": None,
+        "human_review_status": "",
+        "workflow_status": "",
+        "latest_review": {},
+    }
+    clean_id = str(app_id or "").strip()
+    if client is None or not clean_id:
+        return ctx
+
+    threads: List[Dict[str, Any]] = []
+    try:
+        resp = client.list_threads(application_id=clean_id, limit=5)
+        threads = list(resp.get("threads") or [])
+    except ApiClientError:
+        threads = []
+
+    if threads:
+        latest_thread = threads[0]
+        ctx["exists"] = True
+        ctx["latest_thread"] = latest_thread
+        wf_status = str(latest_thread.get("workflow_status") or "").strip().lower()
+        rev_status = str(latest_thread.get("human_review_status") or "").strip().upper()
+        ctx["workflow_status"] = wf_status
+        ctx["human_review_status"] = rev_status
+        if (
+            wf_status in _ESCALATED_WORKFLOW_STATUSES
+            or rev_status in _ESCALATED_REVIEW_STATUSES
+        ):
+            ctx["is_escalated"] = True
+        elif wf_status in _FINALIZED_WORKFLOW_STATUSES or rev_status in {
+            "APPROVED",
+            "REJECTED",
+        }:
+            ctx["is_finalized"] = True
+        elif wf_status in _ACTIVE_LOCKED_WORKFLOW_STATUSES:
+            ctx["is_active_locked"] = True
+
+    if active_role is not None and (
+        check_permission(active_role, Permission.REVIEW_VIEW_ASSIGNED)
+        or check_permission(active_role, Permission.REVIEW_VIEW_ALL)
+        or check_permission(active_role, Permission.AUDIT_VIEW_ALL)
+    ):
+        try:
+            case_rev = client.get_case_review_summary(clean_id)
+            if isinstance(case_rev, dict) and case_rev:
+                ctx["latest_review"] = dict(case_rev.get("latest_review") or {})
+                sum_rev_st = str(case_rev.get("human_review_status") or "").upper()
+                if sum_rev_st and not ctx["human_review_status"]:
+                    ctx["human_review_status"] = sum_rev_st
+                if sum_rev_st in _ESCALATED_REVIEW_STATUSES and not ctx["is_finalized"]:
+                    ctx["exists"] = True
+                    ctx["is_escalated"] = True
+                    ctx["is_active_locked"] = False
+        except ApiClientError:
+            pass
+
+    if not ctx["exists"]:
+        try:
+            app_rec = client.get_applicant(clean_id)
+            if isinstance(app_rec, dict) and app_rec.get("applicant_id"):
+                ctx["exists"] = True
+        except ApiClientError as exc:
+            if exc.status_code == 403:
+                ctx["exists"] = True
+
+    return ctx
+
+
 def _render_intake_receipt() -> None:
     """Display completion confirmation banner cleanly after a successful submission."""
     receipt = st.session_state.get(STATE_LAST_SUBMISSION_RECEIPT)
     if not receipt:
         return
 
+    mode = str(receipt.get("mode") or "new_workflow")
     rec = receipt.get("recommendation", "MANUAL_REVIEW")
     app_id = receipt.get("applicant_id", "")
     run_id = receipt.get("run_id")
+    thread_id = receipt.get("thread_id")
+    wf_status = receipt.get("workflow_status")
+    legacy_sync_status = receipt.get("legacy_sync_status")
     persisted = receipt.get("audit_persisted", False)
     err = receipt.get("audit_error")
 
     with st.container(border=True):
-        st.success(
-            f"Submitted `{app_id}` in {receipt.get('duration_ms', 0.0):.1f} ms — "
-            f"AI Recommendation: **{rec}**"
-        )
-        if persisted and run_id:
-            st.caption(f"Audit Record Verified: `{run_id}`")
-        else:
-            st.warning(
-                f"Underwriting completed, but audit persistence reported an issue: {err or 'Unavailable'}"
+        if mode == "followup_upload":
+            uploaded_names = list(receipt.get("uploaded_files") or [])
+            files_preview = (
+                ", ".join(uploaded_names) if uploaded_names else "document(s)"
             )
+            reprocessed_ok = bool(receipt.get("reprocessed"))
+            reproc_warn = receipt.get("reprocess_warning")
+            st.success(
+                f"Uploaded {len(uploaded_names) or 1} supplementary document(s) (`{files_preview}`) "
+                f"for escalated case `{app_id}`."
+                + (
+                    f" Supplementary evidence reprocessed & incorporated (Run `{run_id}`)."
+                    if reprocessed_ok and run_id
+                    else ""
+                )
+            )
+            if reproc_warn:
+                st.warning(
+                    f"Automatic reprocessing note: {reproc_warn}. You can re-trigger reprocessing from Document Verification or Underwriting Results."
+                )
+            st.caption(
+                (f"LangGraph Thread `{thread_id}` · " if thread_id else "")
+                + f"Status `{wf_status or 'ESCALATED'}` — Open Human Review, Document Verification, or App Workspace to review updated evidence."
+            )
+        elif thread_id:
+            st.success(
+                f"Submitted `{app_id}` to Backend Workflow `{thread_id}` ({wf_status or 'ACTIVE'}) — "
+                f"AI Recommendation: **{rec}**"
+            )
+            st.caption(
+                f"Workflow Sync Status: `{legacy_sync_status or 'UNKNOWN'}`"
+                + (f" · Audit Run: `{run_id}`" if run_id else "")
+            )
+        else:
+            st.success(
+                f"Submitted `{app_id}` in {receipt.get('duration_ms', 0.0):.1f} ms — "
+                f"AI Recommendation: **{rec}**"
+            )
+            if persisted and run_id:
+                st.caption(f"Audit Record Verified: `{run_id}`")
+            else:
+                st.warning(
+                    f"Underwriting completed, but audit persistence reported an issue: {err or 'Unavailable'}"
+                )
 
         b1, b2, b3, b4 = st.columns(4)
         with b1:
@@ -109,7 +259,10 @@ def _render_intake_receipt() -> None:
                 width="stretch",
             ):
                 navigate_to(
-                    "Application Details", applicant_id=app_id, run_id=run_id
+                    "Application Details",
+                    applicant_id=app_id,
+                    run_id=run_id,
+                    thread_id=thread_id,
                 )
                 st.rerun()
         with b2:
@@ -119,7 +272,10 @@ def _render_intake_receipt() -> None:
                 width="stretch",
             ):
                 navigate_to(
-                    "Underwriting Results", applicant_id=app_id, run_id=run_id
+                    "Underwriting Results",
+                    applicant_id=app_id,
+                    run_id=run_id,
+                    thread_id=thread_id,
                 )
                 st.rerun()
         with b3:
@@ -129,7 +285,10 @@ def _render_intake_receipt() -> None:
                 width="stretch",
             ):
                 navigate_to(
-                    "Underwriter Review Queue", applicant_id=app_id, run_id=run_id
+                    "Underwriter Review Queue",
+                    applicant_id=app_id,
+                    run_id=run_id,
+                    thread_id=thread_id,
                 )
                 st.rerun()
         with b4:
@@ -138,7 +297,12 @@ def _render_intake_receipt() -> None:
                 key="receipt_goto_docs",
                 width="stretch",
             ):
-                navigate_to("Document Review", applicant_id=app_id, run_id=run_id)
+                navigate_to(
+                    "Document Review",
+                    applicant_id=app_id,
+                    run_id=run_id,
+                    thread_id=thread_id,
+                )
                 st.rerun()
 
 
@@ -177,21 +341,69 @@ def render_new_application_view() -> None:
     current_step = max(1, min(4, current_step))
     render_wizard_progress(current_step, _WIZARD_STEPS)
 
-    # Surface active human-requested additional-info instructions if revisiting an existing case
-    existing_rec = get_applicant_record(str(draft.get("applicant_id", "")).strip())
-    if existing_rec:
-        case_rev = get_case_review_summary(existing_rec["applicant_id"])
-        latest_rev = case_rev.get("latest_review") or {}
-        if (
-            case_rev.get("human_review_status")
-            == ReviewStatus.ADDITIONAL_INFO_REQUESTED.value
-        ):
+    # Surface active human-requested escalation / existing dossier instructions cleanly
+    api_mode = is_api_mode_enabled()
+    draft_app_id = str(draft.get("applicant_id", "")).strip()
+    api_case_ctx: Dict[str, Any] = {}
+    client = build_ui_api_client() if api_mode else None
+    if api_mode and client is not None and draft_app_id:
+        api_case_ctx = _inspect_api_applicant_context(client, draft_app_id, active_role)
+        if api_case_ctx.get("is_escalated"):
+            latest_rev = api_case_ctx.get("latest_review") or {}
+            rev_note = (
+                latest_rev.get("additional_info_request")
+                or latest_rev.get("investigation_instructions")
+                or ""
+            )
+            esc_status_lbl = api_case_ctx.get("human_review_status") or "ESCALATED"
             render_alert_box(
-                f"Additional Information Requested ({existing_rec['applicant_id']})",
-                f"{latest_rev.get('additional_info_request') or 'See review notes.'} "
-                "Submitting updated documents creates a new underwriting run while keeping prior audit history intact.",
+                f"Supplementary Follow-Up Upload Mode ({draft_app_id} — {esc_status_lbl})",
+                (f"{rev_note} " if rev_note else "")
+                + "Submitting in this mode uploads new supplementary PDFs to the existing case dossier "
+                "without creating a duplicate applicant record. Use unique filenames for newly uploaded files.",
                 variant="warning",
             )
+            if st.button(
+                "Start Fresh New Application (Generate New ID)",
+                key="intake_switch_fresh_new_app",
+            ):
+                clear_intake_after_submission(generate_applicant_reference())
+                st.session_state.pop("_ui_intake_conflict_app_id", None)
+                st.rerun()
+        elif api_case_ctx.get("is_active_locked") or api_case_ctx.get("is_finalized"):
+            lock_state = (
+                api_case_ctx.get("workflow_status")
+                or api_case_ctx.get("human_review_status")
+                or "LOCKED"
+            )
+            render_alert_box(
+                f"Existing Dossier Locked ({draft_app_id} — {lock_state})",
+                "This application currently has an active or finalized workflow and cannot be recreated or overwritten. "
+                "Generate a new Applicant Reference ID to submit a new application.",
+                variant="warning",
+            )
+            if st.button(
+                "Start Fresh New Application (Generate New ID)",
+                key="intake_switch_fresh_locked_app",
+            ):
+                clear_intake_after_submission(generate_applicant_reference())
+                st.session_state.pop("_ui_intake_conflict_app_id", None)
+                st.rerun()
+    elif not api_mode:
+        existing_rec = get_applicant_record(draft_app_id)
+        if existing_rec:
+            case_rev = get_case_review_summary(existing_rec["applicant_id"])
+            latest_rev = case_rev.get("latest_review") or {}
+            if (
+                case_rev.get("human_review_status")
+                == ReviewStatus.ADDITIONAL_INFO_REQUESTED.value
+            ):
+                render_alert_box(
+                    f"Additional Information Requested ({existing_rec['applicant_id']})",
+                    f"{latest_rev.get('additional_info_request') or 'See review notes.'} "
+                    "Submitting updated documents creates a new underwriting run while keeping prior audit history intact.",
+                    variant="warning",
+                )
 
     # ==================================================================
     # STEP 1 — Applicant Details
@@ -513,7 +725,13 @@ def render_new_application_view() -> None:
             if staged:
                 st.markdown("**Uploaded & Validated Files**")
                 render_banking_table(
-                    headers=["Filename", "Category", "Size", "Validation Status", "Details"],
+                    headers=[
+                        "Filename",
+                        "Category",
+                        "Size",
+                        "Validation Status",
+                        "Details",
+                    ],
                     rows=[
                         [
                             str(u["original_filename"]),
@@ -640,9 +858,7 @@ def render_new_application_view() -> None:
 
         has_invalid_staged = any(u.get("status") == "INVALID" for u in staged)
         if has_invalid_staged:
-            st.error(
-                "Remove INVALID files before continuing to Review & Submit."
-            )
+            st.error("Remove INVALID files before continuing to Review & Submit.")
 
         nav_l, nav_c, nav_r = st.columns([1.2, 2.0, 1.4], vertical_alignment="center")
         with nav_l:
@@ -717,7 +933,9 @@ def render_new_application_view() -> None:
 
             h2_l, h2_r = st.columns([3.2, 1], vertical_alignment="center")
             with h2_l:
-                st.markdown(f"**Supporting Documents ({len(valid_uploads)} valid file(s))**")
+                st.markdown(
+                    f"**Supporting Documents ({len(valid_uploads)} valid file(s))**"
+                )
             with h2_r:
                 if st.button("Edit Documents", key="wizard_edit_3", width="stretch"):
                     queue_wizard_step(3)
@@ -788,9 +1006,15 @@ def render_new_application_view() -> None:
                 clear_intake_after_submission(generate_applicant_reference())
                 st.session_state[STATE_LAST_SUBMISSION_RECEIPT] = None
                 st.rerun()
+        is_escalated_mode = bool(api_mode and api_case_ctx.get("is_escalated"))
+        submit_label = (
+            "Upload Supplementary Documents"
+            if is_escalated_mode
+            else "Submit & Run Underwriting"
+        )
         with nav_r:
             if st.button(
-                "Submit & Run Underwriting",
+                submit_label,
                 type="primary",
                 icon=":material/send:",
                 disabled=submit_disabled,
@@ -808,55 +1032,301 @@ def render_new_application_view() -> None:
                     return
 
                 st.session_state[STATE_SUBMISSION_IN_PROGRESS] = True
-                try:
-                    with st.spinner(
-                        "Executing underwriting pipeline (Documents -> Eligibility -> Fraud -> Risk -> Decision)..."
-                    ):
-                        outcome = submit_application_and_underwrite(
-                            applicant=validated_applicant,
-                            staged_uploads=staged,
-                            use_existing_package_if_empty=False,
-                            allow_duplicate=allow_dup,
-                            submitted_by_user_id=(
-                                auth_user.user_id if auth_user else None
-                            ),
-                            submitted_by_username=(
-                                auth_user.username if auth_user else None
-                            ),
-                            submitted_by_role=(
-                                auth_user.role.value if auth_user else None
-                            ),
+                if api_mode:
+                    client = build_ui_api_client()
+                    if client is None:
+                        st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                        render_alert_box(
+                            "Backend API Client Unavailable",
+                            "API_BASE_URL is configured, but an authenticated client session is missing.",
+                            variant="danger",
                         )
-                except Exception as exc:
+                        return
+                    valid_files = [
+                        (
+                            str(u.get("safe_filename") or u["original_filename"]),
+                            bytes(u["content_bytes"]),
+                        )
+                        for u in staged
+                        if u.get("status") == "VALID" and u.get("content_bytes")
+                    ]
+                    if is_escalated_mode:
+                        if not valid_files:
+                            st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                            render_alert_box(
+                                "Supplementary PDF Required",
+                                "Attach at least one valid new PDF file in Step 3 before uploading supplementary evidence, "
+                                "or click 'Start Fresh New Application (Generate New ID)' above.",
+                                variant="warning",
+                            )
+                            return
+                        esc_thread = api_case_ctx.get("latest_thread") or {}
+                        esc_tid = str(esc_thread.get("thread_id") or "")
+                        try:
+                            with st.spinner(
+                                f"Uploading & reprocessing supplementary documents for escalated case {validated_applicant.applicant_id}..."
+                            ):
+                                up_resp = client.upload_documents(
+                                    validated_applicant.applicant_id, valid_files
+                                )
+                                reproc_resp: Optional[Dict[str, Any]] = None
+                                reproc_err: Optional[str] = None
+                                if esc_tid:
+                                    try:
+                                        reproc_resp = client.reprocess_thread(
+                                            esc_tid,
+                                            return_to_pending=False,
+                                            reason="Supplementary evidence uploaded via Intake Follow-Up",
+                                        )
+                                        store_workflow_snapshot(
+                                            validated_applicant.applicant_id,
+                                            esc_tid,
+                                            reproc_resp,
+                                        )
+                                    except ApiClientError as rep_exc:
+                                        reproc_err = rep_exc.message
+                                        try:
+                                            state_resp = client.get_thread_state(
+                                                esc_tid
+                                            )
+                                            store_workflow_snapshot(
+                                                validated_applicant.applicant_id,
+                                                esc_tid,
+                                                state_resp,
+                                            )
+                                        except ApiClientError:
+                                            pass
+                            st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                            st.session_state.pop("_ui_intake_conflict_app_id", None)
+                            uploaded_names = [
+                                str(
+                                    d.get("filename")
+                                    or d.get("original_filename")
+                                    or fn
+                                )
+                                for d, (fn, _) in zip(
+                                    up_resp.get("files", []), valid_files
+                                )
+                            ] or [fn for fn, _ in valid_files]
+                            new_run_id = (reproc_resp or {}).get(
+                                "run_id"
+                            ) or esc_thread.get("latest_run_id")
+                            if new_run_id:
+                                st.session_state[STATE_SELECTED_RUN_ID] = new_run_id
+                            st.session_state[STATE_LAST_SUBMISSION_RECEIPT] = {
+                                "mode": "followup_upload",
+                                "applicant_id": validated_applicant.applicant_id,
+                                "thread_id": esc_tid or None,
+                                "workflow_status": (
+                                    (reproc_resp or {}).get("human_review_status")
+                                    or api_case_ctx.get("human_review_status")
+                                    or api_case_ctx.get("workflow_status")
+                                    or "ESCALATED"
+                                ),
+                                "run_id": new_run_id,
+                                "uploaded_files": uploaded_names,
+                                "reprocessed": bool(reproc_resp is not None),
+                                "reprocess_warning": reproc_err,
+                                "audit_persisted": True,
+                            }
+                            clear_intake_after_submission(
+                                generate_applicant_reference()
+                            )
+                            st.rerun()
+                        except ApiClientError as esc_exc:
+                            st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                            if esc_exc.kind == "conflict":
+                                render_alert_box(
+                                    "Supplementary Document Conflict (409)",
+                                    f"{esc_exc.message} Existing dossier files are immutable; rename new evidence files (e.g. 'salary_slip_followup.pdf').",
+                                    variant="warning",
+                                )
+                            else:
+                                render_alert_box(
+                                    "Supplementary Document Upload Failed",
+                                    esc_exc.message,
+                                    variant="danger",
+                                )
+                            return
+
+                    sig_hash = upload_signature_key(staged)
+                    submitted_hashes = st.session_state.get(STATE_SUBMITTED_HASHES, {})
+                    api_payload_key = (
+                        f"api:{validated_applicant.applicant_id}:{sig_hash}"
+                    )
+                    if (not allow_dup) and api_payload_key in submitted_hashes:
+                        st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                        st.warning(
+                            "Duplicate submission blocked cleanly: identical applicant & document payload "
+                            f"was already initiated in this session (Thread/Run: `{submitted_hashes[api_payload_key]}`)."
+                        )
+                        return
+                    if allow_dup:
+                        clear_workflow_draft_thread_id(validated_applicant.applicant_id)
+                    draft_tid = get_or_create_workflow_draft_thread_id(
+                        validated_applicant.applicant_id
+                    )
+                    api_ok = True
+                    try:
+                        with st.spinner(
+                            "Submitting application & executing FastAPI LangGraph workflow..."
+                        ):
+                            client.create_applicant(
+                                validated_applicant.model_dump(mode="json")
+                            )
+                            if valid_files:
+                                client.upload_documents(
+                                    validated_applicant.applicant_id, valid_files
+                                )
+                            try:
+                                wf_resp = client.start_workflow(
+                                    validated_applicant.applicant_id,
+                                    thread_id=draft_tid,
+                                    use_existing_documents=bool(valid_files),
+                                )
+                            except ApiClientError as start_exc:
+                                if start_exc.kind != "conflict":
+                                    raise
+                                threads_list = client.list_threads(
+                                    application_id=validated_applicant.applicant_id,
+                                    limit=5,
+                                ).get("threads", [])
+                                existing_tid = (
+                                    threads_list[0]["thread_id"]
+                                    if threads_list
+                                    else draft_tid
+                                )
+                                state_resp = client.get_thread_state(existing_tid)
+                                store_workflow_snapshot(
+                                    validated_applicant.applicant_id,
+                                    existing_tid,
+                                    state_resp,
+                                )
+                                st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                                st.warning(
+                                    f"Existing workflow `{existing_tid}` detected (409 conflict); refreshed existing thread instead of starting a duplicate."
+                                )
+                                api_ok = False
+                    except ApiClientError as exc:
+                        st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                        api_ok = False
+                        if exc.error_code == "DOCUMENT_FILENAME_CONFLICT":
+                            render_alert_box(
+                                "Document Filename Already Exists",
+                                exc.message,
+                                variant="warning",
+                            )
+                        elif exc.kind == "conflict":
+                            st.session_state["_ui_intake_conflict_app_id"] = (
+                                validated_applicant.applicant_id
+                            )
+                            render_alert_box(
+                                "Applicant / Workflow Conflict (409)",
+                                f"{exc.message} Click 'Generate New ID' in Step 1 (or 'Generate Fresh Applicant ID' below) to create a new application.",
+                                variant="warning",
+                            )
+                        else:
+                            render_alert_box(
+                                "Backend Workflow Submission Failed",
+                                exc.message,
+                                variant="danger",
+                            )
+
+                    if api_ok:
+                        st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                        st.session_state.pop("_ui_intake_conflict_app_id", None)
+                        clear_workflow_draft_thread_id(validated_applicant.applicant_id)
+                        store_workflow_snapshot(
+                            validated_applicant.applicant_id,
+                            wf_resp["thread_id"],
+                            wf_resp,
+                            queue_nav=True,
+                        )
+                        submitted_hashes[api_payload_key] = (
+                            wf_resp.get("run_id") or wf_resp["thread_id"]
+                        )
+                        st.session_state[STATE_SUBMITTED_HASHES] = submitted_hashes
+                        state_sum = wf_resp.get("state_summary") or {}
+                        st.session_state[STATE_LAST_SUBMISSION_RECEIPT] = {
+                            "applicant_id": validated_applicant.applicant_id,
+                            "thread_id": wf_resp["thread_id"],
+                            "workflow_status": wf_resp.get("status"),
+                            "run_id": wf_resp.get("legacy_run_id")
+                            or wf_resp.get("run_id"),
+                            "recommendation": state_sum.get("recommendation")
+                            or "MANUAL_REVIEW",
+                            "audit_persisted": bool(
+                                wf_resp.get("legacy_projection_synced")
+                            ),
+                            "legacy_sync_status": wf_resp.get("legacy_sync_status"),
+                            "audit_error": wf_resp.get("error_message"),
+                            "duration_ms": 0.0,
+                        }
+                        clear_intake_after_submission(generate_applicant_reference())
+                        st.rerun()
+                else:
+                    try:
+                        with st.spinner(
+                            "Executing underwriting pipeline (Documents -> Eligibility -> Fraud -> Risk -> Decision)..."
+                        ):
+                            outcome = submit_application_and_underwrite(
+                                applicant=validated_applicant,
+                                staged_uploads=staged,
+                                use_existing_package_if_empty=False,
+                                allow_duplicate=allow_dup,
+                                submitted_by_user_id=(
+                                    auth_user.user_id if auth_user else None
+                                ),
+                                submitted_by_username=(
+                                    auth_user.username if auth_user else None
+                                ),
+                                submitted_by_role=(
+                                    auth_user.role.value if auth_user else None
+                                ),
+                            )
+                    except Exception as exc:
+                        st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                        st.error(
+                            f"Submission failed safely without corrupting state: {exc}"
+                        )
+                        return
                     st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
-                    st.error(
-                        f"Submission failed safely without corrupting state: {exc}"
-                    )
-                    return
-                st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
 
-                if outcome.get("duplicate_blocked"):
-                    dup_app = outcome.get("existing_application", {})
-                    st.warning(
-                        f"Duplicate submission blocked cleanly: identical profile & uploaded documents were "
-                        f"already submitted under `{dup_app.get('applicant_id')}` "
-                        f"(Latest Run ID: `{dup_app.get('latest_run_id')}`)."
-                    )
-                    return
+                    if outcome.get("duplicate_blocked"):
+                        dup_app = outcome.get("existing_application", {})
+                        st.warning(
+                            f"Duplicate submission blocked cleanly: identical profile & uploaded documents were "
+                            f"already submitted under `{dup_app.get('applicant_id')}` "
+                            f"(Latest Run ID: `{dup_app.get('latest_run_id')}`)."
+                        )
+                        return
 
-                store_live_result(validated_applicant.applicant_id, outcome)
-                submitted_hashes = st.session_state.get(STATE_SUBMITTED_HASHES, {})
-                submitted_hashes[outcome["submission_hash"]] = outcome.get("run_id")
-                st.session_state[STATE_SUBMITTED_HASHES] = submitted_hashes
+                    store_live_result(validated_applicant.applicant_id, outcome)
+                    submitted_hashes = st.session_state.get(STATE_SUBMITTED_HASHES, {})
+                    submitted_hashes[outcome["submission_hash"]] = outcome.get("run_id")
+                    st.session_state[STATE_SUBMITTED_HASHES] = submitted_hashes
 
-                decision = outcome["decision"]
-                st.session_state[STATE_LAST_SUBMISSION_RECEIPT] = {
-                    "applicant_id": validated_applicant.applicant_id,
-                    "run_id": outcome.get("run_id"),
-                    "recommendation": decision.recommendation.value,
-                    "audit_persisted": outcome.get("audit_persisted", False),
-                    "audit_error": outcome.get("audit_error"),
-                    "duration_ms": outcome.get("duration_ms", 0.0),
-                }
-                clear_intake_after_submission(generate_applicant_reference())
+                    decision = outcome["decision"]
+                    st.session_state[STATE_LAST_SUBMISSION_RECEIPT] = {
+                        "applicant_id": validated_applicant.applicant_id,
+                        "run_id": outcome.get("run_id"),
+                        "recommendation": decision.recommendation.value,
+                        "audit_persisted": outcome.get("audit_persisted", False),
+                        "audit_error": outcome.get("audit_error"),
+                        "duration_ms": outcome.get("duration_ms", 0.0),
+                    }
+                    clear_intake_after_submission(generate_applicant_reference())
+                    st.rerun()
+
+        if (
+            api_mode
+            and not is_escalated_mode
+            and st.session_state.get("_ui_intake_conflict_app_id") == draft_app_id
+        ):
+            if st.button(
+                "Generate Fresh Applicant ID",
+                key="intake_conflict_recover_gen_id",
+            ):
+                queue_new_applicant_ref(generate_applicant_reference())
+                st.session_state.pop("_ui_intake_conflict_app_id", None)
                 st.rerun()

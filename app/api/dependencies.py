@@ -17,8 +17,18 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.auth.models import User
 from app.auth.permissions import Permission, check_permission
 from app.auth.service import AuthenticationError, AuthService
+from app.orchestration.service import (
+    UnderwritingWorkflowService,
+)
+from app.orchestration.service import (
+    get_workflow_service as _get_shared_workflow_service,
+)
+from app.orchestration.service import (
+    reset_workflow_service as _reset_shared_workflow_service,
+)
 
 _SAFE_APPLICANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 _auth_service: AuthService | None = None
@@ -37,6 +47,16 @@ def reset_auth_service() -> None:
     """Reset the cached AuthService (for testing)."""
     global _auth_service
     _auth_service = None
+
+
+def get_workflow_service() -> UnderwritingWorkflowService:
+    """FastAPI dependency returning the process-scoped shared workflow service."""
+    return _get_shared_workflow_service()
+
+
+def reset_workflow_service() -> None:
+    """Shut down and clear the shared workflow service (for lifecycle/testing)."""
+    _reset_shared_workflow_service()
 
 
 async def get_current_user(
@@ -107,28 +127,52 @@ def require_any_permission(
     return _check_any
 
 
-def sanitize_applicant_id(applicant_id: str) -> str:
-    """Validate and return a path-safe applicant identifier or raise 400 Bad Request."""
-    cleaned = (applicant_id or "").strip()
+def sanitize_identifier(
+    raw_value: str,
+    *,
+    field_name: str = "identifier",
+    allow_colon: bool = False,
+) -> str:
+    """Validate and return a path-safe identifier or raise 400 Bad Request."""
+    cleaned = (raw_value or "").strip()
+    pattern = _SAFE_THREAD_ID_RE if allow_colon else _SAFE_APPLICANT_ID_RE
     if (
         not cleaned
         or ".." in cleaned
         or "/" in cleaned
         or "\\" in cleaned
-        or not _SAFE_APPLICANT_ID_RE.fullmatch(cleaned)
+        or not pattern.fullmatch(cleaned)
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid applicant identifier format.",
+            detail=f"Invalid {field_name} format.",
         )
     return cleaned
+
+
+def sanitize_applicant_id(applicant_id: str) -> str:
+    """Validate and return a path-safe applicant identifier or raise 400 Bad Request."""
+    return sanitize_identifier(
+        applicant_id, field_name="applicant identifier", allow_colon=False
+    )
+
+
+def sanitize_thread_id(thread_id: str) -> str:
+    """Validate and return a path-safe workflow thread identifier or raise 400 Bad Request."""
+    return sanitize_identifier(
+        thread_id, field_name="workflow thread identifier", allow_colon=True
+    )
 
 
 __all__ = [
     "get_auth_service",
     "get_current_user",
+    "get_workflow_service",
     "require_any_permission",
     "require_permission",
     "reset_auth_service",
+    "reset_workflow_service",
     "sanitize_applicant_id",
+    "sanitize_identifier",
+    "sanitize_thread_id",
 ]

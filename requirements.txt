@@ -20,3 +20,7 @@ python-multipart
 sqlalchemy>=2.0
 alembic
 httpx2
+google-genai>=3.7.0
+openai>=3.63.0
+langgraph>=1.0,<2.0
+langgraph-checkpoint-sqlite>=3.0,<4.0

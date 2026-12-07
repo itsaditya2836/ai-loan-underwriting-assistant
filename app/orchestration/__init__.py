@@ -29,6 +29,66 @@ def __getattr__(name: str):
             "ORCHESTRATOR_VERSION": ORCHESTRATOR_VERSION,
             "UnderwritingOrchestrator": UnderwritingOrchestrator,
         }[name]
+    if name in (
+        "InvalidHumanReviewResumeError",
+        "LangGraphUnderwritingOrchestrator",
+        "WorkflowConflictError",
+        "WorkflowResumptionError",
+    ):
+        from app.orchestration.langgraph_workflow import (
+            InvalidHumanReviewResumeError,
+            LangGraphUnderwritingOrchestrator,
+            WorkflowConflictError,
+            WorkflowResumptionError,
+        )
+
+        return {
+            "InvalidHumanReviewResumeError": InvalidHumanReviewResumeError,
+            "LangGraphUnderwritingOrchestrator": LangGraphUnderwritingOrchestrator,
+            "WorkflowConflictError": WorkflowConflictError,
+            "WorkflowResumptionError": WorkflowResumptionError,
+        }[name]
+    if name in (
+        "UnderwritingWorkflowService",
+        "WorkflowExecutionResult",
+        "get_workflow_service",
+        "reset_workflow_service",
+        "set_workflow_service",
+    ):
+        from app.orchestration.service import (
+            UnderwritingWorkflowService,
+            WorkflowExecutionResult,
+            get_workflow_service,
+            reset_workflow_service,
+            set_workflow_service,
+        )
+
+        return {
+            "UnderwritingWorkflowService": UnderwritingWorkflowService,
+            "WorkflowExecutionResult": WorkflowExecutionResult,
+            "get_workflow_service": get_workflow_service,
+            "reset_workflow_service": reset_workflow_service,
+            "set_workflow_service": set_workflow_service,
+        }[name]
+    if name in (
+        "LANGGRAPH_PIPELINE_VERSION",
+        "persist_legacy_audit_projection",
+        "project_case_state_to_audit_run",
+        "project_case_state_to_ui_context",
+    ):
+        from app.orchestration.legacy_projection import (
+            LANGGRAPH_PIPELINE_VERSION,
+            persist_legacy_audit_projection,
+            project_case_state_to_audit_run,
+            project_case_state_to_ui_context,
+        )
+
+        return {
+            "LANGGRAPH_PIPELINE_VERSION": LANGGRAPH_PIPELINE_VERSION,
+            "persist_legacy_audit_projection": persist_legacy_audit_projection,
+            "project_case_state_to_audit_run": project_case_state_to_audit_run,
+            "project_case_state_to_ui_context": project_case_state_to_ui_context,
+        }[name]
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

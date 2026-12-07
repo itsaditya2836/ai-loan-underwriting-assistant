@@ -156,7 +156,7 @@ class DecisionReasoningAgent:
         elif missing_docs or not doc_res.is_complete:
             doc_ver_status = "INCOMPLETE"
         else:
-            doc_ver_status = "VERIFIED"
+            doc_ver_status = "CONSISTENT"
 
         val_warnings = list(analysis.validation_warnings)
         for st in analysis.agent_statuses.values():

@@ -545,6 +545,7 @@ def test_decision_determinism(decision_agent: DecisionReasoningAgent):
         ("APP0026", DecisionOutcome.MANUAL_REVIEW),  # Borderline risk profile
     ],
 )
+@pytest.mark.usefixtures("synthetic_catalogue_manifest")
 def test_decision_agent_integration_cohorts(
     orchestrator: UnderwritingOrchestrator,
     decision_agent: DecisionReasoningAgent,
@@ -564,6 +565,7 @@ def test_decision_agent_integration_cohorts(
     assert len(decision.reasoning_summary) > 20
 
 
+@pytest.mark.usefixtures("synthetic_catalogue_manifest")
 def test_agent_facade_compatibility(
     orchestrator: UnderwritingOrchestrator, agent_facade: DecisionAgent
 ):
@@ -709,6 +711,7 @@ def test_approval_blocked_on_ambiguous_invalid_or_conflicting_documents(
         assert decision.document_verification_status != "VERIFIED"
 
 
+@pytest.mark.usefixtures("synthetic_catalogue_manifest")
 def test_cross_agent_consistency_conflicts_and_structured_explainability(
     decision_agent: DecisionReasoningAgent,
     orchestrator: UnderwritingOrchestrator,
@@ -793,7 +796,7 @@ def test_cross_agent_consistency_conflicts_and_structured_explainability(
     assert real_decision.risk_category in ("LOW", "MEDIUM", "BORDERLINE", "HIGH")
     assert isinstance(real_decision.risk_score, float)
     assert real_decision.fraud_status == "MEDIUM"
-    assert real_decision.document_verification_status == "VERIFIED"
+    assert real_decision.document_verification_status == "CONSISTENT"
     assert isinstance(real_decision.missing_documents, list)
     assert isinstance(real_decision.validation_warnings, list)
     assert len(real_decision.material_anomalies) >= 1

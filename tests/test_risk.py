@@ -13,6 +13,7 @@ Verifies:
 import json
 import math
 import os
+from decimal import Decimal, localcontext
 
 import joblib
 import numpy as np
@@ -118,6 +119,24 @@ def test_risk_level_enum():
 # ---------------------------------------------------------------------------
 # Feature Engineering and EMI Tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("annual_rate", "months"),
+    [(0.105, 1), (0.105, 480), (0.105, 100_000), (1e-15, 36), (-0.03, 36), (0.0, 36)],
+)
+def test_emi_matches_decimal_at_numerical_boundaries(annual_rate, months):
+    principal = 350_000.0
+    with localcontext() as context:
+        context.prec = 50
+        rate = Decimal(str(annual_rate)) / 12
+        amount = Decimal(str(principal))
+        if rate:
+            expected = amount * rate / (1 - (1 + rate) ** -months)
+        else:
+            expected = amount / months
+
+    assert calculate_emi(principal, annual_rate, months) == float(round(expected, 2))
 
 
 def test_calculate_emi_standard():
@@ -597,3 +616,113 @@ def test_risk_agent_baseline_mode_skips_ml_loading(tmp_path):
     res = agent.assess(applicant)
     assert res.model_version == "baseline_weighted_v1"
     assert res.risk_category == RiskLevel.LOW
+
+
+@pytest.mark.parametrize(
+    "bad_income",
+    [float("nan"), float("inf"), -float("inf"), 10**400],
+    ids=["nan", "positive-infinity", "negative-infinity", "oversized-integer"],
+)
+def test_untrusted_internal_income_is_rejected_before_inference(
+    sample_applicant, bad_income
+):
+    payload = sample_applicant.model_dump() | {"monthly_income": bad_income}
+    with pytest.raises(FeatureValidationError, match="monthly_income"):
+        RISK_FEATURE_CONTRACT.extract(payload)
+
+
+def test_large_finite_income_preserves_loan_to_income_ratio(sample_applicant):
+    payload = sample_applicant.model_dump() | {
+        "loan_amount": 1e308,
+        "monthly_income": 1e308,
+    }
+    features = RISK_FEATURE_CONTRACT.extract(payload)
+    assert features["loan_to_income_ratio"] == float(round(Decimal(1) / 12, 2))
+
+
+def test_credit_risk_inference_error_surfaces_without_fabricated_result(
+    sample_applicant, monkeypatch
+):
+    from app.risk.risk_model import RiskModelError
+
+    model = MLRiskModel()
+
+    def unavailable(_vector):
+        raise ArithmeticError("Synthetic inference failure")
+
+    monkeypatch.setattr(model.model, "predict_proba", unavailable)
+    with pytest.raises(RiskModelError, match="inference failed") as failure:
+        RiskAgent(ml_model=model).assess(sample_applicant)
+    assert isinstance(failure.value.__cause__, ArithmeticError)
+
+
+@pytest.mark.parametrize(
+    ("credit", "dti", "lti", "balance", "expected", "tier"),
+    [
+        (700, 30, 2.6, 0, 40.0, RiskLevel.MEDIUM),
+        (700, 30, 2.6, 30_000, 36.0, RiskLevel.MEDIUM),
+        (700, 30, 2.6, 60_000, 33.0, RiskLevel.LOW),
+        (760, 50, 1, 0, 35.0, RiskLevel.MEDIUM),
+        (700, 50, 3, 30_000, 54.0, RiskLevel.MEDIUM),
+        (700, 50, 3, None, 55.0, RiskLevel.BORDERLINE),
+        (580, 50, 2, 30_000, 72.0, RiskLevel.HIGH),
+        (580, 50, 2, 60_000, 69.0, RiskLevel.BORDERLINE),
+    ],
+)
+def test_baseline_risk_categories_use_inclusive_upper_tier_cutoffs(
+    credit, dti, lti, balance, expected, tier
+):
+    score, category, factors = RiskScorer().score_features(
+        {
+            "credit_score": credit,
+            "dti_ratio": dti,
+            "loan_to_income_ratio": lti,
+            "bank_balance": balance,
+            "existing_emi": 5_000,
+            "estimated_new_emi": 5_000,
+        }
+    )
+    assert score == expected
+    assert category is tier
+    assert factors["liquidity_risk"] == (
+        50 if balance is None else {0: 80, 30_000: 40, 60_000: 10}[balance]
+    )
+
+
+def test_public_feature_order_and_dataset_artifact_consistency(tmp_path):
+    import shutil
+    from hashlib import sha256
+    from pathlib import Path
+
+    from app.risk.features import get_feature_names
+    from scripts.validate_dataset import validate_model_artifact_consistency
+
+    ordered = get_feature_names()
+    assert ordered[0] == "age" and ordered[-1] == "is_salaried"
+    ordered.reverse()
+    assert get_feature_names() == RISK_FEATURE_NAMES
+    dataset = tmp_path / "sample.csv"
+    dataset.write_text("applicant_id\nSYN-TRAIN\nSYN-TEST\n")
+    model = tmp_path / "risk.joblib"
+    shutil.copyfile("models/risk_model.joblib", model)
+    metadata = tmp_path / "metadata.json"
+    original_metadata = json.loads(Path("models/risk_model_metadata.json").read_text())
+    baseline = original_metadata | {
+        "dataset_sha256": sha256(dataset.read_bytes()).hexdigest(),
+        "train_applicant_ids": ["SYN-TRAIN"],
+        "test_applicant_ids": ["SYN-TEST"],
+    }
+    metadata.write_text(json.dumps(baseline))
+
+    def verify():
+        return validate_model_artifact_consistency(
+            str(dataset), str(model), str(metadata)
+        )
+
+    assert verify() == ([], [])
+    metadata.write_text(json.dumps(baseline | {"test_applicant_ids": ["SYN-TRAIN"]}))
+    errors, warnings = verify()
+    assert not warnings and any("overlapping" in error for error in errors)
+    dataset.write_text("applicant_id\nSYN-CHANGED\n")
+    errors, warnings = verify()
+    assert not warnings and any("dataset_sha256" in error for error in errors)

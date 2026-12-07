@@ -19,6 +19,10 @@ from app.schemas.applicant import (
 )
 from app.schemas.decision import DecisionOutcome
 from app.schemas.underwriting import AgentStatus, OrchestrationStatus
+from config.settings import get_settings
+from tests.dossier_fixtures import enroll_catalogue
+
+pytestmark = pytest.mark.usefixtures("synthetic_catalogue_manifest")
 
 
 @pytest.fixture
@@ -626,11 +630,11 @@ def test_orchestrator_execute_end_to_end_and_audit_failure_resilience(
     import sqlite3
 
     from app.database.audit import get_audit_run_by_id
-    from config.settings import get_settings
 
     test_db = tmp_path / "e2e_orchestrator_audit.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
     get_settings.cache_clear()
+    enroll_catalogue(test_db, "APP0002")
 
     try:
         analysis, decision = orchestrator.execute_end_to_end(

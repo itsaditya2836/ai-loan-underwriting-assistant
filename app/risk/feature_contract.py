@@ -16,9 +16,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from app.risk.contract_version import (
+    FEATURE_CONTRACT_VERSION as FEATURE_CONTRACT_VERSION,
+)
 from app.schemas.applicant import Applicant, DocumentPackageResult
 
-FEATURE_CONTRACT_VERSION = "risk_features_v2"
 DEFAULT_ANNUAL_INTEREST_RATE = 0.105  # 10.5% p.a. benchmark
 
 
@@ -233,8 +235,11 @@ def calculate_emi(
     if r == 0:
         return round(principal / tenure_months, 2)
 
-    factor = (1.0 + r) ** tenure_months
-    emi = principal * r * factor / (factor - 1.0)
+    log_factor = tenure_months * math.log1p(r)
+    if r > 0:
+        emi = principal * (r / -math.expm1(-log_factor))
+    else:
+        emi = principal * (r / math.expm1(log_factor)) * math.exp(log_factor)
     return round(emi, 2)
 
 
@@ -269,6 +274,10 @@ def _parse_numeric(
 
     try:
         num = float(raw_val)
+    except OverflowError as exc:
+        raise FeatureValidationError(
+            f"Feature '{spec.name}' is outside the finite numeric range."
+        ) from exc
     except (TypeError, ValueError) as exc:
         raise FeatureValidationError(
             f"Feature '{spec.name}' must be numeric (got {raw_val!r})."
@@ -486,7 +495,15 @@ class RiskFeatureContract:
         dti_ratio = round(
             ((existing_emi + estimated_new_emi) / monthly_income) * 100.0, 2
         )
-        loan_to_income_ratio = round(loan_amount / (monthly_income * 12.0), 2)
+        annual_income = monthly_income * 12.0
+        loan_to_income_ratio = round(
+            (
+                loan_amount / annual_income
+                if math.isfinite(annual_income)
+                else (loan_amount / monthly_income) / 12.0
+            ),
+            2,
+        )
         net_disposable_income: Optional[float] = (
             round(
                 monthly_income - existing_emi - estimated_new_emi - monthly_expenses,
