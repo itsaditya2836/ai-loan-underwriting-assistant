@@ -298,3 +298,213 @@ def test_field_validation_invalid_missing_zeros_ambiguity_and_context_guards(
     assert mp_usable["applicant_id"].extraction_method == "regex_ocr"
     assert "net_salary" not in mp_usable
     assert mp_val["net_salary"]["validation_status"] == VALIDATION_AMBIGUOUS
+
+
+def test_bank_statement_account_holder_label_variants_and_conflict_prevention(
+    extractor: DocumentExtractor,
+):
+    """Verify Account Holder / Account Holder Name extraction without 'Name:' prefix leakage."""
+    from app.agents.verification_agent import VerificationAgent
+    from app.schemas import Applicant
+
+    # 1. Standard format: Account Holder: Aarav Sharma
+    stmt1 = (
+        "ACCOUNT STATEMENT\n"
+        "Account Holder: Aarav Sharma\n"
+        "Account Number: SYN-ACC-9041-APP0001-82\n"
+        "Closing Balance: INR 240,000.00\n"
+    )
+    f1 = extractor.extract_fields(stmt1, "bank_statement", "bank_statement.pdf")
+    assert f1["account_holder"].value == "Aarav Sharma"
+
+    # 2. Specific label format: Account Holder Name: Aarav Sharma
+    stmt2 = (
+        "ACCOUNT STATEMENT\n"
+        "Account Holder Name: Aarav Sharma\n"
+        "Account Number: SYN-ACC-9041-APP0001-82\n"
+        "Closing Balance: INR 240,000.00\n"
+    )
+    f2 = extractor.extract_fields(stmt2, "bank_statement", "bank_statement.pdf")
+    assert f2["account_holder"].value == "Aarav Sharma"
+    assert not str(f2["account_holder"].value).lower().startswith("name:")
+
+    # 3. Punctuation, spacing, and multiline variations
+    stmt3 = (
+        "ACCOUNT STATEMENT\n"
+        "Account   Holder Name   -   Aarav Sharma\n"
+        "Statement Period: 01-Oct-2026 to 31-Oct-2026\n"
+    )
+    f3 = extractor.extract_fields(stmt3, "bank_statement", "bank_statement.pdf")
+    assert f3["account_holder"].value == "Aarav Sharma"
+
+    stmt4 = (
+        "ACCOUNT STATEMENT\n"
+        "Account Holder Name:\n"
+        "  Aarav Sharma\n"
+        "Account Type: Savings\n"
+    )
+    f4 = extractor.extract_fields(stmt4, "bank_statement", "bank_statement.pdf")
+    assert f4["account_holder"].value == "Aarav Sharma"
+
+    # 4. Unrelated labels must not wrongly populate account_holder
+    stmt_unrelated = (
+        "ACCOUNT STATEMENT\n"
+        "Nominee Name: Rajesh Kumar\n"
+        "Account Holder Address: 42 MG Road, Bengaluru\n"
+        "Joint Applicant Relation: Spouse\n"
+        "Closing Balance: INR 150,000.00\n"
+    )
+    f_unrel = extractor.extract_fields(
+        stmt_unrelated, "bank_statement", "bank_statement.pdf"
+    )
+    assert "account_holder" not in f_unrel
+
+    # 5. End-to-end prevention of false identity conflict on 'Account Holder Name: Aarav Sharma'
+    app_obj = Applicant(
+        applicant_id="APP0999",
+        name="Aarav Sharma",
+        age=32,
+        employment_type="salaried",
+        employer_name="Acme FinTech Pvt Ltd",
+        employment_years=4.0,
+        monthly_income=85000.0,
+        existing_emi=5000.0,
+        loan_amount=350000.0,
+        loan_tenure=36,
+        credit_score=760,
+        bank_balance=240000.0,
+    )
+    ver_agent = VerificationAgent(enable_llm=False)
+    findings, _, _, discrepancies, _ = ver_agent._run_deterministic_verification(
+        applicant=app_obj,
+        extracted={"account_holder": f2["account_holder"]},
+        documents_missing=[],
+        known_evidence=[],
+        review_events=[],
+        application_id="APP0999",
+    )
+    assert not any(d.get("field_id") == "applicant_name" for d in discrepancies)
+    assert any(
+        f.field_id == "applicant_name" and f.finding_status.value == "CONSISTENT"
+        for f in findings
+    )
+
+
+@pytest.mark.parametrize(
+    ("document_type", "field", "label", "first", "second"),
+    [
+        (
+            "address_proof",
+            "address",
+            "Residential Address",
+            "42 Lake Road",
+            "18 Park Road",
+        ),
+        (
+            "employment_proof",
+            "employer_name",
+            "Employer Name",
+            "Northfield Labs",
+            "Eastridge Systems",
+        ),
+        (
+            "income_statement",
+            "net_income",
+            "Net Income",
+            "INR 52,000.00",
+            "INR 73,000.00",
+        ),
+    ],
+)
+def test_secondary_evidence_reports_missing_and_conflicting_fields(
+    extractor, document_type, field, label, first, second
+):
+    unavailable, diagnostics = extractor.extract_fields_with_diagnostics(
+        "Synthetic supporting evidence",
+        document_type,
+    )
+    assert field not in unavailable
+    assert diagnostics[field]["validation_status"] == VALIDATION_MISSING
+
+    pages = [
+        PageContent(
+            page_number=number,
+            text=line,
+            char_count=len(line),
+            is_scanned=False,
+            has_images=False,
+            extraction_method="native_text",
+        )
+        for number, line in enumerate((f"{label}: {first}", f"{label}: {second}"), 1)
+    ]
+    usable, diagnostics = extractor.extract_fields_with_diagnostics(
+        "",
+        document_type,
+        pages=pages,
+    )
+    assert field not in usable
+    assert diagnostics[field]["validation_status"] == VALIDATION_AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("inf"), float("-inf"), float("nan"), 10**500],
+    ids=["infinity", "negative-infinity", "nan", "conversion-overflow"],
+)
+def test_document_numeric_validation_rejects_nonfinite_and_overflow(value):
+    from app.document_processing.validation import validate_field_value
+
+    for field_name in (
+        "net_salary",
+        "closing_balance",
+        "transaction_count",
+        "age",
+        "credit_score",
+        "loan_tenure",
+        "days_paid",
+    ):
+        status, sanitized, _ = validate_field_value(field_name, value)
+        assert status == VALIDATION_INVALID
+        assert sanitized is None
+
+
+def test_malformed_bank_balance_does_not_use_an_incomplete_amount(extractor):
+    fields, diagnostics = extractor.extract_fields_with_diagnostics(
+        "Statement Period: 01-Aug-2026 to 31-Aug-2026\n"
+        "02-Aug-2026 SALARY CREDIT TXN01 - 3,000.00 52XYZ.00\n",
+        "bank_statement",
+        "bank_statement.pdf",
+        is_scanned=True,
+    )
+    assert "closing_balance" not in fields
+    assert diagnostics["closing_balance"]["validation_status"] == VALIDATION_MISSING
+    assert fields["salary_credit"].value == 3000.0
+
+
+@pytest.mark.parametrize("repeated_amount", ["72,000.00", "76,000.00"])
+def test_repeated_page_cannot_clear_conflicting_salary(extractor, repeated_amount):
+    texts = [
+        f"NET SALARY PAYABLE: INR {value}"
+        for value in ("72,000.00", "76,000.00", repeated_amount)
+    ]
+    pages = [
+        PageContent(
+            page_number=number,
+            text=line,
+            char_count=len(line),
+            is_scanned=True,
+            has_images=True,
+            extraction_method="ocr",
+        )
+        for number, line in enumerate(texts, 1)
+    ]
+    fields, diagnostics = extractor.extract_fields_with_diagnostics(
+        "",
+        "salary_slip",
+        "synthetic-payroll.pdf",
+        pages=pages,
+    )
+    assert "net_salary" not in fields
+    conflict = diagnostics["net_salary"]
+    assert conflict["validation_status"] == VALIDATION_AMBIGUOUS
+    assert conflict["raw_value"] == [72000.0, 76000.0]

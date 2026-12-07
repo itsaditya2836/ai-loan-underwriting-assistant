@@ -923,12 +923,14 @@ def generate_bank_statement_pdf(
     doc.build(story)
 
 
-def generate_documents() -> None:
+def generate_documents(
+    *, documents_dir: str = DOCUMENTS_DIR, synthetic_data_dir: str = SYNTHETIC_DATA_DIR
+) -> None:
     """Generate all document packages and metadata for applicants APP0001 through APP0030."""
-    os.makedirs(DOCUMENTS_DIR, exist_ok=True)
-    os.makedirs(SYNTHETIC_DATA_DIR, exist_ok=True)
+    os.makedirs(documents_dir, exist_ok=True)
+    os.makedirs(synthetic_data_dir, exist_ok=True)
 
-    applicants_path = os.path.join(SYNTHETIC_DATA_DIR, "applicants.json")
+    applicants_path = os.path.join(synthetic_data_dir, "applicants.json")
     if not os.path.exists(applicants_path):
         raise FileNotFoundError(
             f"Applicants dataset not found at {applicants_path}. Run generate_synthetic_dataset.py first."
@@ -955,7 +957,7 @@ def generate_documents() -> None:
     for applicant in selected_applicants:
         app_id = applicant["applicant_id"]
         app_num = int(app_id.replace("APP", ""))
-        app_dir = os.path.join(DOCUMENTS_DIR, app_id)
+        app_dir = os.path.join(documents_dir, app_id)
         os.makedirs(app_dir, exist_ok=True)
         # Clean existing PDFs in app_dir for clean regeneration
         for old_f in os.listdir(app_dir):
@@ -1276,14 +1278,14 @@ def generate_documents() -> None:
 
     # Save document manifest CSV
     manifest_df = pd.DataFrame(manifest_rows)
-    manifest_path = os.path.join(SYNTHETIC_DATA_DIR, "document_manifest.csv")
+    manifest_path = os.path.join(synthetic_data_dir, "document_manifest.csv")
     manifest_df.to_csv(manifest_path, index=False)
     print(
         f"Saved document manifest to {manifest_path} with {len(manifest_df)} records."
     )
 
     # Save ground truth JSON
-    gt_path = os.path.join(SYNTHETIC_DATA_DIR, "ground_truth.json")
+    gt_path = os.path.join(synthetic_data_dir, "ground_truth.json")
     with open(gt_path, "w", encoding="utf-8") as f:
         json.dump(ground_truth, f, indent=2)
     print(f"Saved ground truth metadata to {gt_path} for {len(ground_truth)} packages.")

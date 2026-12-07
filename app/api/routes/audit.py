@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -16,11 +17,20 @@ from app.database.audit import (
     get_audit_runs,
 )
 from app.database.reviews import get_human_review_events
+from app.schemas.review import HumanReviewAction, ReviewStatus
 from app.utils.helpers import get_logger
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+def _has_cross_case_audit_run_access(user: User) -> bool:
+    """Permit Underwriter/Supervisor/Admin audit run inspection while isolating Loan Officers."""
+    return user.role != Role.LOAN_OFFICER and (
+        check_permission(user.role, Permission.AUDIT_VIEW_ALL)
+        or check_permission(user.role, Permission.UNDERWRITING_VIEW_RESULTS)
+    )
 
 
 @router.get("/runs", response_model=List[Dict[str, Any]])
@@ -29,25 +39,27 @@ async def list_audit_runs(
     recommendation: Optional[str] = Query(default=None),
     pipeline_status: Optional[str] = Query(default=None),
     risk_category: Optional[str] = Query(default=None),
-    start_date: Optional[str] = Query(default=None),
-    end_date: Optional[str] = Query(default=None),
-    limit: int = Query(default=200, le=500),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(
         require_any_permission(Permission.AUDIT_VIEW_ALL, Permission.AUDIT_VIEW_OWN)
     ),
 ) -> List[Dict[str, Any]]:
     """List audit underwriting runs scoped by caller role."""
     # Loan Officers only view runs they initiated; Underwriters, Supervisors, Admins inspect all runs
-    scoped_initiator = user.user_id if user.role == Role.LOAN_OFFICER else None
+    scoped_initiator = None if _has_cross_case_audit_run_access(user) else user.user_id
     return get_audit_runs(
         application_id=application_id,
         recommendation=recommendation,
         pipeline_status=pipeline_status,
         risk_category=risk_category,
-        start_date=start_date,
-        end_date=end_date,
+        start_date=start_date.isoformat() if start_date else None,
+        end_date=end_date.isoformat() if end_date else None,
         initiated_by_user_id=scoped_initiator,
         limit=limit,
+        offset=offset,
     )
 
 
@@ -65,11 +77,13 @@ async def get_run_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Audit run '{run_id}' not found.",
         )
-    owner_id = run.get("initiated_by_user_id")
-    if user.role == Role.LOAN_OFFICER and owner_id and owner_id != user.user_id:
+    owner_id = str(run.get("initiated_by_user_id") or "").strip()
+    if not _has_cross_case_audit_run_access(user) and (
+        not owner_id or owner_id != user.user_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to inspect another user's underwriting audit run.",
+            detail="Not authorized to inspect this underwriting audit run.",
         )
     return run
 
@@ -78,11 +92,13 @@ async def get_run_detail(
 async def list_review_events(
     application_id_prefix: Optional[str] = Query(default=None),
     reviewer_id: Optional[str] = Query(default=None),
-    new_review_status: Optional[str] = Query(default=None),
+    new_review_status: Optional[ReviewStatus] = Query(default=None),
+    action: Optional[HumanReviewAction] = Query(default=None),
     human_decision: Optional[str] = Query(default=None),
-    start_date: Optional[str] = Query(default=None),
-    end_date: Optional[str] = Query(default=None),
-    limit: int = Query(default=200, le=500),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(
         require_any_permission(
             Permission.AUDIT_VIEW_ALL, Permission.REVIEW_VIEW_ASSIGNED
@@ -95,17 +111,18 @@ async def list_review_events(
     if not has_audit_all:
         # Underwriters can inspect only their own review events
         scoped_user_id = user.user_id
-        reviewer_id = None
 
     return get_human_review_events(
         application_id_prefix=application_id_prefix,
         reviewer_id=reviewer_id,
         reviewer_user_id=scoped_user_id,
         new_review_status=new_review_status,
+        action=action,
         human_decision=human_decision,
-        start_date=start_date,
-        end_date=end_date,
+        start_date=start_date.isoformat() if start_date else None,
+        end_date=end_date.isoformat() if end_date else None,
         limit=limit,
+        offset=offset,
     )
 
 

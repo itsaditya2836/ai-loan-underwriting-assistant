@@ -478,6 +478,8 @@ def build_attention_triggers(
         "UNVERIFIED",
         "FAILED",
         "UNAVAILABLE",
+        "CONFLICT",
+        "INCONSISTENT",
     }:
         triggers.append("INCOMPLETE_OR_UNVERIFIED_DOCS")
 
@@ -692,6 +694,9 @@ def list_review_queue(
                 "human_decision": human_decision,
                 "latest_reviewer_id": (
                     latest_rev.get("reviewer_id") if latest_rev else None
+                ),
+                "latest_reviewer_user_id": (
+                    latest_rev.get("reviewer_user_id") if latest_rev else None
                 ),
                 "latest_review_id": latest_rev.get("review_id") if latest_rev else None,
                 "latest_review_timestamp": (

@@ -11,9 +11,38 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Dict, Optional, Set
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+VERIFIABLE_FIELD_IDS: Tuple[str, ...] = (
+    "applicant_name",
+    "monthly_income",
+    "existing_emi",
+    "bank_balance",
+    "employer_name",
+)
+
+
+def normalize_verified_fields(
+    value: Optional[Sequence[str]],
+) -> Optional[List[str]]:
+    """Validate and deduplicate explicit field IDs eligible for human verification."""
+    if value is None:
+        return None
+    allowed = set(VERIFIABLE_FIELD_IDS)
+    normalized: List[str] = []
+    for raw in value:
+        fid = str(raw or "").strip()
+        if not fid:
+            continue
+        if fid not in allowed:
+            raise ValueError(
+                f"Unsupported verified field '{fid}'. Allowed fields: {', '.join(VERIFIABLE_FIELD_IDS)}."
+            )
+        if fid not in normalized:
+            normalized.append(fid)
+    return normalized
 
 
 class ReviewStatus(str, Enum):
@@ -112,7 +141,15 @@ class HumanReviewSubmission(BaseModel):
     is_correction: bool = Field(default=False)
     parent_review_id: Optional[str] = Field(default=None)
     correction_explanation: Optional[str] = Field(default=None, max_length=500)
+    verified_fields: Optional[List[str]] = Field(default=None)
     confirmed: bool = Field(default=False)
+
+    @field_validator("verified_fields")
+    @classmethod
+    def _validate_verified_fields(
+        cls, value: Optional[List[str]]
+    ) -> Optional[List[str]]:
+        return normalize_verified_fields(value)
 
 
 class HumanReviewEvent(BaseModel):
@@ -143,19 +180,29 @@ class HumanReviewEvent(BaseModel):
     is_correction: bool = False
     parent_review_id: Optional[str] = None
     correction_explanation: Optional[str] = None
+    verified_fields: Optional[List[str]] = None
     submission_hash: str
     review_timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
     event_type: str = "HUMAN_REVIEW_EVENT"
 
+    @field_validator("verified_fields")
+    @classmethod
+    def _validate_event_verified_fields(
+        cls, value: Optional[List[str]]
+    ) -> Optional[List[str]]:
+        return normalize_verified_fields(value)
+
 
 __all__ = [
     "ACTION_TO_TARGET_STATUS",
     "ALLOWED_REVIEW_TRANSITIONS",
     "CORRECTION_ALLOWED_TARGETS",
+    "VERIFIABLE_FIELD_IDS",
     "HumanReviewAction",
     "HumanReviewEvent",
     "HumanReviewSubmission",
     "ReviewStatus",
+    "normalize_verified_fields",
 ]

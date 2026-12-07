@@ -7,7 +7,10 @@ from typing import Any, Dict, List
 from app.integrations.base import ExternalServiceAdapter, IntegrationHealth
 from app.integrations.credit_bureau import LocalSyntheticCreditBureauAdapter
 from app.integrations.kyc_provider import LocalSyntheticKYCAdapter
-from app.integrations.llm_provider import DisabledLocalLLMProvider
+from app.integrations.llm_provider import (
+    IndividualLLMProviderHealthAdapter,
+    MultiProviderLLMIntegrationAdapter,
+)
 from app.integrations.webhook import NoOpWebhookPublisher
 
 
@@ -18,7 +21,9 @@ class IntegrationRegistry:
         self._adapters: List[ExternalServiceAdapter] = adapters or [
             LocalSyntheticCreditBureauAdapter(),
             LocalSyntheticKYCAdapter(),
-            DisabledLocalLLMProvider(),
+            MultiProviderLLMIntegrationAdapter(),
+            IndividualLLMProviderHealthAdapter("gemini"),
+            IndividualLLMProviderHealthAdapter("groq"),
             NoOpWebhookPublisher(),
         ]
 

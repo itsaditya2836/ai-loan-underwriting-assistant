@@ -28,6 +28,7 @@ class IntegrationHealth(BaseModel):
     mode: str = "local_sandbox"
     credentials_configured: bool = False
     details: str = ""
+    metadata: Dict[str, Any] = Field(default_factory=dict)
     checked_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

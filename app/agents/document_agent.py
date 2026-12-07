@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.document_processing.document_package import DocumentPackageProcessor
 from app.document_processing.extractor import DocumentExtractor
@@ -18,6 +18,7 @@ from app.document_processing.pdf_reader import PageContent, PDFReader
 from app.document_processing.security import mask_identifier
 from app.schemas.applicant import Document, DocumentPackageResult
 from app.utils.helpers import get_logger
+from config.settings import get_settings
 
 logger = get_logger(__name__)
 
@@ -46,8 +47,31 @@ class DocumentIntakeAgent:
         self, applicant_id: str, package_dir: Optional[str] = None
     ) -> DocumentPackageResult:
         """Process an entire applicant document package directory."""
-        dir_path = package_dir or os.path.join("data", "documents", applicant_id)
+        dir_path = package_dir or os.path.join(
+            get_settings().documents_base_dir, applicant_id
+        )
         return self.package_processor.process_package(applicant_id, dir_path)
+
+    def process_supplementary_package(
+        self,
+        applicant_id: str,
+        existing_doc_state: Any,
+        package_dir: Optional[str] = None,
+        *,
+        origin_by_filename: Optional[Dict[str, str]] = None,
+        superseded_rules: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Tuple[DocumentPackageResult, Dict[str, Any]]:
+        """Incrementally process new supplementary documents while preserving processed files."""
+        dir_path = package_dir or os.path.join(
+            get_settings().documents_base_dir, applicant_id
+        )
+        return self.package_processor.process_supplementary_package(
+            applicant_id=applicant_id,
+            package_dir=dir_path,
+            existing_doc_state=existing_doc_state,
+            origin_by_filename=origin_by_filename,
+            superseded_rules=superseded_rules,
+        )
 
     def process(self, documents: List[Document]) -> List[Document]:
         """Process a list of Document schemas using page-level PDF + selective OCR."""

@@ -12,10 +12,12 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.dependencies import get_auth_service
+from app.api.dependencies import get_auth_service, reset_workflow_service
 from app.api.routes import (
     applicants,
     audit,
@@ -25,8 +27,12 @@ from app.api.routes import (
     reviews,
     underwriting,
     users,
+    workflows,
 )
 from app.database import init_db
+from app.orchestration.service import (
+    get_workflow_service as init_shared_workflow_service,
+)
 from app.utils.helpers import get_logger, setup_logging
 from config.settings import get_settings
 
@@ -41,9 +47,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings.validate_production_security()
     logger.info("Starting API server in '%s' mode.", settings.app_env)
 
-    # Initialize legacy SQLite tables (underwriting_runs, etc.) when running on SQLite
+    # Initialize legacy + Phase 2D/2E SQLite tables and shared workflow service when on SQLite
     if settings.database_url.startswith("sqlite"):
         init_db()
+        init_shared_workflow_service(settings=settings)
 
     # Initialize auth tables; auto-seed dev admin ONLY outside production
     auth_svc = get_auth_service()
@@ -54,9 +61,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             "Never deploy with default credentials."
         )
 
-    yield  # Application is running
-
-    logger.info("API server shutting down.")
+    try:
+        yield  # Application is running
+    finally:
+        reset_workflow_service()
+        logger.info("API server shutting down.")
 
 
 def create_app() -> FastAPI:
@@ -84,6 +93,19 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
 
+    @application.exception_handler(RequestValidationError)
+    async def request_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        detail = [
+            {key: error[key] for key in ("type", "loc", "msg")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": detail},
+        )
+
     @application.middleware("http")
     async def add_security_headers(request: Request, call_next) -> Response:
         response = await call_next(request)
@@ -107,6 +129,9 @@ def create_app() -> FastAPI:
     )
     application.include_router(
         underwriting.router, prefix="/api/v1/underwriting", tags=["Underwriting"]
+    )
+    application.include_router(
+        workflows.router, prefix="/api/v1/workflows", tags=["Workflows"]
     )
     application.include_router(
         reviews.router, prefix="/api/v1/reviews", tags=["Reviews"]

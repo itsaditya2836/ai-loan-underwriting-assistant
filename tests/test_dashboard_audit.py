@@ -32,6 +32,7 @@ from app.ui.dashboard import (
     load_all_applicants_metadata,
 )
 from config.settings import get_settings
+from tests.dossier_fixtures import enroll_catalogue
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +42,7 @@ def setup_test_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     get_settings.cache_clear()
     init_audit_table()
+    enroll_catalogue(db_file)
     yield
     get_settings.cache_clear()
 
@@ -455,6 +457,7 @@ def test_audit_schema_migration_adds_stage4_columns(tmp_path, monkeypatch):
 
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{legacy_db}")
     get_settings.cache_clear()
+    enroll_catalogue(legacy_db, "APP0002")
     init_audit_table()
 
     conn = sqlite3.connect(legacy_db)
@@ -475,3 +478,45 @@ def test_audit_schema_migration_adds_stage4_columns(tmp_path, monkeypatch):
     decision = DecisionReasoningAgent().evaluate(analysis)
     run_id = save_underwriting_run(analysis, decision, execution_time_ms=10.0)
     assert get_audit_run_by_id(run_id) is not None
+
+
+def test_latest_audit_runs_break_timestamp_ties_using_insert_order(monkeypatch):
+    from datetime import datetime, timezone
+
+    from app.database.audit import get_latest_runs_per_application
+    from app.schemas.decision import DecisionReasoningResult
+    from app.schemas.underwriting import OrchestrationStatus, UnderwritingAnalysisResult
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            stamp = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+            return stamp.astimezone(tz) if tz else stamp.replace(tzinfo=None)
+
+    monkeypatch.setattr("app.database.audit.datetime", FixedClock)
+    for run_id, status in (
+        ("run-original", OrchestrationStatus.SUCCESS),
+        ("run-replacement", OrchestrationStatus.SUCCESS),
+        ("run-last-failure", OrchestrationStatus.FAILED),
+    ):
+        save_underwriting_run(
+            UnderwritingAnalysisResult(
+                application_id="APP-TIED",
+                applicant_id="APP-TIED",
+                orchestration_status=status,
+            ),
+            DecisionReasoningResult(
+                application_id="APP-TIED",
+                applicant_id="APP-TIED",
+                recommendation=DecisionOutcome.MANUAL_REVIEW,
+                confidence=70.0,
+                summary="Synthetic runs created at one timestamp.",
+            ),
+            run_id=run_id,
+        )
+    assert [row["run_id"] for row in get_latest_runs_per_application()] == [
+        "run-last-failure"
+    ]
+    assert [
+        row["run_id"] for row in get_latest_runs_per_application(exclude_failed=True)
+    ] == ["run-replacement"]

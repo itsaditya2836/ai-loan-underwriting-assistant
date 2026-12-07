@@ -187,9 +187,107 @@ def test_package_empty_and_corrupt_preserves_orchestrator_fallback(tmp_path):
         bank_balance=300000.0,
     )
     orch = UnderwritingOrchestrator()
-    analysis = orch.run_pipeline(qualifying, package_dir=str(tmp_path))
+    import hashlib
+
+    contents = corrupt.read_bytes()
+    analysis = orch.run_pipeline(
+        qualifying,
+        package_dir=str(tmp_path),
+        staged_documents={
+            corrupt.name: (len(contents), hashlib.sha256(contents).hexdigest())
+        },
+    )
     decision = DecisionReasoningAgent().evaluate(analysis)
     assert analysis.orchestration_status == OrchestrationStatus.PARTIAL_SUCCESS
     assert analysis.eligibility_result is not None
     assert "DOCUMENTS_COMPLETE" in analysis.eligibility_result.rules_requiring_review
     assert decision.recommendation == DecisionOutcome.MANUAL_REVIEW
+
+
+def _write_raster_salary_pdf(path, *, amount, low_contrast=False):
+    background, ink = (218, 132) if low_contrast else (255, 0)
+    image = Image.new("L", (660, 210), background)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=28)
+    draw.text((20, 36), "Total Gross Earnings: INR 80,000.00", fill=ink, font=font)
+    if amount is not None:
+        draw.text((20, 92), f"NET SALARY PAYABLE: INR {amount}", fill=ink, font=font)
+    with io.BytesIO() as blob, pymupdf.open() as document:
+        image.save(blob, format="PNG")
+        cover = document.new_page()
+        cover.insert_text(
+            (54, 54),
+            "PAYSLIP FOR THE MONTH OF AUGUST 2026\nEmployer: Synthetic Beacon Limited\nName: Test Applicant\nIdentifier: EMP-APP7011",
+        )
+        raster = document.new_page(width=500, height=160)
+        raster.insert_image(raster.rect, stream=blob.getvalue())
+        document.save(path)
+    image.close()
+
+
+@pytest.mark.parametrize(
+    ("amount", "low_contrast", "expected"),
+    [
+        ("72,000.00", False, 72000.0),
+        ("72,000.00", True, 72000.0),
+        ("52,XYZ.00", False, None),
+        (None, True, None),
+    ],
+)
+def test_actual_raster_payroll_ocr_provenance_and_malformed_amount(
+    package_processor, tmp_path, amount, low_contrast, expected
+):
+    _write_raster_salary_pdf(
+        tmp_path / "salary_slip.pdf", amount=amount, low_contrast=low_contrast
+    )
+    package = package_processor.process_package("APP7011", str(tmp_path))
+    assert (
+        package.ocr_used and package.ocr_pages == 1 and package.native_text_pages == 1
+    )
+    (document,) = package.documents_found
+    assert document.document_type == "salary_slip"
+    assert document.extracted_fields["gross_earnings"].value == 80000.0
+    extracted = document.extracted_fields.get("net_salary")
+    if expected is None:
+        assert extracted is None
+        assert "net_salary" not in package.all_extracted_fields
+        assert not package.is_complete
+    else:
+        assert extracted is not None and extracted.value == expected
+        assert extracted.page_number == 2 and extracted.extraction_method == "regex_ocr"
+        assert extracted.source_document == "salary_slip.pdf"
+
+
+@pytest.mark.parametrize(
+    "fault", ["timeout", "missing_binary", "unexpected", "empty", "omitted"]
+)
+def test_raster_page_ocr_outcomes_remain_visible(
+    package_processor, tmp_path, monkeypatch, fault
+):
+    import pytesseract
+
+    path = tmp_path / "salary_slip.pdf"
+    _write_raster_salary_pdf(path, amount="72,000.00")
+    if fault == "omitted":
+        monkeypatch.setattr(
+            package_processor.ocr, "ocr_pages", lambda *_args, **_kwargs: []
+        )
+    else:
+
+        def upstream(*_args, **_kwargs):
+            if fault == "timeout":
+                raise RuntimeError("Tesseract process timeout")
+            if fault == "missing_binary":
+                raise pytesseract.TesseractNotFoundError()
+            return "" if fault == "empty" else {"text": "unexpected"}
+
+        monkeypatch.setattr(pytesseract, "image_to_string", upstream)
+
+    package = package_processor.process_package("APP7011", str(tmp_path))
+    assert package.ocr_used and package.ocr_pages == 0
+    assert "net_salary" not in package.all_extracted_fields
+    if fault == "empty":
+        assert package.empty_pages == 1
+    else:
+        assert package.failed_pages == 1
+        assert package.processing_status == "completed_with_errors"

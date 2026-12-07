@@ -61,11 +61,21 @@ from app.schemas.applicant import Applicant, DocumentPackageResult
 from app.schemas.decision import DecisionOutcome, DecisionReasoningResult
 from app.schemas.underwriting import OrchestrationStatus, UnderwritingAnalysisResult
 from app.utils.helpers import get_logger
+from config.settings import get_settings
 
 logger = get_logger(__name__)
 
 APPLICANTS_DATA_PATH = os.path.join("data", "synthetic_data", "applicants.json")
-DOCUMENTS_BASE_DIR = os.path.join("data", "documents")
+_DEFAULT_DOCUMENTS_BASE_DIR = os.path.join("data", "documents")
+DOCUMENTS_BASE_DIR = _DEFAULT_DOCUMENTS_BASE_DIR
+
+
+def get_documents_base_dir() -> str:
+    """Resolve documents root directory honoring Settings.documents_base_dir or monkeypatches."""
+    if DOCUMENTS_BASE_DIR != _DEFAULT_DOCUMENTS_BASE_DIR:
+        return DOCUMENTS_BASE_DIR
+    return get_settings().documents_base_dir
+
 
 CANONICAL_DOCUMENT_CATEGORIES: Tuple[str, ...] = (
     "auto",
@@ -121,7 +131,7 @@ def load_synthetic_applicants_raw() -> List[Dict[str, Any]]:
 
 def has_physical_document_package(applicant_id: str) -> bool:
     """Return True when synthetic on-disk PDF directory exists with files."""
-    folder = os.path.join(DOCUMENTS_BASE_DIR, applicant_id)
+    folder = os.path.join(get_documents_base_dir(), applicant_id)
     return os.path.isdir(folder) and any(
         not f.startswith(".") and f.lower().endswith(".pdf") for f in os.listdir(folder)
     )
@@ -428,6 +438,8 @@ def validate_uploaded_pdf(
 @contextmanager
 def temporary_upload_directory(
     staged_uploads: List[Dict[str, Any]],
+    *,
+    expected: Optional[Dict[str, tuple[int, str]]] = None,
 ) -> Generator[str, None, None]:
     """Write validated PDF bytes to an ephemeral directory cleaned on exit."""
     with tempfile.TemporaryDirectory(prefix="loan_underwriting_upload_") as tmp_dir:
@@ -448,8 +460,10 @@ def temporary_upload_directory(
             used_names.add(target_name)
 
             dest_path = os.path.join(tmp_dir, target_name)
-            with open(dest_path, "wb") as f:
+            with open(dest_path, "xb") as f:
                 f.write(item["content_bytes"])
+            if expected is not None:
+                expected[target_name] = (item["size_bytes"], item["sha256"])
         yield tmp_dir
 
 
@@ -583,20 +597,25 @@ def submit_application_and_underwrite(
     decision: Optional[DecisionReasoningResult] = None
 
     if valid_uploads:
-        with temporary_upload_directory(valid_uploads) as tmp_dir:
-            analysis = orchestrator.run_pipeline(applicant, package_dir=tmp_dir)
+        expected: Dict[str, tuple[int, str]] = {}
+        with temporary_upload_directory(valid_uploads, expected=expected) as tmp_dir:
+            analysis = orchestrator.run_pipeline(
+                applicant, package_dir=tmp_dir, staged_documents=expected
+            )
     elif use_existing_package_if_empty and has_physical_document_package(
         applicant.applicant_id
     ):
         analysis = orchestrator.run_pipeline(
             applicant,
-            package_dir=os.path.join(DOCUMENTS_BASE_DIR, applicant.applicant_id),
+            package_dir=os.path.join(get_documents_base_dir(), applicant.applicant_id),
         )
     else:
         with tempfile.TemporaryDirectory(
             prefix="loan_underwriting_empty_"
         ) as empty_dir:
-            analysis = orchestrator.run_pipeline(applicant, package_dir=empty_dir)
+            analysis = orchestrator.run_pipeline(
+                applicant, package_dir=empty_dir, staged_documents={}
+            )
 
     decision = decision_agent.evaluate(analysis)
     duration_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)

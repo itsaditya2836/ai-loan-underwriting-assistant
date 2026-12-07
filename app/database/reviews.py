@@ -31,7 +31,7 @@ class ConcurrentReviewConflictError(ValueError):
     """Raised when optimistic concurrency detects another writer changed review state."""
 
 
-def init_reviews_table() -> None:
+def init_reviews_table(*, db_path: Optional[str] = None) -> None:
     """Create human_review_events table cleanly and apply idempotent column migrations."""
     create_sql = """
     CREATE TABLE IF NOT EXISTS human_review_events (
@@ -78,7 +78,11 @@ def init_reviews_table() -> None:
     CREATE INDEX IF NOT EXISTS idx_reviews_user_id
     ON human_review_events (reviewer_user_id);
     """
-    with get_database_connection() as conn:
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(create_sql)
         cursor.execute("PRAGMA table_info(human_review_events);")
@@ -116,9 +120,11 @@ def _row_to_review_dict(row: Any) -> Dict[str, Any]:
     return d
 
 
-def insert_human_review_event(event_data: Dict[str, Any]) -> Dict[str, Any]:
+def insert_human_review_event(
+    event_data: Dict[str, Any], *, db_path: Optional[str] = None
+) -> Dict[str, Any]:
     """Append a validated human review event atomically into SQLite (never UPDATEs/DELETEs)."""
-    init_reviews_table()
+    init_reviews_table(db_path=db_path)
 
     now_utc = datetime.now(timezone.utc).isoformat()
     app_id = str(event_data["application_id"])
@@ -161,7 +167,11 @@ def insert_human_review_event(event_data: Dict[str, Any]) -> Dict[str, Any]:
     source_run_id = str(event_data["source_run_id"])
     expected_prev = str(event_data["previous_review_status"])
 
-    with get_database_connection() as conn:
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         # Acquire immediate write lock in SQLite to serialize concurrent review writers
         cursor.execute("BEGIN IMMEDIATE;")
@@ -170,7 +180,30 @@ def insert_human_review_event(event_data: Dict[str, Any]) -> Dict[str, Any]:
             (source_run_id,),
         )
         cur_row = cursor.fetchone()
-        actual_prev = str(cur_row[0]) if cur_row is not None else "PENDING"
+        parent_rev = event_data.get("parent_review_id")
+        if bool(event_data.get("is_correction")) and parent_rev:
+            dup_corr = cursor.execute(
+                "SELECT review_id FROM human_review_events WHERE parent_review_id = ? AND is_correction = 1 LIMIT 1;",
+                (str(parent_rev),),
+            ).fetchone()
+            if dup_corr is not None:
+                raise ConcurrentReviewConflictError(
+                    f"Duplicate correction conflict: parent review '{parent_rev}' already has linked correction '{dup_corr[0]}'."
+                )
+        if cur_row is not None:
+            actual_prev = str(cur_row[0])
+        elif bool(event_data.get("is_correction")) and parent_rev:
+            parent_status_row = cursor.execute(
+                "SELECT new_review_status FROM human_review_events WHERE review_id = ? LIMIT 1;",
+                (str(parent_rev),),
+            ).fetchone()
+            actual_prev = (
+                str(parent_status_row[0])
+                if parent_status_row is not None
+                else expected_prev
+            )
+        else:
+            actual_prev = "PENDING"
         if actual_prev != expected_prev:
             raise ConcurrentReviewConflictError(
                 f"Concurrent review conflict on run '{source_run_id}': status moved from "
@@ -214,15 +247,21 @@ def insert_human_review_event(event_data: Dict[str, Any]) -> Dict[str, Any]:
         event_data["previous_review_status"],
         event_data["new_review_status"],
     )
-    saved = get_human_review_by_id(review_id)
+    saved = get_human_review_by_id(review_id, db_path=db_path)
     assert saved is not None
     return saved
 
 
-def get_human_review_by_id(review_id: str) -> Optional[Dict[str, Any]]:
+def get_human_review_by_id(
+    review_id: str, *, db_path: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """Retrieve a single human review event by review_id."""
-    init_reviews_table()
-    with get_database_connection() as conn:
+    init_reviews_table(db_path=db_path)
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT * FROM human_review_events WHERE review_id = ?;",
@@ -232,12 +271,18 @@ def get_human_review_by_id(review_id: str) -> Optional[Dict[str, Any]]:
         return _row_to_review_dict(row) if row else None
 
 
-def find_duplicate_review_submission(submission_hash: str) -> Optional[Dict[str, Any]]:
+def find_duplicate_review_submission(
+    submission_hash: str, *, db_path: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """Return an existing review event with the exact same submission fingerprint."""
     if not submission_hash:
         return None
-    init_reviews_table()
-    with get_database_connection() as conn:
+    init_reviews_table(db_path=db_path)
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT * FROM human_review_events WHERE submission_hash = ? ORDER BY review_timestamp DESC LIMIT 1;",
@@ -247,10 +292,38 @@ def find_duplicate_review_submission(submission_hash: str) -> Optional[Dict[str,
         return _row_to_review_dict(row) if row else None
 
 
-def get_review_history_for_run(source_run_id: str) -> List[Dict[str, Any]]:
+def get_correction_by_parent_review_id(
+    parent_review_id: str, *, db_path: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """Return an existing linked correction event referencing parent_review_id, if any."""
+    if not parent_review_id:
+        return None
+    init_reviews_table(db_path=db_path)
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM human_review_events WHERE parent_review_id = ? AND is_correction = 1 "
+            "ORDER BY review_timestamp DESC, rowid DESC LIMIT 1;",
+            (parent_review_id,),
+        )
+        row = cursor.fetchone()
+        return _row_to_review_dict(row) if row else None
+
+
+def get_review_history_for_run(
+    source_run_id: str, *, db_path: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """Return all append-only human review events for a specific underwriting run (newest first)."""
-    init_reviews_table()
-    with get_database_connection() as conn:
+    init_reviews_table(db_path=db_path)
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT * FROM human_review_events WHERE source_run_id = ? ORDER BY review_timestamp DESC, rowid DESC;",
@@ -259,10 +332,16 @@ def get_review_history_for_run(source_run_id: str) -> List[Dict[str, Any]]:
         return [_row_to_review_dict(r) for r in cursor.fetchall()]
 
 
-def get_latest_review_for_run(source_run_id: str) -> Optional[Dict[str, Any]]:
+def get_latest_review_for_run(
+    source_run_id: str, *, db_path: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """Return the latest human review event for a specific run_id, or None if never reviewed."""
-    init_reviews_table()
-    with get_database_connection() as conn:
+    init_reviews_table(db_path=db_path)
+    with (
+        get_database_connection()
+        if db_path is None
+        else get_database_connection(db_path=db_path)
+    ) as conn:
         cursor = conn.cursor()
         cursor.execute(
             "SELECT * FROM human_review_events WHERE source_run_id = ? ORDER BY review_timestamp DESC, rowid DESC LIMIT 1;",
@@ -307,6 +386,9 @@ def get_human_review_events(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     limit: int = 300,
+    *,
+    action: Optional[str] = None,
+    offset: int = 0,
 ) -> List[Dict[str, Any]]:
     """Query filtered append-only human review audit events."""
     init_reviews_table()
@@ -314,8 +396,8 @@ def get_human_review_events(
     params: List[Any] = []
 
     if application_id_prefix:
-        query += " AND application_id LIKE ?"
-        params.append(f"%{application_id_prefix}%")
+        query += " AND substr(application_id, 1, length(?)) = ? COLLATE NOCASE"
+        params.extend((application_id_prefix, application_id_prefix))
     if source_run_id:
         query += " AND source_run_id = ?"
         params.append(source_run_id)
@@ -325,6 +407,9 @@ def get_human_review_events(
     if reviewer_user_id:
         query += " AND reviewer_user_id = ?"
         params.append(reviewer_user_id)
+    if action:
+        query += " AND action = ?"
+        params.append(action)
     if new_review_status:
         query += " AND new_review_status = ?"
         params.append(new_review_status)
@@ -338,8 +423,8 @@ def get_human_review_events(
         query += " AND substr(review_timestamp, 1, 10) <= ?"
         params.append(end_date)
 
-    query += " ORDER BY review_timestamp DESC, rowid DESC LIMIT ?"
-    params.append(limit)
+    query += " ORDER BY review_timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
+    params.extend((limit, offset))
 
     with get_database_connection() as conn:
         cursor = conn.cursor()
@@ -350,6 +435,7 @@ def get_human_review_events(
 __all__ = [
     "ConcurrentReviewConflictError",
     "find_duplicate_review_submission",
+    "get_correction_by_parent_review_id",
     "get_human_review_by_id",
     "get_human_review_events",
     "get_latest_review_for_application",

@@ -51,6 +51,7 @@ from app.schemas.underwriting import (
 )
 from app.ui.services import load_applicant_catalog
 from config.settings import get_settings
+from tests.dossier_fixtures import enroll_catalogue
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,8 +61,10 @@ def isolated_stage6_db(tmp_path, monkeypatch):
     """Provide a clean isolated SQLite DB per test without touching loan_underwriting.db."""
     db_file = tmp_path / "stage6_test.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+    monkeypatch.setenv("STREAMLIT_AUTH_REQUIRED", "false")
     get_settings.cache_clear()
     init_db()
+    enroll_catalogue(db_file)
     yield db_file
     get_settings.cache_clear()
 

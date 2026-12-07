@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.anomaly import AnomalyFlag, AnomalyResult, AnomalySeverity
 
@@ -51,6 +51,8 @@ class Applicant(BaseModel):
     in compliance with data minimization best practices.
     """
 
+    model_config = ConfigDict(allow_inf_nan=False)
+
     applicant_id: str = Field(..., description="Unique applicant identifier")
     name: str = Field(..., description="Applicant full name")
     age: int = Field(..., ge=18, le=100, description="Applicant age in years")
@@ -86,6 +88,58 @@ class Applicant(BaseModel):
         ge=0,
         le=20,
         description="Number of financial dependents (optional; imputed by risk pipeline if omitted)",
+    )
+
+
+class ApplicantUpdate(BaseModel):
+    """Strict partial-update schema for an existing editable applicant profile."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    name: Optional[str] = Field(
+        default=None, min_length=1, description="Applicant full name"
+    )
+    age: Optional[int] = Field(
+        default=None, ge=18, le=100, description="Applicant age in years"
+    )
+    employment_type: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        description="Type of employment (e.g. Salaried, Self-Employed)",
+    )
+    employment_years: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        description="Total years of employment / business operation",
+    )
+    monthly_income: Optional[float] = Field(
+        default=None, ge=0.0, description="Net monthly verifiable income"
+    )
+    existing_emi: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        description="Total ongoing monthly debt obligations / EMI",
+    )
+    loan_amount: Optional[float] = Field(
+        default=None, gt=0.0, description="Requested principal loan amount"
+    )
+    loan_tenure: Optional[int] = Field(
+        default=None, gt=0, description="Requested loan tenure in months"
+    )
+    credit_score: Optional[int] = Field(
+        default=None,
+        ge=300,
+        le=900,
+        description="Bureau credit score (e.g. CIBIL/FICO range)",
+    )
+    bank_balance: Optional[float] = Field(
+        default=None, ge=0.0, description="Average verifiable bank balance"
+    )
+    monthly_expenses: Optional[float] = Field(
+        default=None, ge=0.0, description="Declared monthly living expenses in INR"
+    )
+    number_of_dependents: Optional[int] = Field(
+        default=None, ge=0, le=20, description="Number of financial dependents"
     )
 
 
@@ -473,6 +527,14 @@ class ClassifiedDocument(BaseModel):
         default_factory=dict,
         description="Complete field validation audit including valid, unverified, invalid, missing, and ambiguous",
     )
+    is_reconstructed: bool = Field(
+        default=False,
+        description="True when reconstructed from shared LoanCaseState metadata rather than raw document ingestion",
+    )
+    reconstruction_source: Optional[str] = Field(
+        default=None,
+        description="Origin state path when is_reconstructed is True",
+    )
 
 
 class DocumentPackageResult(BaseModel):
@@ -554,6 +616,14 @@ class DocumentPackageResult(BaseModel):
         default_factory=list,
         description="Passive security warnings discovered during PDF validation",
     )
+    is_reconstructed: bool = Field(
+        default=False,
+        description="True when reconstructed from shared LoanCaseState rather than original Stage 3 ingestion",
+    )
+    reconstruction_source: Optional[str] = Field(
+        default=None,
+        description="Origin state path when is_reconstructed is True",
+    )
 
 
 __all__ = [
@@ -561,6 +631,7 @@ __all__ = [
     "RecommendationType",
     "RiskLevel",
     "Applicant",
+    "ApplicantUpdate",
     "Document",
     "EligibilityResult",
     "RiskResult",

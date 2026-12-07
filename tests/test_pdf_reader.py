@@ -193,3 +193,23 @@ def test_pdf_security_and_reliability_failures(reader: PDFReader, tmp_path):
     assert any(
         "/JavaScript" in w or "/OpenAction" in w for w in js_info.security_warnings
     )
+
+
+@pytest.mark.parametrize("rotation", [90, 180, 270])
+def test_rotated_native_pdf_preserves_evidence_text_and_renders(
+    reader, tmp_path, rotation
+):
+    path = tmp_path / "rotation.pdf"
+    text = "Monthly Net Pay INR 76000\nPayroll Statement for Synthetic Test Applicant"
+    with pymupdf.open() as document:
+        page = document.new_page(width=240, height=360)
+        page.insert_text((20, 35), text, fontsize=9)
+        page.set_rotation(rotation)
+        document.save(path)
+
+    result = reader.read_pdf(str(path), strict=True)
+    assert result.pages[0].page_number == 1
+    assert result.pages[0].extraction_method == "native_text"
+    assert result.pages[0].text.strip() == text
+    (image,) = reader.convert_to_images(str(path), dpi=72)
+    assert image.size == ((360, 240) if rotation in (90, 270) else (240, 360))

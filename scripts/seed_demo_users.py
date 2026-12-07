@@ -24,6 +24,8 @@ import os
 import sys
 from typing import Tuple
 
+from sqlalchemy.engine import make_url
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.auth.models import Role, UserCreate
@@ -114,7 +116,8 @@ def main() -> int:
     auth = AuthService()
     auth.init_tables()
 
-    print(f"Database target: {settings.database_url}")
+    backend = make_url(settings.database_url).get_backend_name()
+    print(f"Database backend: {backend}")
     print("Provisioning SYNTHETIC DEMO ACCOUNTS (for local presentation only):")
     for username, full_name, email, role, _env_var in DEMO_ACCOUNTS:
         existing = auth.get_user_by_username(username)

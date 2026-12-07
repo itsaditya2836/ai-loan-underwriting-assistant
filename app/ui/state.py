@@ -7,9 +7,13 @@ buffers, result caching keyed by applicant/run ID, and duplicate-submission guar
 
 from __future__ import annotations
 
+import re
+import uuid
 from typing import Any, Dict, List, Optional
 
 import streamlit as st
+
+from app.ui.api_client import ApiClientError, build_ui_api_client, is_api_mode_enabled
 
 NAV_PAGES: tuple[str, ...] = (
     "Dashboard",
@@ -19,7 +23,9 @@ NAV_PAGES: tuple[str, ...] = (
     "Document Review",
     "Underwriting Results",
     "Underwriter Review Queue",
+    "Portfolio",
     "Audit History",
+    "Controls & Administration",
 )
 
 NAV_SIDEBAR_LABELS: Dict[str, str] = {
@@ -30,13 +36,19 @@ NAV_SIDEBAR_LABELS: Dict[str, str] = {
     "Document Review": ":material/fact_check: Processing · Doc Verification",
     "Underwriting Results": ":material/analytics: Processing · Underwriting",
     "Underwriter Review Queue": ":material/gavel: Decisions · Human Review",
+    "Portfolio": ":material/monitoring: Portfolio · Performance",
     "Audit History": ":material/history: Records · Audit Trail",
+    "Controls & Administration": ":material/admin_panel_settings: Controls · Administration",
 }
 
 STATE_UI_THEME = "ui_theme"
 STATE_CURRENT_PAGE = "ui_current_page"
 STATE_SELECTED_APP_ID = "ui_selected_app_id"
 STATE_SELECTED_RUN_ID = "ui_selected_run_id"
+STATE_SELECTED_THREAD_ID = "ui_selected_thread_id"
+STATE_WORKFLOW_CACHE = "ui_workflow_cache"
+STATE_WORKFLOW_START_IN_PROGRESS = "ui_workflow_start_in_progress"
+STATE_WORKFLOW_THREAD_DRAFTS = "_ui_workflow_thread_drafts"
 STATE_INTAKE_WIZARD_STEP = "ui_intake_wizard_step"
 STATE_INTAKE_DRAFT = "ui_intake_draft"
 STATE_STAGED_UPLOADS = "ui_staged_uploads"
@@ -50,6 +62,7 @@ STATE_UPLOAD_COUNTER = "ui_upload_counter"
 STATE_PENDING_NAV_PAGE = "_ui_pending_nav_page"
 STATE_PENDING_NAV_APP_ID = "_ui_pending_nav_app_id"
 STATE_PENDING_NAV_RUN_ID = "_ui_pending_nav_run_id"
+STATE_PENDING_NAV_THREAD_ID = "_ui_pending_nav_thread_id"
 STATE_PENDING_CLEAR_INTAKE = "_ui_pending_clear_intake"
 STATE_PENDING_GEN_APP_ID = "_ui_pending_gen_app_id"
 STATE_PENDING_LOAD_INTAKE = "_ui_pending_load_intake"
@@ -57,6 +70,7 @@ STATE_PENDING_WIZARD_STEP = "_ui_pending_wizard_step"
 STATE_LAST_REVIEW_RECEIPT = "ui_last_review_receipt"
 STATE_AUTH_ACCESS_TOKEN = "ui_auth_access_token"
 STATE_AUTH_REFRESH_TOKEN = "ui_auth_refresh_token"
+STATE_API_CURRENT_USER = "_ui_api_current_user"
 
 
 def can_role_access_page(role: Optional[Any], page: str) -> bool:
@@ -85,6 +99,10 @@ def can_role_access_page(role: Optional[Any], page: str) -> bool:
         return check_permission(role, Permission.AUDIT_VIEW_ALL) or check_permission(
             role, Permission.AUDIT_VIEW_OWN
         )
+    if page == "Portfolio":
+        return check_permission(role, Permission.AUDIT_VIEW_ALL)
+    if page == "Controls & Administration":
+        return check_permission(role, Permission.SETTINGS_VIEW)
     return True
 
 
@@ -162,22 +180,43 @@ def init_session_state(default_applicant_ref_fn: Optional[Any] = None) -> None:
     if STATE_UPLOAD_COUNTER not in st.session_state:
         st.session_state[STATE_UPLOAD_COUNTER] = 0
 
+    if STATE_SELECTED_THREAD_ID not in st.session_state:
+        st.session_state[STATE_SELECTED_THREAD_ID] = None
+
+    if STATE_WORKFLOW_CACHE not in st.session_state:
+        st.session_state[STATE_WORKFLOW_CACHE] = {}
+
+    if STATE_WORKFLOW_START_IN_PROGRESS not in st.session_state:
+        st.session_state[STATE_WORKFLOW_START_IN_PROGRESS] = False
+
+    if STATE_WORKFLOW_THREAD_DRAFTS not in st.session_state:
+        st.session_state[STATE_WORKFLOW_THREAD_DRAFTS] = {}
+
 
 def navigate_to(
     page: str,
     applicant_id: Optional[str] = None,
     run_id: Optional[str] = None,
+    thread_id: Optional[str] = None,
 ) -> None:
     """Queue navigation state atomically to apply safely before widgets instantiate on rerun."""
     if page in NAV_PAGES:
         st.session_state[STATE_CURRENT_PAGE] = page
         st.session_state[STATE_PENDING_NAV_PAGE] = page
+    prev_app = st.session_state.get(STATE_SELECTED_APP_ID)
     if applicant_id is not None:
         st.session_state[STATE_SELECTED_APP_ID] = applicant_id
         st.session_state[STATE_PENDING_NAV_APP_ID] = applicant_id
+        if applicant_id != prev_app and run_id is None:
+            st.session_state[STATE_SELECTED_RUN_ID] = None
+        if applicant_id != prev_app and thread_id is None:
+            st.session_state[STATE_SELECTED_THREAD_ID] = None
     if run_id is not None:
         st.session_state[STATE_SELECTED_RUN_ID] = run_id
         st.session_state[STATE_PENDING_NAV_RUN_ID] = run_id
+    if thread_id is not None:
+        st.session_state[STATE_SELECTED_THREAD_ID] = thread_id
+        st.session_state[STATE_PENDING_NAV_THREAD_ID] = thread_id
 
 
 def queue_wizard_step(step: int) -> None:
@@ -193,8 +232,11 @@ def apply_pending_state_transitions(available_app_ids: List[str]) -> None:
         st.session_state["sidebar_nav_radio"] = page
 
     if STATE_PENDING_NAV_APP_ID in st.session_state:
+        prev_app = st.session_state.get(STATE_SELECTED_APP_ID)
         aid = st.session_state.pop(STATE_PENDING_NAV_APP_ID)
         st.session_state[STATE_SELECTED_APP_ID] = aid
+        if aid != prev_app and STATE_PENDING_NAV_THREAD_ID not in st.session_state:
+            st.session_state[STATE_SELECTED_THREAD_ID] = None
         if aid in available_app_ids:
             for wk in (
                 "sidebar_app_selector",
@@ -227,6 +269,10 @@ def apply_pending_state_transitions(available_app_ids: List[str]) -> None:
     if STATE_PENDING_NAV_RUN_ID in st.session_state:
         rid = st.session_state.pop(STATE_PENDING_NAV_RUN_ID)
         st.session_state[STATE_SELECTED_RUN_ID] = rid
+
+    if STATE_PENDING_NAV_THREAD_ID in st.session_state:
+        tid = st.session_state.pop(STATE_PENDING_NAV_THREAD_ID)
+        st.session_state[STATE_SELECTED_THREAD_ID] = tid
 
     if STATE_PENDING_CLEAR_INTAKE in st.session_state:
         new_ref = st.session_state.pop(STATE_PENDING_CLEAR_INTAKE)
@@ -297,33 +343,234 @@ def get_staged_uploads() -> List[Dict[str, Any]]:
     return list(st.session_state.get(STATE_STAGED_UPLOADS, []))
 
 
-def get_authenticated_ui_user() -> Optional[Any]:
-    """Verify the session access token via AuthService and return the active User or None."""
+_WORKFLOW_ALLOWLIST_KEYS = frozenset(
+    {
+        "application_id",
+        "thread_id",
+        "run_id",
+        "status",
+        "workflow_status",
+        "human_review_status",
+        "interrupted",
+        "human_review_required",
+        "final_loan_execution_authorized",
+        "interrupt_payload",
+        "state_summary",
+        "routing_decisions",
+        "budget_summary",
+        "initiated_by_user_id",
+        "initiated_by_username",
+        "initiated_by_role",
+        "legacy_projection_synced",
+        "legacy_sync_recoverable",
+        "legacy_sync_status",
+        "legacy_run_id",
+        "error_code",
+        "error_message",
+        "thread",
+    }
+)
+
+
+def get_or_create_workflow_draft_thread_id(applicant_id: str) -> str:
+    """Return a stable session thread_id for an applicant workflow initiation attempt."""
+    clean_app = re.sub(r"[^A-Za-z0-9._-]", "-", str(applicant_id or "case"))[:48]
+    drafts: Dict[str, str] = st.session_state.setdefault(
+        STATE_WORKFLOW_THREAD_DRAFTS, {}
+    )
+    existing = drafts.get(clean_app)
+    if existing:
+        return existing
+    created = f"wf-{clean_app}-{uuid.uuid4().hex[:8]}"
+    drafts[clean_app] = created
+    return created
+
+
+def clear_workflow_draft_thread_id(applicant_id: str) -> None:
+    """Clear the draft thread_id after completion or explicit reset."""
+    clean_app = re.sub(r"[^A-Za-z0-9._-]", "-", str(applicant_id or "case"))[:48]
+    drafts = st.session_state.get(STATE_WORKFLOW_THREAD_DRAFTS)
+    if isinstance(drafts, dict):
+        drafts.pop(clean_app, None)
+
+
+def clear_stale_workflow_context(applicant_id: Optional[str]) -> None:
+    """Clear selected thread_id if it belongs to a different application."""
+    cur_thread = st.session_state.get(STATE_SELECTED_THREAD_ID)
+    if not cur_thread:
+        return
+    cache: Dict[str, Dict[str, Any]] = st.session_state.get(STATE_WORKFLOW_CACHE, {})
+    for key, snap in cache.items():
+        if key.endswith(f"::{cur_thread}") or snap.get("thread_id") == cur_thread:
+            snap_app = snap.get("application_id")
+            if snap_app and applicant_id and snap_app != applicant_id:
+                st.session_state[STATE_SELECTED_THREAD_ID] = None
+            return
+
+
+def store_workflow_snapshot(
+    applicant_id: str,
+    thread_id: str,
+    payload: Dict[str, Any],
+    *,
+    queue_nav: bool = False,
+) -> None:
+    """Cache strictly allowlisted API workflow projection keyed by (applicant_id, thread_id)."""
+    if not applicant_id or not thread_id or not isinstance(payload, dict):
+        return
+    sanitized = {k: v for k, v in payload.items() if k in _WORKFLOW_ALLOWLIST_KEYS}
+    sanitized.setdefault("application_id", applicant_id)
+    sanitized.setdefault("thread_id", thread_id)
+    cache: Dict[str, Dict[str, Any]] = st.session_state.setdefault(
+        STATE_WORKFLOW_CACHE, {}
+    )
+    cache[f"{applicant_id}::{thread_id}"] = sanitized
+    st.session_state[STATE_SELECTED_APP_ID] = applicant_id
+    st.session_state[STATE_SELECTED_THREAD_ID] = thread_id
+    run_id = sanitized.get("run_id") or (
+        (sanitized.get("thread") or {}).get("latest_run_id")
+        if isinstance(sanitized.get("thread"), dict)
+        else None
+    )
+    if run_id:
+        st.session_state[STATE_SELECTED_RUN_ID] = run_id
+    if queue_nav:
+        st.session_state[STATE_PENDING_NAV_APP_ID] = applicant_id
+        st.session_state[STATE_PENDING_NAV_THREAD_ID] = thread_id
+        if run_id:
+            st.session_state[STATE_PENDING_NAV_RUN_ID] = run_id
+
+
+def get_workflow_snapshot(
+    applicant_id: Optional[str], thread_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """Return cached workflow snapshot strictly scoped to applicant_id/thread_id."""
+    if not applicant_id:
+        return None
+    cache: Dict[str, Dict[str, Any]] = st.session_state.get(STATE_WORKFLOW_CACHE, {})
+    if thread_id:
+        return cache.get(f"{applicant_id}::{thread_id}")
+    for key, snap in reversed(list(cache.items())):
+        if key.startswith(f"{applicant_id}::"):
+            return snap
+    return None
+
+
+def clear_workflow_cache(applicant_id: Optional[str] = None) -> None:
+    """Clear workflow UI cache globally or for one applicant_id."""
+    if applicant_id is None:
+        st.session_state[STATE_WORKFLOW_CACHE] = {}
+        st.session_state[STATE_SELECTED_THREAD_ID] = None
+        return
+    cache: Dict[str, Dict[str, Any]] = st.session_state.get(STATE_WORKFLOW_CACHE, {})
+    for key in list(cache.keys()):
+        if key.startswith(f"{applicant_id}::"):
+            cache.pop(key, None)
+
+
+def get_authenticated_ui_user(*, revalidate: bool = False) -> Optional[Any]:
+    """Verify the session access token via FastAPI (/auth/me) in API mode or AuthService locally."""
     token = st.session_state.get(STATE_AUTH_ACCESS_TOKEN)
     if not token:
+        st.session_state.pop(STATE_API_CURRENT_USER, None)
         return None
+
+    if is_api_mode_enabled():
+        cached = st.session_state.get(STATE_API_CURRENT_USER)
+        if (
+            not revalidate
+            and isinstance(cached, tuple)
+            and len(cached) == 2
+            and cached[0] == str(token)
+        ):
+            return cached[1]
+        client = build_ui_api_client()
+        if client is None:
+            return None
+        try:
+            from app.auth.models import UserPublic
+
+            me_payload = client.get_me()
+            user_obj = UserPublic.model_validate(me_payload)
+            active_token = st.session_state.get(STATE_AUTH_ACCESS_TOKEN) or str(token)
+            st.session_state[STATE_API_CURRENT_USER] = (str(active_token), user_obj)
+            return user_obj
+        except ApiClientError as exc:
+            if exc.kind == "auth_error":
+                clear_authenticated_ui_session()
+            return None
+        except Exception:
+            return None
+
     try:
         from app.auth.service import AuthenticationError, AuthService
 
         auth = AuthService()
         return auth.get_current_user(str(token))
     except AuthenticationError:
-        st.session_state.pop(STATE_AUTH_ACCESS_TOKEN, None)
-        st.session_state.pop(STATE_AUTH_REFRESH_TOKEN, None)
+        clear_authenticated_ui_session()
         return None
     except Exception:
         return None
 
 
-def logout_ui_session() -> None:
-    """Revoke refresh tokens and clear UI session authentication tokens."""
-    user = get_authenticated_ui_user()
-    if user is not None:
-        try:
-            from app.auth.service import AuthService
+def clear_authenticated_ui_session() -> None:
+    """Discard credentials and case data before another user can sign in."""
+    for key in (
+        STATE_AUTH_ACCESS_TOKEN,
+        STATE_AUTH_REFRESH_TOKEN,
+        STATE_API_CURRENT_USER,
+        STATE_WORKFLOW_CACHE,
+        STATE_WORKFLOW_THREAD_DRAFTS,
+        STATE_WORKFLOW_START_IN_PROGRESS,
+        STATE_DOC_PREVIEW_CACHE,
+        STATE_LIVE_ANALYSES,
+        STATE_STAGED_UPLOADS,
+        STATE_INTAKE_DRAFT,
+        STATE_INTAKE_SEED_REF,
+        STATE_INTAKE_WIZARD_STEP,
+        STATE_LAST_SUBMISSION_RECEIPT,
+        STATE_LAST_REVIEW_RECEIPT,
+        STATE_SUBMITTED_HASHES,
+        STATE_SUBMISSION_IN_PROGRESS,
+        STATE_UPLOAD_COUNTER,
+        STATE_PENDING_NAV_PAGE,
+        STATE_PENDING_NAV_APP_ID,
+        STATE_PENDING_NAV_RUN_ID,
+        STATE_PENDING_NAV_THREAD_ID,
+        STATE_PENDING_CLEAR_INTAKE,
+        STATE_PENDING_GEN_APP_ID,
+        STATE_PENDING_LOAD_INTAKE,
+        STATE_PENDING_WIZARD_STEP,
+    ):
+        st.session_state.pop(key, None)
+    for key in list(st.session_state):
+        if key.startswith("intake_field_"):
+            st.session_state.pop(key, None)
+    st.session_state[STATE_SELECTED_APP_ID] = None
+    st.session_state[STATE_SELECTED_THREAD_ID] = None
+    st.session_state[STATE_SELECTED_RUN_ID] = None
+    st.session_state[STATE_CURRENT_PAGE] = "Dashboard"
 
-            AuthService().logout(user.user_id)
-        except Exception:
-            pass
-    st.session_state.pop(STATE_AUTH_ACCESS_TOKEN, None)
-    st.session_state.pop(STATE_AUTH_REFRESH_TOKEN, None)
+
+def logout_ui_session() -> None:
+    """Revoke refresh tokens and clear UI session authentication and workflow caches."""
+    if is_api_mode_enabled():
+        token = st.session_state.get(STATE_AUTH_ACCESS_TOKEN)
+        if token:
+            try:
+                client = build_ui_api_client()
+                if client is not None:
+                    client.logout()
+            except Exception:
+                pass
+    else:
+        user = get_authenticated_ui_user()
+        if user is not None:
+            try:
+                from app.auth.service import AuthService
+
+                AuthService().logout(user.user_id)
+            except Exception:
+                pass
+    clear_authenticated_ui_session()

@@ -19,18 +19,8 @@ from typing import Dict
 import pytest
 from fastapi.testclient import TestClient
 
-# --- Ensure isolated test database ---
-_TEST_DB_PATH = os.path.join(os.path.dirname(__file__), "..", "test_stage7.db")
-_TEST_DB_URL = f"sqlite:///{os.path.abspath(_TEST_DB_PATH)}"
-os.environ["DATABASE_URL"] = _TEST_DB_URL
-
-# Clear settings cache to pick up test DATABASE_URL
-from config.settings import get_settings  # noqa: E402
-
-get_settings.cache_clear()
-
-from app.auth.models import Role, UserCreate, UserUpdate  # noqa: E402
-from app.auth.permissions import (  # noqa: E402
+from app.auth.models import Role, UserCreate, UserUpdate
+from app.auth.permissions import (
     MakerCheckerError,
     Permission,
     check_permission,
@@ -38,7 +28,7 @@ from app.auth.permissions import (  # noqa: E402
     enforce_not_self_review,
     get_role_permissions,
 )
-from app.auth.security import (  # noqa: E402
+from app.auth.security import (
     create_access_token,
     create_refresh_token,
     hash_password,
@@ -46,34 +36,40 @@ from app.auth.security import (  # noqa: E402
     verify_password,
     verify_token,
 )
-from app.auth.service import (  # noqa: E402
+from app.auth.service import (
     AuthenticationError,
     AuthService,
     reset_engine,
 )
+from config.settings import get_settings
 
 
 @pytest.fixture(autouse=True)
-def _isolate_db(tmp_path):
-    """Create a fresh isolated database for each test."""
+def _isolate_db(tmp_path, monkeypatch):
+    """Create a fresh isolated database for each test without leaking DATABASE_URL."""
     db_path = str(tmp_path / "test.db")
     db_url = f"sqlite:///{db_path}"
-    os.environ["DATABASE_URL"] = db_url
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_DB_PATH", str(tmp_path / "checkpoints.db"))
     get_settings.cache_clear()
     reset_engine()
 
     # Reset API service cache
-    from app.api.dependencies import reset_auth_service
+    from app.api.dependencies import reset_auth_service, reset_workflow_service
 
     reset_auth_service()
+    reset_workflow_service()
 
-    yield
-
-    # Cleanup
-    get_settings.cache_clear()
-    reset_engine()
-    if os.path.exists(db_path):
-        os.remove(db_path)
+    try:
+        yield
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+        reset_engine()
+        reset_workflow_service()
+        reset_auth_service()
+        if os.path.exists(db_path):
+            os.remove(db_path)
 
 
 def _make_auth_service(tmp_path=None) -> AuthService:
@@ -724,8 +720,12 @@ class TestAPIEndpoints:
         """Exercise full API lifecycle across Officer, Underwriter, Supervisor with Maker-Checker."""
         from pathlib import Path
 
+        from app.api.dependencies import reset_workflow_service
         from app.api.routes import documents as docs_route
 
+        monkeypatch.setenv("DOCUMENTS_BASE_DIR", str(tmp_path / "uploaded_docs"))
+        get_settings.cache_clear()
+        reset_workflow_service()
         monkeypatch.setattr(
             docs_route, "DOCUMENTS_BASE_DIR", str(tmp_path / "uploaded_docs")
         )
@@ -1197,3 +1197,100 @@ class TestExistingTestsUnbroken:
     def test_database_url_still_works(self):
         settings = get_settings()
         assert "sqlite" in settings.database_url
+
+
+def test_admin_user_lookup_duplicate_update_and_deactivation_preserve_sessions():
+    from app.api.main import create_app
+
+    with TestClient(create_app(), raise_server_exceptions=False) as client:
+        auth = AuthService()
+        auth.init_tables()
+        users = {
+            login: auth.create_user(
+                UserCreate(
+                    username=login,
+                    email=f"{login}@example.invalid",
+                    full_name=f"Synthetic {login}",
+                    password="Synthetic-Test-Password!9",
+                    role=role,
+                )
+            )
+            for login, role in [
+                ("phase-five-admin", Role.ADMINISTRATOR),
+                ("phase-five-officer", Role.LOAN_OFFICER),
+                ("phase-five-peer", Role.LOAN_OFFICER),
+            ]
+        }
+
+        def login(user):
+            response = client.post(
+                "/api/v1/auth/login",
+                json={
+                    "username": user,
+                    "password": "Synthetic-Test-Password!9",
+                },
+            )
+            assert response.status_code == 200, response.text
+            tokens = response.json()
+            return {"Authorization": f"Bearer {tokens['access_token']}"}, tokens[
+                "refresh_token"
+            ]
+
+        administrator, _ = login("phase-five-admin")
+        officer, refresh = login("phase-five-officer")
+        user = users["phase-five-officer"]
+        path = f"/api/v1/users/{user.user_id}"
+        result = client.get(path, headers=administrator)
+        assert result.status_code == 200 and result.json()["email"] == user.email
+        assert {"password_hash", "token_version"}.isdisjoint(result.json())
+        assert client.get(path, headers=officer).status_code == 403
+        assert (
+            client.get("/api/v1/users/missing", headers=administrator).status_code
+            == 404
+        )
+        assert (
+            client.delete("/api/v1/users/missing", headers=administrator).status_code
+            == 404
+        )
+        assert (
+            client.delete(
+                f"/api/v1/users/{users['phase-five-admin'].user_id}",
+                headers=administrator,
+            ).status_code
+            == 400
+        )
+
+        duplicate = client.patch(
+            path,
+            json={"email": users["phase-five-peer"].email, "is_active": False},
+            headers=administrator,
+        )
+        assert duplicate.status_code == 409, duplicate.text
+        assert client.get(path, headers=administrator).json() == result.json()
+        assert client.get("/api/v1/auth/me", headers=officer).status_code == 200
+        valid = client.patch(
+            path, json={"email": "  UPDATED@example.invalid  "}, headers=administrator
+        )
+        assert (
+            valid.status_code == 200
+            and valid.json()["email"] == "updated@example.invalid"
+        )
+
+        assert client.delete(path, headers=officer).status_code == 403
+        assert client.delete(path, headers=administrator).status_code == 204
+        assert client.get(path, headers=administrator).json()["is_active"] is False
+        assert client.get("/api/v1/auth/me", headers=officer).status_code == 401
+        assert (
+            client.post(
+                "/api/v1/auth/refresh", json={"refresh_token": refresh}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.patch(
+                path, json={"is_active": True}, headers=administrator
+            ).status_code
+            == 200
+        )
+        assert client.get("/api/v1/auth/me", headers=officer).status_code == 401
+        assert login("phase-five-officer")[0] != officer

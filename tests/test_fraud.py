@@ -345,6 +345,7 @@ def test_decision_agent_execution(sample_applicant: Applicant):
     assert result.confidence >= 0.0
 
 
+@pytest.mark.usefixtures("synthetic_catalogue_manifest")
 def test_orchestrator_agent_execution(sample_applicant: Applicant):
     """Verify OrchestratorAgent executes the underwriting pipeline."""
     orchestrator = OrchestratorAgent()
@@ -548,3 +549,34 @@ def test_cross_document_salary_vs_bank_and_employer_formatting_checks():
     res_inv = detector.detect_anomalies(invalid_pkg)
     assert res_inv.has_anomalies is False
     assert "bank_statement" in res_inv.missing_evidence
+
+
+def test_fraud_signals_keep_distinct_evidence_and_never_establish_authority(
+    sample_applicant,
+):
+    filename = "bank_statement.pdf"
+    package = DocumentPackageResult(
+        applicant_id=sample_applicant.applicant_id,
+        package_dir="/tmp/synthetic-financial-anomalies",
+        documents_found=[
+            ClassifiedDocument(
+                document_id="SYN-BANK",
+                file_path=filename,
+                document_type="bank_statement",
+                classification_confidence=0.98,
+                classification_evidence="Synthetic bank statement",
+                extracted_fields={
+                    "emi_debit": _mk_ef("emi_debit", 60_000.0, filename),
+                    "closing_balance": _mk_ef("closing_balance", 5_000.0, filename),
+                },
+            )
+        ],
+        documents_missing=["salary_slip"],
+    )
+    result = CrossDocumentAnomalyDetector().detect_anomalies(package, sample_applicant)
+    flags = {flag.rule_id: flag for flag in result.flags}
+    assert set(flags) == {"ANOM-FIN-001", "ANOM-FIN-002"}
+    assert all(flag.source_documents for flag in flags.values())
+    assert result.has_anomalies and result.severity == AnomalySeverity.HIGH
+    assert "salary_slip" in result.missing_evidence
+    assert "guilty" not in result.summary.lower()

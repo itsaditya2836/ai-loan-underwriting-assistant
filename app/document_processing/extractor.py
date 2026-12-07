@@ -9,6 +9,7 @@ Provides:
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -256,20 +257,23 @@ _FILENAME_TYPE_HINTS = {
 }
 
 
+_LABELLED_AMOUNT = r"([^\r\n]+)"
+_CURRENCY_AMOUNT = re.compile(
+    r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]+)?"
+)
+
+
 def parse_currency(value_str: Optional[str]) -> Optional[float]:
-    """Parse monetary strings (including negative numbers, currency symbols, commas)."""
+    """Parse a complete monetary value without accepting a truncated OCR token."""
     if not value_str:
         return None
-    s = re.sub(r"^(?:INR|RS\.?|₹|\$)\s*", "", value_str.strip(), flags=re.IGNORECASE)
-    # Match optional sign attached to a digit so lone '-' placeholders return None
-    m = re.search(r"[-+]?\d[\d,]*(?:\.\d+)?", s)
-    if not m:
+    amount = re.sub(
+        r"^(?:INR|RS\.?|₹|\$)\s*", "", value_str.strip(), flags=re.IGNORECASE
+    )
+    if not _CURRENCY_AMOUNT.fullmatch(amount):
         return None
-    cleaned = m.group(0).replace(",", "")
-    try:
-        return float(cleaned)
-    except (ValueError, TypeError):
-        return None
+    value = float(amount.replace(",", ""))
+    return value if math.isfinite(value) else None
 
 
 def clean_label_value(value: str, stop_keywords: Optional[List[str]] = None) -> str:
@@ -381,33 +385,34 @@ class _FieldCollector:
             validation_status=status,
         )
 
-        # Track conflicting distinct valid candidates on multi-page scans for ambiguity
-        if not allow_multipage_update and status in (
-            VALIDATION_VALID,
-            VALIDATION_UNVERIFIED,
-        ):
-            prev = self._candidates_by_field.get(field_name, [])
-            if prev and all(p_val != sanitized for p_val, _ in prev):
-                # Distinct conflicting values for same field across pages/matches
-                status = VALIDATION_AMBIGUOUS
-                final_conf = compute_extraction_confidence(
+        # Repeated evidence for one candidate does not resolve an existing conflict.
+        if not allow_multipage_update:
+            candidates = self._candidates_by_field.setdefault(field_name, [])
+            if status in (VALIDATION_VALID, VALIDATION_UNVERIFIED):
+                if all(candidate != sanitized for candidate, _ in candidates):
+                    candidates.append((sanitized, evidence))
+            elif len(candidates) > 1:
+                return
+
+            if len(candidates) > 1:
+                values = [candidate for candidate, _ in candidates]
+                confidence = compute_extraction_confidence(
                     extraction_method=method,
                     label_specificity=label_specificity,
                     text_quality=self.text_quality,
                     validation_status=VALIDATION_AMBIGUOUS,
                 )
-                prev.append((sanitized, evidence))
                 self.validations[field_name] = {
                     "field_name": field_name,
                     "validation_status": VALIDATION_AMBIGUOUS,
-                    "raw_value": [v for v, _ in prev],
+                    "raw_value": values,
                     "value": None,
-                    "confidence": final_conf,
+                    "confidence": confidence,
                     "source_document": self.src,
                     "page_number": page_num,
                     "extraction_method": method,
                     "evidence": evidence,
-                    "validation_message": f"Conflicting values detected for '{field_name}': {[v for v, _ in prev]}",
+                    "validation_message": f"Conflicting values detected for '{field_name}': {values}",
                 }
                 self.usable.pop(field_name, None)
                 for alias in aliases:
@@ -415,9 +420,6 @@ class _FieldCollector:
                     self.validations[alias] = dict(self.validations[field_name])
                     self.validations[alias]["field_name"] = alias
                 return
-            self._candidates_by_field.setdefault(field_name, []).append(
-                (sanitized, evidence)
-            )
 
         diag_entry = {
             "field_name": field_name,
@@ -917,7 +919,8 @@ class DocumentExtractor:
             text,
             field_name="monthly_income",
             aliases=("declared_monthly_income",),
-            multiline_pattern=r"Declared Monthly[\s\n]+Income:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Declared Monthly[\s\n]+Income:?[\s\n]+"
+            + _LABELLED_AMOUNT,
             inline_labels=[r"Declared Monthly Income", r"Monthly Income"],
             stop_keywords=["Existing Monthly", "EMI", "Declared Bank"],
             page_num=page_num,
@@ -928,7 +931,7 @@ class DocumentExtractor:
             text,
             field_name="existing_emi",
             aliases=("declared_existing_emi",),
-            multiline_pattern=r"Existing Monthly[\s\n]+EMI:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Existing Monthly[\s\n]+EMI:?[\s\n]+" + _LABELLED_AMOUNT,
             inline_labels=[r"Existing Monthly EMI", r"Existing EMI"],
             stop_keywords=["Declared Bank Balance", "Monthly Expenses"],
             page_num=page_num,
@@ -939,7 +942,8 @@ class DocumentExtractor:
             text,
             field_name="bank_balance",
             aliases=("declared_bank_balance",),
-            multiline_pattern=r"Declared Bank[\s\n]+Balance:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Declared Bank[\s\n]+Balance:?[\s\n]+"
+            + _LABELLED_AMOUNT,
             inline_labels=[r"Declared Bank Balance", r"Bank Balance"],
             stop_keywords=["Monthly Expenses", "Self-Reported"],
             page_num=page_num,
@@ -950,7 +954,7 @@ class DocumentExtractor:
             text,
             field_name="monthly_expenses",
             aliases=(),
-            multiline_pattern=r"Monthly[\s\n]+Expenses:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Monthly[\s\n]+Expenses:?[\s\n]+" + _LABELLED_AMOUNT,
             inline_labels=[r"Monthly Expenses"],
             stop_keywords=["Self-Reported Credit", "Credit Score", "3. Loan"],
             page_num=page_num,
@@ -978,7 +982,7 @@ class DocumentExtractor:
             text,
             field_name="loan_amount",
             aliases=(),
-            multiline_pattern=r"Requested Amount:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Requested Amount:?[\s\n]+" + _LABELLED_AMOUNT,
             inline_labels=[r"Requested Amount", r"Loan Amount"],
             stop_keywords=["Requested Tenure", "Estimated Monthly"],
             page_num=page_num,
@@ -1004,7 +1008,8 @@ class DocumentExtractor:
             text,
             field_name="estimated_new_emi",
             aliases=(),
-            multiline_pattern=r"Estimated Monthly[\s\n]+EMI:?[\s\n]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+            multiline_pattern=r"Estimated Monthly[\s\n]+EMI:?[\s\n]+"
+            + _LABELLED_AMOUNT,
             inline_labels=[r"Estimated Monthly EMI"],
             stop_keywords=["Loan Purpose", "approx"],
             page_num=page_num,
@@ -1357,16 +1362,16 @@ class DocumentExtractor:
 
         # Income & deduction monetary components
         for fname, pat in [
-            ("net_salary", r"NET SALARY PAYABLE[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)"),
+            ("net_salary", r"NET SALARY PAYABLE[:\s]+" + _LABELLED_AMOUNT),
             (
                 "gross_earnings",
-                r"Total Gross Earnings[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Total Gross Earnings[:\s]+" + _LABELLED_AMOUNT,
             ),
             (
                 "total_deductions",
-                r"Total Deductions[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Total Deductions[:\s]+" + _LABELLED_AMOUNT,
             ),
-            ("basic_salary", r"Basic Salary[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)"),
+            ("basic_salary", r"Basic Salary[:\s]+" + _LABELLED_AMOUNT),
         ]:
             m = re.search(pat, text, re.IGNORECASE)
             if m:
@@ -1449,15 +1454,15 @@ class DocumentExtractor:
         for fname, pat in [
             (
                 "net_income",
-                r"NET (?:SALARY PAYABLE|INCOME|REVENUE)[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"NET (?:SALARY PAYABLE|INCOME|REVENUE)[:\s]+" + _LABELLED_AMOUNT,
             ),
             (
                 "gross_earnings",
-                r"Total Gross Earnings[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Total Gross Earnings[:\s]+" + _LABELLED_AMOUNT,
             ),
             (
                 "total_deductions",
-                r"Total Deductions[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Total Deductions[:\s]+" + _LABELLED_AMOUNT,
             ),
         ]:
             m = re.search(pat, text, re.IGNORECASE)
@@ -1570,7 +1575,10 @@ class DocumentExtractor:
     ) -> None:
         val, ev, spec = find_label_value(
             text,
-            [r"Account Holder"],
+            [
+                r"\bAccount\s+Holder(?:'s)?\s+Name\b",
+                r"\bAccount\s+Holder\b(?!\s+(?:Address|Contact|Phone|Email|Signature|Status|Relation)\b)",
+            ],
             ["Statement Period", "Account Number", "Account Type", "Branch"],
         )
         if val:
@@ -1632,10 +1640,10 @@ class DocumentExtractor:
         for fname, pat in [
             (
                 "opening_balance",
-                r"Opening Balance[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Opening Balance[:\s]+" + _LABELLED_AMOUNT,
             ),
-            ("total_credits", r"Total Credits[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)"),
-            ("total_debits", r"Total Debits[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)"),
+            ("total_credits", r"Total Credits[:\s]+" + _LABELLED_AMOUNT),
+            ("total_debits", r"Total Debits[:\s]+" + _LABELLED_AMOUNT),
         ]:
             m_sum = re.search(pat, text, re.IGNORECASE)
             if m_sum:
@@ -1650,7 +1658,7 @@ class DocumentExtractor:
                     )
 
         txn_pattern = re.compile(
-            r"(\d{2}-[A-Za-z]{3}-\d{4})\s+(.+?)\s+(TXN[O0-9]+|\w+)\s+([\d,.-]+|-)\s+([\d,.-]+|-)\s+([\d,.]+)"
+            r"(\d{2}-[A-Za-z]{3}-\d{4})\s+(.+?)\s+(TXN[O0-9]+|\w+)\s+([\d,.-]+|-)\s+([\d,.-]+|-)\s+(\S+)"
         )
         txns: List[Dict[str, Any]] = []
         salary_credits: List[float] = []
@@ -1661,7 +1669,7 @@ class DocumentExtractor:
             date_str, desc, ref, debit_str, credit_str, bal_str = match.groups()
             debit_val = parse_currency(debit_str) if debit_str != "-" else None
             credit_val = parse_currency(credit_str) if credit_str != "-" else None
-            bal_val = parse_currency(bal_str) or 0.0
+            bal_val = parse_currency(bal_str)
 
             txns.append(
                 {
@@ -1701,10 +1709,12 @@ class DocumentExtractor:
                 label_specificity="table_column",
                 allow_multipage_update=True,
             )
+        last_balance = txns[-1]["balance"] if txns else None
+        if last_balance is not None:
             collector.record(
                 "closing_balance",
-                txns[-1]["balance"],
-                f"Final transaction on {txns[-1]['date']}: Balance INR {txns[-1]['balance']:.2f}",
+                last_balance,
+                f"Final transaction on {txns[-1]['date']}: Balance INR {last_balance:.2f}",
                 page_number=page_num,
                 extraction_method=table_method,
                 label_specificity="table_column",
@@ -1712,7 +1722,7 @@ class DocumentExtractor:
             )
         else:
             m_close = re.search(
-                r"Closing Balance[:\s]+(?:INR|RS\.?|₹)?\s*(-?[0-9,.]+)",
+                r"Closing Balance[:\s]+" + _LABELLED_AMOUNT,
                 text,
                 re.IGNORECASE,
             )

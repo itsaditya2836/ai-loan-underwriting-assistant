@@ -502,15 +502,13 @@ class TestFullRoleMatrixAndAPIHardening:
             tokens = _setup_api_users(client)
             lo_tok = tokens["LOAN_OFFICER"]
 
-            # Simulated internal orchestrator crash must not leak raw path/secret details
-            from app.api.routes import underwriting as uw_route
+            # Simulated internal workflow crash must not leak raw path/secret details
+            from app.orchestration.service import UnderwritingWorkflowService
 
             def _boom(*args, **kwargs):
                 raise RuntimeError("SECRET_INTERNAL_SQLITE_PATH=/var/private/secret.db")
 
-            monkeypatch.setattr(
-                uw_route.UnderwritingOrchestrator, "execute_end_to_end", _boom
-            )
+            monkeypatch.setattr(UnderwritingWorkflowService, "start_workflow", _boom)
             r_err = client.post(
                 "/api/v1/underwriting/APP0002/run",
                 headers={"Authorization": f"Bearer {lo_tok}"},

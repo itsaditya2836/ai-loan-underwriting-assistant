@@ -257,6 +257,18 @@ def test_max_dti_ratio_rule(default_policy: EligibilityPolicy):
     assert "exceeds maximum policy cap" in res_fail.reason
 
 
+def test_exact_dti_cap_accepts_equal_and_rejects_next_float(default_policy):
+    import math
+
+    cap = default_policy.max_dti_ratio
+    for value in (math.nextafter(cap, -math.inf), cap):
+        assert evaluate_max_dti_ratio(value, default_policy).status is RuleStatus.PASS
+    assert (
+        evaluate_max_dti_ratio(math.nextafter(cap, math.inf), default_policy).status
+        is RuleStatus.FAIL
+    )
+
+
 # ---------------------------------------------------------------------------
 # Document Completeness and Confidence Handling
 # ---------------------------------------------------------------------------
@@ -601,3 +613,35 @@ def test_synthetic_applicant_app0016_review_required():
     assert result.eligible is False
     assert "DOCUMENTS_COMPLETE" in result.rules_requiring_review
     assert any("bank_statement" in r for r in result.reasons)
+
+
+def test_policy_threshold_neighbours_and_absent_values(default_policy):
+    import math
+
+    for rule, lower, upper, integral in (
+        (evaluate_min_age, 21, None, True),
+        (evaluate_max_age, None, 65, True),
+        (evaluate_min_monthly_income, 30_000, None, False),
+        (evaluate_loan_amount_limits, 50_000, 5_000_000, False),
+        (evaluate_loan_tenure_limits, 12, 240, True),
+        (evaluate_min_credit_score, 650, None, True),
+    ):
+        for limit, direction in ((lower, -1), (upper, 1)):
+            if limit is None:
+                continue
+            outside = (
+                limit + direction
+                if integral
+                else math.nextafter(limit, math.inf * direction)
+            )
+            inside = (
+                limit - direction
+                if integral
+                else math.nextafter(limit, -math.inf * direction)
+            )
+            assert rule(limit, None, default_policy).status is RuleStatus.PASS, rule
+            assert rule(inside, None, default_policy).status is RuleStatus.PASS, rule
+            assert rule(outside, None, default_policy).status is RuleStatus.FAIL, rule
+        assert (
+            rule(None, None, default_policy).status is RuleStatus.REVIEW_REQUIRED
+        ), rule

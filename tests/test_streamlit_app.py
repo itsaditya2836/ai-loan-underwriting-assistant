@@ -70,6 +70,7 @@ from app.ui.services import (
 )
 from app.ui.views_results import _normalize_view_context
 from config.settings import get_settings
+from tests.dossier_fixtures import enroll_catalogue
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,8 +80,10 @@ def isolated_stage5_db(tmp_path, monkeypatch):
     """Isolate SQLite DB per test cleanly via DATABASE_URL and lru_cache reset."""
     db_file = tmp_path / "stage5_test.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+    monkeypatch.setenv("STREAMLIT_AUTH_REQUIRED", "false")
     get_settings.cache_clear()
     init_db()
+    enroll_catalogue(db_file)
     yield db_file
     get_settings.cache_clear()
 
@@ -330,7 +333,7 @@ def test_submission_with_missing_and_complete_uploaded_docs_and_duplicate_block(
         for c in res_mismatch["decision"].consistency_conflicts
     )
     assert any(
-        r.code in ("DEC-ELIG-004", "DEC-CON-001", "DEC-FRAUD-001")
+        r.code in ("DEC-ELIG-004", "DEC-CON-001", "DEC-FRAUD-001", "DEC-ANOM-001")
         for r in res_mismatch["decision"].reasons
     )
     assert count_submitted_applications() == 2

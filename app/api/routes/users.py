@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_auth_service, require_permission
 from app.auth.models import User, UserCreate, UserPublic, UserUpdate
@@ -67,7 +68,16 @@ async def update_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Administrators cannot deactivate or change their own role.",
             )
-    result = auth.update_user(user_id, body)
+    try:
+        result = auth.update_user(user_id, body)
+    except IntegrityError as exc:
+        # Email is the only unique value editable through this endpoint.
+        if body.email is None:
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with that email already exists.",
+        ) from exc
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found."
