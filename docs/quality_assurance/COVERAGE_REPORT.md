@@ -1,5 +1,7 @@
 # Offline line and conditional-edge coverage
 
+> Historical record. The counts below are those of the date they were recorded. Current figures: [docs/STATUS.md](../STATUS.md).
+
 Both collections used the project’s Python 3.14 virtual environment and a network-blocked disposable source copy. Neither coverage.py nor pytest-cov was available in that environment. A temporary Python 3.14 `sys.monitoring` runner collected executed source lines and left and right edges of compiled conditional jumps and FOR_ITER. Source totals come from the same CPython version’s compiled executable instructions. These metrics are specific to this run and renderer. They exclude exception-table edges, subprocess execution, tests, dependencies and live provider tests. Unmatched observed conditional edges were omitted from the ratio.
 
 | Run | Tests | Measured modules | Lines observed | Conditional edges observed |

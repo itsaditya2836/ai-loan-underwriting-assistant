@@ -1,0 +1,341 @@
+{
+  "generated_at": "2026-12-08",
+  "caveat": "Synthetic data. Labels are the generator's profile categories, not observed defaults (audit F-04): scores measure recovery of the generator's labelling rule, not real-world credit performance.",
+  "repeats": 10,
+  "v1": {
+    "rows": 100,
+    "results": {
+      "majority_class": {
+        "accuracy": {
+          "mean": 0.3,
+          "std": 0.0,
+          "ci95": [
+            0.3,
+            0.3
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.25,
+          "std": 0.0,
+          "ci95": [
+            0.25,
+            0.25
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.1154,
+          "std": 0.0,
+          "ci95": [
+            0.1154,
+            0.1154
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "folds": 50
+      },
+      "credit_score_tree_depth3": {
+        "accuracy": {
+          "mean": 0.963,
+          "std": 0.0375,
+          "ci95": [
+            0.953,
+            0.973
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.9608,
+          "std": 0.0392,
+          "ci95": [
+            0.95,
+            0.9717
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.9595,
+          "std": 0.0406,
+          "ci95": [
+            0.9491,
+            0.9707
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.95,
+          "std": 0.101,
+          "ci95": [
+            0.92,
+            0.975
+          ]
+        },
+        "folds": 50
+      },
+      "logistic_regression": {
+        "accuracy": {
+          "mean": 0.856,
+          "std": 0.0733,
+          "ci95": [
+            0.835,
+            0.875
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.8525,
+          "std": 0.0734,
+          "ci95": [
+            0.8317,
+            0.8725
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.8495,
+          "std": 0.0735,
+          "ci95": [
+            0.8273,
+            0.87
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.89,
+          "std": 0.1529,
+          "ci95": [
+            0.845,
+            0.93
+          ]
+        },
+        "folds": 50
+      },
+      "random_forest_shipped_config": {
+        "accuracy": {
+          "mean": 0.969,
+          "std": 0.0333,
+          "ci95": [
+            0.96,
+            0.978
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.965,
+          "std": 0.0373,
+          "ci95": [
+            0.9542,
+            0.975
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.9636,
+          "std": 0.0392,
+          "ci95": [
+            0.9528,
+            0.9742
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.905,
+          "std": 0.1419,
+          "ci95": [
+            0.865,
+            0.94
+          ]
+        },
+        "folds": 50
+      }
+    }
+  },
+  "cohort": {
+    "rows": 3000,
+    "seed": 2026,
+    "class_counts": {
+      "LOW": 900,
+      "MEDIUM": 900,
+      "BORDERLINE": 600,
+      "HIGH": 600
+    },
+    "results": {
+      "majority_class": {
+        "accuracy": {
+          "mean": 0.3,
+          "std": 0.0,
+          "ci95": [
+            0.3,
+            0.3
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.25,
+          "std": 0.0,
+          "ci95": [
+            0.25,
+            0.25
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.1154,
+          "std": 0.0,
+          "ci95": [
+            0.1154,
+            0.1154
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "folds": 50
+      },
+      "credit_score_tree_depth3": {
+        "accuracy": {
+          "mean": 0.982,
+          "std": 0.0042,
+          "ci95": [
+            0.9809,
+            0.9831
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.9775,
+          "std": 0.0052,
+          "ci95": [
+            0.9761,
+            0.979
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.9774,
+          "std": 0.0052,
+          "ci95": [
+            0.9761,
+            0.9789
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.91,
+          "std": 0.0208,
+          "ci95": [
+            0.9047,
+            0.9158
+          ]
+        },
+        "folds": 50
+      },
+      "logistic_regression": {
+        "accuracy": {
+          "mean": 0.9749,
+          "std": 0.0049,
+          "ci95": [
+            0.9735,
+            0.9762
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.9743,
+          "std": 0.0052,
+          "ci95": [
+            0.9728,
+            0.9757
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.9736,
+          "std": 0.0051,
+          "ci95": [
+            0.9721,
+            0.9749
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.9598,
+          "std": 0.0151,
+          "ci95": [
+            0.956,
+            0.964
+          ]
+        },
+        "folds": 50
+      },
+      "random_forest_shipped_config": {
+        "accuracy": {
+          "mean": 0.9924,
+          "std": 0.0035,
+          "ci95": [
+            0.9914,
+            0.9933
+          ]
+        },
+        "balanced_accuracy": {
+          "mean": 0.9905,
+          "std": 0.0044,
+          "ci95": [
+            0.9892,
+            0.9917
+          ]
+        },
+        "f1_macro": {
+          "mean": 0.9905,
+          "std": 0.0044,
+          "ci95": [
+            0.9892,
+            0.9917
+          ]
+        },
+        "recall_HIGH": {
+          "mean": 0.9625,
+          "std": 0.0179,
+          "ci95": [
+            0.9573,
+            0.967
+          ]
+        },
+        "folds": 50
+      }
+    }
+  },
+  "external_check": {
+    "model_version": "risk_model_rf_v2",
+    "rows": 3000,
+    "accuracy": {
+      "value": 0.9303,
+      "ci95": [
+        0.9217,
+        0.9383
+      ]
+    },
+    "balanced_accuracy": {
+      "value": 0.9164,
+      "ci95": [
+        0.9068,
+        0.9252
+      ]
+    },
+    "f1_macro": {
+      "value": 0.915,
+      "ci95": [
+        0.9046,
+        0.9247
+      ]
+    },
+    "recall_HIGH": {
+      "value": 0.715,
+      "ci95": [
+        0.6787,
+        0.7517
+      ]
+    }
+  },
+  "monotonicity_probe": {
+    "rows": 300,
+    "credit_score_step": 25,
+    "risk_rose_when_credit_score_rose": 0,
+    "share": 0.0,
+    "note": "A monotone model would show 0; any positive share is a known limitation."
+  }
+}

@@ -1,5 +1,7 @@
 # Application Screenshots Index
 
+> **Stale.** These images predate the December 2026 interface rebuild and show the earlier layout and palette. Recapture them before using them in a report or viva; [docs/STATUS.md](../STATUS.md) reports their freshness.
+
 Genuine PNG screenshots captured via headless Chrome from isolated live Streamlit (`app/main.py`) and FastAPI (`app/api/main.py`) runs over **100% synthetic** applicant records (zero real credentials or PII):
 
 | File | Screen / View |
