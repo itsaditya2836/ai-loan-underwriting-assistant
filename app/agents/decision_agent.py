@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.base import (
     BaseHybridAgent,
+    collect_suppressed_doc_fields,
     filter_known_evidence_ids,
     merge_unique_evidence,
     reconstruct_document_package_from_state,
@@ -21,6 +22,11 @@ from app.decision.decision_agent import (
     DecisionReasoningAgent as CoreDecisionReasoningAgent,
 )
 from app.decision.policy import DecisionPolicy
+from app.document_processing.field_comparator import (
+    age_on,
+    normalize_employment_type,
+    parse_date,
+)
 from app.document_processing.verification_status import assess_document_verification
 from app.eligibility.evaluator import EligibilityEvaluator
 from app.eligibility.policy import EligibilityPolicy
@@ -161,6 +167,8 @@ class UnderwritingDecisionPayload(BaseModel):
 
     ai_recommendation: AIUnderwritingRecommendation
     eligibility_outcome: Optional[EligibilityResult] = None
+    documentary_eligibility_outcome: Optional[EligibilityResult] = None
+    eligibility_basis: Optional[str] = None
     policy_rule_outcomes: List[EligibilityRuleResult] = Field(default_factory=list)
     decision_result: Optional[DecisionReasoningResult] = None
     positive_findings: List[str] = Field(default_factory=list)
@@ -417,6 +425,43 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             agent_status_map["eligibility_agent"].output_available = True
             agent_status_map["EligibilityAgent"] = agent_status_map["eligibility_agent"]
 
+        documentary_eligibility = (
+            self._evaluate_documentary_eligibility(applicant, doc_state)
+            if applicant is not None and doc_state.document_references
+            else None
+        )
+        eligibility_basis = self._describe_eligibility_basis(
+            eligibility_result, documentary_eligibility
+        )
+
+        financial_blocking: List[str] = []
+        if "financial_analysis" not in failed_specialists:
+            disp = fin_state.affordability_results.get("disposable_income")
+            if disp is not None and float(disp) < 0.0:
+                financial_blocking.append(
+                    f"Negative disposable income (INR {float(disp):,.2f}/month) after debt service."
+                )
+            stressed_s = fin_state.affordability_results.get("stressed_income_scenario")
+            if (
+                isinstance(stressed_s, dict)
+                and stressed_s.get("status") == "MATERIAL_DIVERGENCE"
+            ):
+                financial_blocking.append(
+                    "Documentary salary diverges materially from declared income "
+                    f"(stressed DTI {stressed_s.get('stressed_dti_ratio')}%)."
+                )
+
+        unverifiable_fields = sorted(
+            {
+                m.group("field").strip()
+                for entry in ver_state.verification_findings
+                if (m := _VER_FINDING_RE.match(str(entry).strip()))
+                and m.group("origin").strip().upper() == "DETERMINISTIC"
+                and m.group("status").strip().upper() == "UNAVAILABLE"
+                and not m.group("field").strip().startswith("document:")
+            }
+        )
+
         orch_status = (
             OrchestrationStatus.FAILED
             if applicant is None or len(failed_specialists) == len(_SPECIALIST_SPECS)
@@ -441,7 +486,10 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
                     for item in ver_state.discrepancies
                 }
             ),
+            unverifiable_fields=unverifiable_fields,
             eligibility_result=eligibility_result,
+            documentary_eligibility_result=documentary_eligibility,
+            financial_blocking_concerns=financial_blocking,
             risk_result=(
                 None
                 if "credit_risk" in failed_specialists
@@ -468,8 +516,11 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             )
         else:
             dti = fin_state.calculated_financial_ratios.get("dti_ratio")
-            if dti is not None and float(dti) > 60.0:
-                financial_concerns.append(f"Elevated DTI ratio ({float(dti):.1f}%).")
+            dti_cap = self.eligibility_policy.max_post_loan_dti_ratio
+            if dti is not None and float(dti) > dti_cap:
+                financial_concerns.append(
+                    f"Post-loan FOIR ({float(dti):.1f}%) exceeds the policy cap of {dti_cap:.1f}%."
+                )
             disp = fin_state.affordability_results.get("disposable_income")
             if disp is not None and float(disp) < 0.0:
                 financial_concerns.append(
@@ -499,6 +550,14 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
         for fc in financial_concerns:
             if fc not in review_reqs:
                 review_reqs.append(fc)
+        if (
+            eligibility_basis
+            and documentary_eligibility is not None
+            and eligibility_result is not None
+            and documentary_eligibility.status != eligibility_result.status
+            and eligibility_basis not in review_reqs
+        ):
+            review_reqs.append(eligibility_basis)
         for u in ver_state.unresolved_questions:
             if u not in review_reqs:
                 review_reqs.append(u)
@@ -530,9 +589,11 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             eligibility_result is not None
             and eligibility_result.status == EligibilityStatus.INELIGIBLE
         )
-        if ineligible or (
-            decision_res.recommendation == DecisionOutcome.REJECT
-            and "financial_analysis" not in failed_specialists
+        # A REJECTION is advised only when the rules engine itself rejected.
+        # An INELIGIBLE result resting on conflicting or unevidenced inputs is
+        # escalated to manual review by the engine (F-10) and stays there.
+        if decision_res.recommendation == DecisionOutcome.REJECT and (
+            ineligible or "financial_analysis" not in failed_specialists
         ):
             ai_rec = AIUnderwritingRecommendation.RECOMMEND_REJECTION
         elif (
@@ -545,6 +606,11 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             ai_rec = AIUnderwritingRecommendation.INSUFFICIENT_INFORMATION
         elif (
             decision_res.recommendation == DecisionOutcome.MANUAL_REVIEW
+            or bool(financial_blocking)
+            or (
+                documentary_eligibility is not None
+                and documentary_eligibility.status != EligibilityStatus.ELIGIBLE
+            )
             or bool(ver_state.discrepancies)
             or bool(fraud_concerns)
             or bool(incomplete_specialists)
@@ -582,6 +648,8 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
         payload = UnderwritingDecisionPayload(
             ai_recommendation=ai_rec,
             eligibility_outcome=eligibility_result,
+            documentary_eligibility_outcome=documentary_eligibility,
+            eligibility_basis=eligibility_basis,
             policy_rule_outcomes=(
                 list(eligibility_result.rule_results) if eligibility_result else []
             ),
@@ -604,6 +672,147 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             final_loan_execution_authorized=False,
         )
         return payload, [policy_ref]
+
+    # Documentary sources considered independent of the applicant's own
+    # declarations for each eligibility input (F-09).
+    _DOCUMENTARY_SOURCES: Dict[str, Tuple[str, ...]] = {
+        "monthly_income": ("net_salary", "net_income", "salary_credit"),
+        "existing_emi": ("emi_debit",),
+        "age": ("age",),
+        "dob": ("dob", "date_of_birth"),
+        "employment_type": ("employment_type",),
+        "loan_amount": ("loan_amount",),
+        "loan_tenure": ("loan_tenure",),
+    }
+
+    def _evaluate_documentary_eligibility(
+        self, applicant: Applicant, doc_state: Any
+    ) -> Optional[EligibilityResult]:
+        """Re-run eligibility with documentary values substituted where available.
+
+        Conservative choices: the lowest documentary income, the higher of
+        declared and documented EMI. Credit score has no independent source
+        until a bureau adapter exists, so it stays self-declared. The declared
+        result is never overwritten.
+        """
+        from app.agents.verification_agent import VerificationAgent
+
+        suppressed = collect_suppressed_doc_fields(doc_state)
+        extracted = dict(getattr(doc_state, "extracted_fields", {}) or {})
+
+        def values(field: str, *, exclude_application: bool) -> List[Tuple[Any, str]]:
+            out: List[Tuple[Any, str]] = []
+            for _, ef in VerificationAgent._collect_candidate_fields(
+                doc_state,
+                extracted,
+                self._DOCUMENTARY_SOURCES[field],
+                suppressed_by_doc=suppressed,
+            ):
+                src = str(ef.source_document or "")
+                if exclude_application and "loan_application" in src.lower():
+                    continue
+                if ef.value is None or getattr(ef, "validation_status", "valid") in (
+                    "invalid",
+                    "missing",
+                ):
+                    continue
+                out.append((ef.value, src))
+            return out
+
+        def as_number(v: Any) -> Optional[float]:
+            try:
+                return float(str(v).replace(",", "").strip())
+            except (TypeError, ValueError):
+                return None
+
+        overrides: Dict[str, Any] = {}
+        sources: Dict[str, str] = {}
+
+        incomes = [
+            (n, src)
+            for v, src in values("monthly_income", exclude_application=True)
+            if (n := as_number(v)) is not None and n > 0
+        ]
+        if incomes:
+            low, src = min(incomes, key=lambda item: item[0])
+            overrides["monthly_income"], sources["monthly_income"] = low, src
+
+        emis = [
+            (n, src)
+            for v, src in values("existing_emi", exclude_application=True)
+            if (n := as_number(v)) is not None
+        ]
+        if emis:
+            high, src = max(emis, key=lambda item: item[0])
+            if high > float(applicant.existing_emi):
+                overrides["existing_emi"], sources["existing_emi"] = high, src
+
+        ages = [
+            (int(n), src)
+            for v, src in values("age", exclude_application=True)
+            if (n := as_number(v)) is not None
+        ]
+        ages += [
+            (age_on(d), src)
+            for v, src in values("dob", exclude_application=True)
+            if (d := parse_date(v)) is not None
+        ]
+        if ages:
+            overrides["age"], sources["age"] = ages[0]
+
+        emp = [
+            (normalize_employment_type(v), src)
+            for v, src in values("employment_type", exclude_application=True)
+        ]
+        if emp:
+            overrides["employment_type"], sources["employment_type"] = emp[0]
+
+        for field in ("loan_amount", "loan_tenure"):
+            found = [
+                (n, src)
+                for v, src in values(field, exclude_application=False)
+                if (n := as_number(v)) is not None and n > 0
+            ]
+            if found:
+                n, src = found[0]
+                overrides[field] = int(n) if field == "loan_tenure" else n
+                sources[field] = src
+
+        documentary_applicant = applicant.model_copy(update=overrides)
+        result = self.eligibility_evaluator.evaluate_applicant(
+            documentary_applicant,
+            profile_only=True,
+            scope="DOCUMENTARY",
+            source_label="applicant_profile (declared; no documentary value)",
+            field_sources=sources,
+        )
+        substituted = ", ".join(f"{k} from {v}" for k, v in sorted(sources.items()))
+        result.remarks = (
+            f"{result.remarks} Documentary basis: "
+            f"{substituted or 'no documentary values available; declared values used'}. "
+            "Credit score remains self-declared."
+        )
+        return result
+
+    @staticmethod
+    def _describe_eligibility_basis(
+        declared: Optional[EligibilityResult],
+        documentary: Optional[EligibilityResult],
+    ) -> Optional[str]:
+        if declared is None:
+            return None
+        d = declared.status.value
+        if documentary is None:
+            return (
+                f"Declared-data eligibility: {d}. Documentary eligibility unavailable."
+            )
+        doc = documentary.status.value
+        if d == doc:
+            return f"{d.capitalize().replace('_', ' ')} on both declared and documentary data."
+        return (
+            f"{d.capitalize().replace('_', ' ')} on declared data, "
+            f"{doc.lower().replace('_', ' ')} on documentary data."
+        )
 
     @staticmethod
     def _parse_exec_record(
@@ -911,6 +1120,8 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
 
         updated.decision_reasoning = DecisionReasoningState(
             eligibility_outcome=payload.eligibility_outcome,
+            documentary_eligibility_outcome=payload.documentary_eligibility_outcome,
+            eligibility_basis=payload.eligibility_basis,
             policy_rule_outcomes=list(payload.policy_rule_outcomes),
             recommendation=(
                 payload.decision_result.recommendation

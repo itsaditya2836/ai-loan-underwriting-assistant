@@ -27,9 +27,9 @@ from app.document_processing.validation import (
     VALIDATION_AMBIGUOUS,
     VALIDATION_INVALID,
 )
+from app.eligibility.policy import EligibilityPolicy
 from app.fraud.rules import AnomalyRulesConfig
 from app.risk.feature_contract import (
-    DEFAULT_ANNUAL_INTEREST_RATE,
     FEATURE_CONTRACT_VERSION,
     RISK_FEATURE_CONTRACT,
     FeatureValidationError,
@@ -155,12 +155,22 @@ class FinancialAnalysisAgent(BaseHybridAgent):
         self,
         *,
         feature_contract: Optional[RiskFeatureContract] = None,
-        annual_interest_rate: float = DEFAULT_ANNUAL_INTEREST_RATE,
+        annual_interest_rate: Optional[float] = None,
+        eligibility_policy: Optional[EligibilityPolicy] = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.feature_contract = feature_contract or RISK_FEATURE_CONTRACT
-        self.annual_interest_rate = annual_interest_rate
+        self.eligibility_policy = (
+            eligibility_policy or EligibilityPolicy.default_policy()
+        )
+        # Thresholds come from the policy object, never a literal (F-12).
+        self.annual_interest_rate = (
+            annual_interest_rate
+            if annual_interest_rate is not None
+            else self.eligibility_policy.benchmark_annual_interest_rate
+        )
+        self.dti_concern_threshold = self.eligibility_policy.max_post_loan_dti_ratio
 
     def build_input_contract(self, state: LoanCaseState) -> AgentInputContract:
         """Read only applicant profile, extracted document summary, and verification flags."""
@@ -848,14 +858,17 @@ class FinancialAnalysisAgent(BaseHybridAgent):
                         finding_category=FinancialFindingCategory.RATIO,
                         severity=(
                             FinancialSeverity.HIGH
-                            if float(dti_ratio) > 60.0
+                            if float(dti_ratio) > self.dti_concern_threshold
                             else FinancialSeverity.INFO
                         ),
                         origin="DETERMINISTIC",
                         explanation=f"Computed Debt-to-Income / EMI-to-Income ratio: {float(dti_ratio):.1f}%.",
-                        human_review_required=float(dti_ratio) > 60.0,
+                        human_review_required=float(dti_ratio)
+                        > self.dti_concern_threshold,
                         recommended_followup=(
-                            "ASSESS_DEBT_BURDEN" if float(dti_ratio) > 60.0 else "NONE"
+                            "ASSESS_DEBT_BURDEN"
+                            if float(dti_ratio) > self.dti_concern_threshold
+                            else "NONE"
                         ),
                     ),
                     FinancialFinding(

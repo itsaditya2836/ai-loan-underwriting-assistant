@@ -224,7 +224,13 @@ class EligibilityResult(BaseModel):
     """Structured output from the Eligibility Agent."""
 
     applicant_id: str = Field(default="", description="Target applicant identifier")
-    assessment_scope: Optional[Literal["PROFILE_ONLY"]] = None
+    assessment_scope: Optional[Literal["PROFILE_ONLY", "DOCUMENTARY"]] = Field(
+        default=None,
+        description=(
+            "Basis of the result: PROFILE_ONLY (declared values) or DOCUMENTARY "
+            "(documentary values substituted where available)"
+        ),
+    )
     status: EligibilityStatus = Field(
         default=EligibilityStatus.REVIEW_REQUIRED,
         description="Overall eligibility status: ELIGIBLE, INELIGIBLE, or REVIEW_REQUIRED",
@@ -283,7 +289,15 @@ class EligibilityResult(BaseModel):
     )
     dti_ratio: Optional[float] = Field(
         default=None,
-        description="Calculated Debt-to-Income ratio (percentage)",
+        description="Existing-obligation Debt-to-Income ratio (percentage, existing EMIs only)",
+    )
+    post_loan_dti_ratio: Optional[float] = Field(
+        default=None,
+        description="Post-loan FOIR (percentage, existing EMIs plus proposed EMI)",
+    )
+    proposed_emi: Optional[float] = Field(
+        default=None,
+        description="Estimated EMI of the requested loan at the policy benchmark rate",
     )
     remarks: Optional[str] = Field(
         default=None,

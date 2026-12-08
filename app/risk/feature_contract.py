@@ -16,12 +16,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from app.eligibility.policy import BENCHMARK_ANNUAL_INTEREST_RATE
 from app.risk.contract_version import (
     FEATURE_CONTRACT_VERSION as FEATURE_CONTRACT_VERSION,
 )
 from app.schemas.applicant import Applicant, DocumentPackageResult
+from app.utils.finance import amortized_emi
 
-DEFAULT_ANNUAL_INTEREST_RATE = 0.105  # 10.5% p.a. benchmark
+# 10.5% p.a. benchmark, defined once in the eligibility policy (F-12).
+DEFAULT_ANNUAL_INTEREST_RATE = BENCHMARK_ANNUAL_INTEREST_RATE
 
 
 class FeatureValidationError(ValueError):
@@ -228,19 +231,7 @@ def calculate_emi(
     tenure_months: int = 60,
 ) -> float:
     """Calculate monthly loan installment using standard amortization formula."""
-    if principal <= 0 or tenure_months <= 0:
-        return 0.0
-
-    r = annual_rate / 12.0
-    if r == 0:
-        return round(principal / tenure_months, 2)
-
-    log_factor = tenure_months * math.log1p(r)
-    if r > 0:
-        emi = principal * (r / -math.expm1(-log_factor))
-    else:
-        emi = principal * (r / math.expm1(log_factor)) * math.exp(log_factor)
-    return round(emi, 2)
+    return amortized_emi(principal, annual_rate, tenure_months)
 
 
 def _is_missing(value: Any) -> bool:

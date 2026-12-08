@@ -8,7 +8,9 @@ Implements rule evaluations for loan underwriting criteria:
 - Loan amount within policy limits
 - Loan tenure within policy limits
 - Bureau credit score threshold
-- Debt-to-income (DTI) ratio
+- Existing-obligation debt-to-income (DTI) ratio
+- Post-loan FOIR including the proposed EMI
+- Requested amount within repayment capacity
 - Critical field completeness and extraction confidence
 """
 
@@ -582,9 +584,12 @@ def evaluate_max_dti_ratio(
     dti_ratio: Optional[float],
     policy: EligibilityPolicy,
 ) -> EligibilityRuleResult:
-    """Evaluate Debt-to-Income / FOIR ratio against configured policy cap."""
+    """Evaluate the existing-obligation DTI (existing EMIs only) against policy.
+
+    The proposed loan is assessed separately by ``evaluate_max_post_loan_dti``.
+    """
     rule_id = "MAX_DTI_RATIO"
-    rule_name = "Debt-to-Income (DTI) Cap"
+    rule_name = "Existing-Obligation DTI Cap"
     expected = f"<= {policy.max_dti_ratio:.1f}%"
 
     if dti_ratio is None:
@@ -613,7 +618,7 @@ def evaluate_max_dti_ratio(
             passed=False,
             severity="MANDATORY",
             reason=(
-                f"Debt-to-Income ratio ({dti_ratio:.1f}%) exceeds "
+                f"Existing-obligation DTI ({dti_ratio:.1f}%) exceeds "
                 f"maximum policy cap of {policy.max_dti_ratio:.1f}%."
             ),
             evidence=f"DTI: {dti_ratio:.1f}%",
@@ -630,10 +635,158 @@ def evaluate_max_dti_ratio(
         passed=True,
         severity="MANDATORY",
         reason=(
-            f"Debt-to-Income ratio ({dti_ratio:.1f}%) is within "
+            f"Existing-obligation DTI ({dti_ratio:.1f}%) is within "
             f"permissible policy threshold of {policy.max_dti_ratio:.1f}%."
         ),
         evidence=f"DTI: {dti_ratio:.1f}%",
+        source_document=None,
+        page_number=None,
+    )
+
+
+def evaluate_max_post_loan_dti(
+    post_loan_dti_ratio: Optional[float],
+    proposed_emi: Optional[float],
+    policy: EligibilityPolicy,
+) -> EligibilityRuleResult:
+    """Evaluate post-loan FOIR: (existing EMIs + proposed EMI) / monthly income.
+
+    This is the affordability safeguard required by audit F-01. It is a policy
+    rule, so an unaffordable request is blocked by policy and not by the ML
+    risk tier. Exactly the cap passes; anything above it fails.
+    """
+    rule_id = "MAX_POST_LOAN_DTI"
+    rule_name = "Post-Loan FOIR Cap"
+    expected = f"<= {policy.max_post_loan_dti_ratio:.1f}%"
+    rate_pct = policy.benchmark_annual_interest_rate * 100.0
+
+    if post_loan_dti_ratio is None:
+        return EligibilityRuleResult(
+            rule_id=rule_id,
+            rule_name=rule_name,
+            status=RuleStatus.REVIEW_REQUIRED,
+            actual_value="Not calculated",
+            expected_value=expected,
+            passed=False,
+            severity="MANDATORY",
+            reason=(
+                "Post-loan FOIR could not be calculated (monthly income, loan amount "
+                "or tenure missing); affordability requires manual review."
+            ),
+            evidence="Post-loan FOIR: N/A",
+            source_document=None,
+            page_number=None,
+        )
+
+    evidence = (
+        f"Post-loan FOIR: {post_loan_dti_ratio:.2f}% "
+        f"(proposed EMI INR {proposed_emi or 0.0:,.2f} at {rate_pct:.2f}% p.a.)"
+    )
+    if post_loan_dti_ratio > policy.max_post_loan_dti_ratio:
+        return EligibilityRuleResult(
+            rule_id=rule_id,
+            rule_name=rule_name,
+            status=RuleStatus.FAIL,
+            actual_value=f"{post_loan_dti_ratio:.2f}%",
+            expected_value=expected,
+            passed=False,
+            severity="MANDATORY",
+            reason=(
+                f"Post-loan FOIR ({post_loan_dti_ratio:.2f}%) including the proposed EMI "
+                f"exceeds the policy cap of {policy.max_post_loan_dti_ratio:.1f}%."
+            ),
+            evidence=evidence,
+            source_document=None,
+            page_number=None,
+        )
+
+    return EligibilityRuleResult(
+        rule_id=rule_id,
+        rule_name=rule_name,
+        status=RuleStatus.PASS,
+        actual_value=f"{post_loan_dti_ratio:.2f}%",
+        expected_value=expected,
+        passed=True,
+        severity="MANDATORY",
+        reason=(
+            f"Post-loan FOIR ({post_loan_dti_ratio:.2f}%) including the proposed EMI "
+            f"is within the policy cap of {policy.max_post_loan_dti_ratio:.1f}%."
+        ),
+        evidence=evidence,
+        source_document=None,
+        page_number=None,
+    )
+
+
+def evaluate_requested_amount_within_capacity(
+    loan_amount: Optional[float],
+    affordable_principal: Optional[float],
+    policy: EligibilityPolicy,
+) -> EligibilityRuleResult:
+    """Compare the requested principal with the repayment capacity under policy.
+
+    ``affordable_principal`` is the largest principal whose EMI keeps post-loan
+    FOIR at the cap, at the benchmark rate and requested tenure.
+    """
+    rule_id = "REQUESTED_AMOUNT_WITHIN_CAPACITY"
+    rule_name = "Requested Amount Within Repayment Capacity"
+
+    if loan_amount is None or affordable_principal is None:
+        return EligibilityRuleResult(
+            rule_id=rule_id,
+            rule_name=rule_name,
+            status=RuleStatus.REVIEW_REQUIRED,
+            actual_value=loan_amount,
+            expected_value="Requested amount <= repayment capacity",
+            passed=False,
+            severity="MANDATORY",
+            reason=(
+                "Repayment capacity could not be calculated (monthly income or loan "
+                "amount missing); manual review required."
+            ),
+            evidence="Capacity: N/A",
+            source_document=None,
+            page_number=None,
+        )
+
+    expected = f"<= INR {affordable_principal:,.2f}"
+    evidence = (
+        f"Requested INR {loan_amount:,.2f}; capacity INR {affordable_principal:,.2f} "
+        f"at FOIR cap {policy.max_post_loan_dti_ratio:.1f}%"
+    )
+    # Allow one rupee of rounding noise in the capacity estimate.
+    if loan_amount > affordable_principal + 1.0:
+        return EligibilityRuleResult(
+            rule_id=rule_id,
+            rule_name=rule_name,
+            status=RuleStatus.FAIL,
+            actual_value=f"INR {loan_amount:,.2f}",
+            expected_value=expected,
+            passed=False,
+            severity="MANDATORY",
+            reason=(
+                f"Requested amount (INR {loan_amount:,.2f}) exceeds repayment capacity "
+                f"of INR {affordable_principal:,.2f} under the "
+                f"{policy.max_post_loan_dti_ratio:.1f}% FOIR cap."
+            ),
+            evidence=evidence,
+            source_document=None,
+            page_number=None,
+        )
+
+    return EligibilityRuleResult(
+        rule_id=rule_id,
+        rule_name=rule_name,
+        status=RuleStatus.PASS,
+        actual_value=f"INR {loan_amount:,.2f}",
+        expected_value=expected,
+        passed=True,
+        severity="MANDATORY",
+        reason=(
+            f"Requested amount (INR {loan_amount:,.2f}) is within repayment capacity "
+            f"of INR {affordable_principal:,.2f}."
+        ),
+        evidence=evidence,
         source_document=None,
         page_number=None,
     )

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.document_processing.applicant_reference import without_reference_diagnostics
 from app.document_processing.extractor import DocumentExtractor
+from app.document_processing.field_comparator import values_conflict
 from app.document_processing.ocr import OCRProcessor
 from app.document_processing.pdf_reader import PageContent, PDFDocumentInfo, PDFReader
 from app.document_processing.security import (
@@ -69,15 +70,16 @@ def _safe_field_repr(field_name: str, val: Any) -> Any:
     return val
 
 
-def _values_equivalent(val_a: Any, val_b: Any) -> bool:
-    """Compare field values tolerating benign case and whitespace formatting differences."""
+def _values_equivalent(val_a: Any, val_b: Any, field_name: str = "") -> bool:
+    """Return False only when the shared comparator reports a CONFLICT.
+
+    Formatting-only variants ("Pvt Ltd" vs "Private Limited", case, initials,
+    thousands separators, date formats) are equivalent here, so the package
+    layer and the Verification agent share one definition of conflict (F-05).
+    """
     if val_a == val_b:
         return True
-    if isinstance(val_a, (int, float)) and isinstance(val_b, (int, float)):
-        return abs(float(val_a) - float(val_b)) < 1e-6
-    norm_a = re.sub(r"\s+", " ", str(val_a).strip()).lower()
-    norm_b = re.sub(r"\s+", " ", str(val_b).strip()).lower()
-    return norm_a == norm_b
+    return not values_conflict(field_name, val_a, val_b)
 
 
 class DocumentPackageProcessor:
@@ -410,7 +412,7 @@ class DocumentPackageProcessor:
                         aggregated_fields[fn] = ef
                     else:
                         existing_ef = aggregated_fields[fn]
-                        if not _values_equivalent(existing_ef.value, ef.value):
+                        if not _values_equivalent(existing_ef.value, ef.value, fn):
                             conflict_key = fn
                             if conflict_key not in field_conflicts:
                                 field_conflicts[conflict_key] = [
@@ -1097,7 +1099,7 @@ def aggregate_fields_with_reconciliation(
                 aggregated_fields[fn] = ef
             else:
                 existing_ef = aggregated_fields[fn]
-                if not _values_equivalent(existing_ef.value, ef.value):
+                if not _values_equivalent(existing_ef.value, ef.value, fn):
                     field_conflicts.setdefault(
                         fn,
                         [
@@ -1124,7 +1126,7 @@ def aggregate_fields_with_reconciliation(
             if active_ef is None:
                 aggregated_fields[fn] = ef
                 active_ef = ef
-            elif not _values_equivalent(active_ef.value, ef.value):
+            elif not _values_equivalent(active_ef.value, ef.value, fn):
                 historical_resolved.append(
                     {
                         "field_name": fn,

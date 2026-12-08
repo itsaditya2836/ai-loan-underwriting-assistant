@@ -167,18 +167,34 @@ def test_generated_reference_survives_connected_document_underwriting(
 
 
 @pytest.mark.parametrize(
-    ("case_id", "eligibility", "verification", "recommendation", "blocking"),
+    (
+        "case_id",
+        "eligibility",
+        "verification",
+        "recommendation",
+        "blocking",
+        "complete",
+    ),
     [
-        ("APP0001", "INELIGIBLE", "CONSISTENT", "REJECT", False),
-        ("APP0002", "ELIGIBLE", "CONSISTENT", "APPROVE", False),
-        ("APP0026", "ELIGIBLE", "CONSISTENT", "MANUAL_REVIEW", False),
-        ("APP0006", "ELIGIBLE", "CONFLICT", "MANUAL_REVIEW", True),
-        ("APP0011", "ELIGIBLE", "CONFLICT", "MANUAL_REVIEW", True),
-        ("APP0016", "ELIGIBLE", "INCOMPLETE", "MANUAL_REVIEW", True),
+        ("APP0001", "INELIGIBLE", "CONSISTENT", "REJECT", False, True),
+        ("APP0002", "ELIGIBLE", "CONSISTENT", "APPROVE", False, True),
+        ("APP0026", "ELIGIBLE", "CONSISTENT", "MANUAL_REVIEW", False, True),
+        ("APP0006", "ELIGIBLE", "CONFLICT", "MANUAL_REVIEW", True, False),
+        ("APP0011", "ELIGIBLE", "CONFLICT", "MANUAL_REVIEW", True, False),
+        # Phase 1 (F-01): the declared post-loan FOIR of ~99.6% breaches the
+        # 60% policy cap. The missing bank statement can only reveal further
+        # obligations, so the policy REJECT stands rather than MANUAL_REVIEW.
+        ("APP0016", "INELIGIBLE", "INCOMPLETE", "REJECT", False, False),
     ],
 )
 def test_catalogue_diagnostic_cases_through_connected_workflow(
-    _isolate_phase3c, case_id, eligibility, verification, recommendation, blocking
+    _isolate_phase3c,
+    case_id,
+    eligibility,
+    verification,
+    recommendation,
+    blocking,
+    complete,
 ):
     with TestClient(create_app()) as client:
         headers = _hdr(_seed_users_and_login(client)["lo1"])
@@ -203,9 +219,13 @@ def test_catalogue_diagnostic_cases_through_connected_workflow(
         if c["conflict_id"] == "CONFLICT-ELIG-DOC"
     ]
     assert bool(conflicts) is blocking
-    assert summary["document_package"]["is_complete"] is not blocking
+    assert summary["document_package"]["is_complete"] is complete
     if case_id == "APP0016":
-        assert conflicts[0]["details"]["documents_missing"] == ["bank_statement"]
+        assert summary["document_package"]["documents_missing"] == ["bank_statement"]
+        assert any(
+            r.code == "DEC-ELIG-001" and "Post-Loan FOIR" in r.description
+            for r in decision.reasons
+        )
     if case_id in {"APP0006", "APP0011"}:
         field = "monthly_income" if case_id == "APP0006" else "applicant_name"
         assert field in conflicts[0]["details"]["verification_discrepancies"]
