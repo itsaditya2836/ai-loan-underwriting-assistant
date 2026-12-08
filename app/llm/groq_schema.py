@@ -1,7 +1,16 @@
-"""Translate supported Pydantic shapes to the Groq strict JSON Schema contract."""
+"""Translate supported Pydantic shapes to the Groq strict JSON Schema contract.
+
+Groq's constrained decoding enforces structure (types, required keys, enums) but
+not length limits: a string longer than ``maxLength`` is generated and then
+rejected with HTTP 400 ``json_validate_failed``. Live runs on 8 December 2026
+showed this was the main cause of failed Groq advisories. The wire schema
+therefore states length limits as descriptions, and ``clip_to_schema`` trims
+the reply to the Pydantic limits before local validation.
+"""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, PydanticInvalidForJsonSchema
@@ -33,6 +42,8 @@ _SCHEMA_KEYS = {
     "exclusiveMaximum",
     "multipleOf",
 }
+# Limits Groq validates after generation instead of enforcing during it.
+_UNENFORCED_LIMITS = {"maxLength", "maxItems"}
 _TYPES = {"object", "array", "string", "integer", "number", "boolean", "null"}
 
 
@@ -62,8 +73,19 @@ def _normalize_node(
     if kind is not None and (not isinstance(kind, str) or kind not in _TYPES):
         raise ValueError
     normalized = {
-        key: value for key, value in node.items() if key not in {"default", "title"}
+        key: value
+        for key, value in node.items()
+        if key not in {"default", "title"} | _UNENFORCED_LIMITS
     }
+    hints = []
+    if "maxLength" in node:
+        hints.append(f"At most {node['maxLength']} characters.")
+    if "maxItems" in node:
+        hints.append(f"At most {node['maxItems']} items.")
+    if hints:
+        normalized["description"] = " ".join(
+            filter(None, [node.get("description"), *hints])
+        )
 
     if "$ref" in node:
         ref = node["$ref"]
@@ -101,3 +123,59 @@ def _normalize_node(
         # Untyped fields such as Any would permit unrestricted values.
         raise ValueError
     return normalized
+
+
+def clip_to_schema(raw_json: str, schema: type[BaseModel]) -> str:
+    """Trim strings and lists in a JSON reply to the Pydantic length limits.
+
+    Only over-long values change; everything else, including invalid JSON, is
+    returned unchanged so local validation still reports real contract errors.
+    """
+    try:
+        data = json.loads(raw_json)
+        root = schema.model_json_schema(mode="validation")
+    except (ValueError, PydanticInvalidForJsonSchema):
+        return raw_json
+    clipped = _clip(data, root, root.get("$defs", {}))
+    return json.dumps(clipped, ensure_ascii=False) if clipped != data else raw_json
+
+
+def _clip(value: Any, node: dict[str, Any], definitions: dict[str, Any]) -> Any:
+    if "$ref" in node:
+        node = definitions.get(node["$ref"].removeprefix("#/$defs/"), {})
+    if "anyOf" in node:
+        for branch in node["anyOf"]:
+            if _matches(value, branch, definitions):
+                return _clip(value, branch, definitions)
+        return value
+    if isinstance(value, str) and isinstance(node.get("maxLength"), int):
+        limit = node["maxLength"]
+        if len(value) > limit:
+            return value[: max(limit - 1, 0)].rstrip() + "\u2026"
+        return value
+    if isinstance(value, list) and node.get("type") == "array":
+        limit = node.get("maxItems")
+        items = value[:limit] if isinstance(limit, int) else value
+        return [_clip(item, node.get("items", {}), definitions) for item in items]
+    if isinstance(value, dict) and node.get("type") == "object":
+        props = node.get("properties", {})
+        return {
+            key: _clip(item, props[key], definitions) if key in props else item
+            for key, item in value.items()
+        }
+    return value
+
+
+def _matches(value: Any, node: dict[str, Any], definitions: dict[str, Any]) -> bool:
+    if "$ref" in node:
+        node = definitions.get(node["$ref"].removeprefix("#/$defs/"), {})
+    kind = node.get("type")
+    return {
+        "string": isinstance(value, str),
+        "array": isinstance(value, list),
+        "object": isinstance(value, dict),
+        "null": value is None,
+        "boolean": isinstance(value, bool),
+        "integer": isinstance(value, int) and not isinstance(value, bool),
+        "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+    }.get(kind, False)

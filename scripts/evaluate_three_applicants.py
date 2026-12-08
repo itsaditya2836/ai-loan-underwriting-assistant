@@ -263,6 +263,17 @@ def run_case(code: str, case: dict, workspace: Path, live: bool) -> dict:
                 "credential_slot": response.credential_slot,
                 "key_rotations": response.key_rotations,
                 "error": response.error_code,
+                "diagnostic": (
+                    (
+                        response.provider_error_diagnostic
+                        or response.validation_diagnostic
+                    ).model_dump(mode="json", exclude_none=True)
+                    if (
+                        response.provider_error_diagnostic
+                        or response.validation_diagnostic
+                    )
+                    else None
+                ),
                 "seconds": round(time.perf_counter() - started_call, 2),
                 "prompt_chars": len(prompt),
                 "output": (

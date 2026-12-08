@@ -13,6 +13,7 @@ from app.llm.exceptions import (
     LLMProviderError,
     StructuredOutputValidationError,
 )
+from app.llm.groq_schema import clip_to_schema
 from app.llm.schemas import (
     LLMGenerationRequest,
     LLMGenerationResponse,
@@ -201,6 +202,9 @@ class BaseLLMProvider(ABC):
                 ),
             )
 
+        # Over-long strings or lists are trimmed to the contract instead of failing
+        # the whole advisory (providers do not enforce length limits reliably).
+        raw_json = clip_to_schema(raw_json, target_schema)
         try:
             validated = target_schema.model_validate_json(raw_json, extra="forbid")
         except ValidationError as exc:

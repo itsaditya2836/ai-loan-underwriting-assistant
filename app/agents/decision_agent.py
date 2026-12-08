@@ -6,7 +6,7 @@ to synthesize an explainable, audit-ready recommendation for human loan officers
 
 import re
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Annotated, Any, Dict, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -214,13 +214,21 @@ class UnderwritingDecisionPayload(BaseModel):
     final_loan_execution_authorized: bool = False
 
 
+_ShortItem = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class LLMDecisionSynthesisSchema(BaseModel):
     """Compact LLM synthesis explaining agent findings without decision authority."""
 
     executive_summary: str = Field(..., min_length=1, max_length=450)
-    cross_agent_conflicts: List[str] = Field(default_factory=list, max_length=4)
-    underwriter_questions: List[str] = Field(default_factory=list, max_length=4)
-    referenced_evidence_ids: List[str] = Field(default_factory=list)
+    cross_agent_conflicts: List[_ShortItem] = Field(default_factory=list, max_length=4)
+    underwriter_questions: List[_ShortItem] = Field(default_factory=list, max_length=4)
+    referenced_evidence_ids: List[str] = Field(default_factory=list, max_length=12)
+
+
+# Room for the 450-character summary plus eight 200-character items. At 450
+# tokens both Gemini models truncated the synthesis in the Dec 2026 live run.
+DECISION_MAX_OUTPUT_TOKENS = 700
 
 
 _DECISION_SYSTEM_PROMPT = (
@@ -971,7 +979,7 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
                 system_prompt=_DECISION_SYSTEM_PROMPT,
                 payload_dict=compact,
                 response_schema=LLMDecisionSynthesisSchema,
-                max_tokens=450,
+                max_tokens=DECISION_MAX_OUTPUT_TOKENS,
             )
             if llm_warn:
                 advisory_warnings.append(llm_warn)

@@ -88,7 +88,10 @@ class OCRConfig:
     """Configuration options controlling rendering DPI and Pillow preprocessing."""
 
     default_dpi: int = 300
-    tesseract_config: str = "--oem 3 --psm 3"
+    # PSM 4 (one column of variable-size text) keeps "Label: value" rows on
+    # one line. PSM 3 read two-column forms label block first, so the field
+    # after a label became the next label or a photo placeholder.
+    tesseract_config: str = "--oem 3 --psm 4"
     language: str = "eng"
     enable_preprocessing: bool = True
     grayscale: bool = True
@@ -128,7 +131,7 @@ class OCRProcessor:
         self,
         tesseract_cmd: Optional[str] = None,
         default_dpi: int = 300,
-        tesseract_config: str = "--oem 3 --psm 3",
+        tesseract_config: str = "--oem 3 --psm 4",
         config: Optional[OCRConfig] = None,
     ) -> None:
         """Initialize OCRProcessor with local Tesseract configuration."""

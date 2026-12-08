@@ -56,8 +56,48 @@ What changed:
 5. **Self-declared fields.** Credit score and employment years are now listed as "self-declared only", not as cross-source agreement.
 6. **UI.** When the documents don't support the declared figures, the case summary shows a warning banner. The eligibility and risk cards then lead with the documentary values, with the declared values underneath.
 
-Still open:
+Still open after that rerun: credit-score dominance, Groq JSON errors, and Gemini capacity. All three are addressed below.
 
-* **Credit score dominates the model.** Even on documented figures, applicant C scores 37.1 (LOW), because the self-declared credit score of 790 dominates the Random Forest (F-18). Fixing this needs model work or real bureau data.
-* **Groq JSON errors.** Groq still rejects some structured outputs with HTTP 400 `json_validate_failed`; 5 of 13 calls failed in the first rerun. When it happens, the deterministic result stands.
-* **Gemini capacity.** `gemini-3.1-flash-lite` returned many 503 "high demand" errors on this day.
+## Second round of fixes (8 December 2026, night)
+
+Final live rerun: **13 of 13 advisory calls succeeded**, each case took 6 to 8 seconds, and every decision matched the offline run (A APPROVE, B MANUAL_REVIEW, C REJECT). `results.json` holds this run.
+
+| Case | Documentary risk before | Documentary risk now |
+| --- | --- | --- |
+| A | LOW, credit score kept (documents agree) | LOW, unchanged |
+| B | MEDIUM | MEDIUM, credit score held at median |
+| C | LOW (37.1), riding on the self-declared 790 | **MEDIUM (51.4), tier worse, flagged for review** |
+
+1. **Credit-score dominance (F-18).** The Random Forest is unchanged. When documents contradict the declared income or EMI, the documentary-basis profile no longer trusts the one input that has no independent source. The credit score is held at the training median (706), and is never raised. Case C now shows a worse documentary tier, so the officer is told the low declared risk rests on an unverified score. A clean applicant keeps their declared score. A material contradiction means documented income more than 5% below declared, or a higher documented EMI.
+2. **Groq `json_validate_failed`.** Groq checks length limits only after generation, so the model kept exceeding them. Length limits now go into the field descriptions instead of the wire schema, and output is clipped locally to the real limits before validation. Groq gets twice the output-token budget, because its reasoning tokens share that budget. A `json_validate_failed` is retried once, since it depends on the sampled output. In three paced Groq-only runs, 15 of 15 calls passed.
+3. **Gemini capacity (503).** A 503 on `gemini-3.1-flash-lite` now retries once on `gemini-3.5-flash-lite` with the same key, before falling back to Groq. That model is free-tier eligible; Standard pricing is $0.30 / $2.50 per 1M tokens (Google AI Studio pricing page, read 8 Dec 2026). During a 503 period it answered most calls. It is configured with `GEMINI_CAPACITY_FALLBACK_MODEL`; leave it empty to switch it off. This also fixed a budget-key collision: the capacity retry and the Groq fallback shared one idempotency key, so the Groq fallback was refused.
+4. **Gemini keys refused by their project.** Keys 3 and 4 answer HTTP 403 "free tier is not available for this project". Rotation now skips a key that answers 403, rests it for an hour, and moves to the next key. A 401 (wrong key) is still reported on the selected key, never masked.
+5. **Truncated advice.** The decision brief (450 tokens) and fraud investigation (450, then 700) were cut off mid-JSON. Both schemas now bound each list item. The decision brief gets 700 tokens. The fraud investigation is capped at four interpretations with two alternatives and two steps each, and gets 1,000 tokens; four anomalies measured 620 to 716 tokens.
+6. **Invented documents.** One fraud advisory compared income with "the applicant's tax returns"; there are none in the file. Advice that reads figures from tax returns, an ITR or Form 16 is now withheld. Advice to request them is still allowed. The fraud and verification advisors now get the same grounding check as the others.
+
+### Bug hunt: edge-case applicants
+
+Seven extra applicants went through the full workflow offline:
+
+| Case | Outcome | Verdict |
+| --- | --- | --- |
+| Self-employed, business income statement | APPROVE | Correct |
+| No salary slip or bank statement | MANUAL_REVIEW (DEC-DOC-001) | Correct |
+| Application form only | MANUAL_REVIEW (DEC-DOC-001) | Correct |
+| **Scanned (image-only) package** | MANUAL_REVIEW, **false HIGH identity-fraud flag** | **Bug, fixed** |
+| Zero EMI, ₹50 lakh over 12 months | REJECT (ineligible) | Correct |
+| Credit score 560 | REJECT (ineligible) | Correct |
+| Documents belong to another applicant | MANUAL_REVIEW, 4 HIGH identity flags | Correct; a human decides |
+
+**Scanned-package bug.** Tesseract (PSM 3) read the two-column ID as a block of labels followed by a block of values. The line after "Full Legal Name:" was then the photo placeholder `[ SYNTHETIC .`, which became the applicant's name and raised ANOM-ID-001. Age, loan amount, tenure and credit score were also lost from the scanned application form. Two fixes:
+
+* OCR now uses PSM 4, which keeps each label and value on one line. On the scanned package, nine fields cross-check (was six), and the name is read correctly.
+* Person-name fields are validated. A value with brackets or digits, or one made only of template words (SYNTHETIC, PHOTO), is marked invalid and never reaches identity matching. Unicode names, such as Devanagari or accented names, are accepted.
+
+All evaluator scripts ran cleanly. `synthetic_evaluation.py` fails when run directly, but it is a helper module that other scripts import, not an entry point.
+
+Remaining limits:
+
+* The credit score is still self-declared. Only a bureau adapter fixes that properly.
+* Groq's free tier allows 8,000 tokens per minute. Five agents calling Groq in quick succession can hit it, which is one reason Groq is the fallback, not the primary.
+* Two of the four Gemini keys are unusable on the free tier (see item 4).

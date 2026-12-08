@@ -1220,14 +1220,16 @@ def test_failed_provider_call_recorded_conservatively_and_fallback_budget_guarde
     assert resp.provider == "groq"
     assert resp.model == "openai/gpt-oss-20b"
     fb_summary = fb_pm.get_case_budget_summary("APP-FB-1")
-    assert fb_summary["active_calls"] == 2
+    # Primary 503, the same-provider capacity model (also 503), then Groq:
+    # every attempt is reserved, so the cap still bounds the chain.
+    assert fb_summary["active_calls"] == 3
     assert (
         sum(
             1
             for r in fb_summary["reservations"]
             if r["status"] == BudgetReservationStatus.FAILED.value
         )
-        == 1
+        == 2
     )
 
 
