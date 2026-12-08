@@ -7,10 +7,11 @@ interpreting existing anomaly flags without treating anomalies as proof of fraud
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.advisory_grounding import grounding_issues, withheld_note
 from app.agents.base import (
     BaseHybridAgent,
     filter_known_evidence_ids,
@@ -115,9 +116,14 @@ class LLMFraudInterpretationItem(BaseModel):
 
     anomaly_id: str = Field(..., min_length=1, max_length=64)
     interpretation: str = Field(..., min_length=1, max_length=320)
-    benign_alternatives: List[str] = Field(default_factory=list, max_length=3)
-    recommended_steps: List[str] = Field(default_factory=list, max_length=3)
-    referenced_evidence_ids: List[str] = Field(default_factory=list)
+    # Item bounds match the downstream sanitizers (140 and 100 characters).
+    benign_alternatives: List[Annotated[str, Field(max_length=140)]] = Field(
+        default_factory=list, max_length=2
+    )
+    recommended_steps: List[Annotated[str, Field(max_length=100)]] = Field(
+        default_factory=list, max_length=2
+    )
+    referenced_evidence_ids: List[str] = Field(default_factory=list, max_length=6)
 
 
 class LLMFraudInvestigationSchema(BaseModel):
@@ -125,8 +131,14 @@ class LLMFraudInvestigationSchema(BaseModel):
 
     investigation_summary: str = Field(..., min_length=1, max_length=420)
     interpretations: List[LLMFraudInterpretationItem] = Field(
-        default_factory=list, max_length=8
+        default_factory=list, max_length=4
     )
+
+
+# Four bounded interpretations plus the summary. Measured Dec 2026: four
+# anomalies took 620 to 716 output tokens on both Gemini Flash-Lite models, so
+# 450 and then 700 truncated; Groq's reasoning tokens share the same budget.
+FRAUD_MAX_OUTPUT_TOKENS = 1000
 
 
 _SYSTEM_PROMPT = (
@@ -301,10 +313,25 @@ class FraudInvestigationAgent(BaseHybridAgent):
                 system_prompt=_SYSTEM_PROMPT,
                 payload_dict=compact,
                 response_schema=LLMFraudInvestigationSchema,
-                max_tokens=450,
+                max_tokens=FRAUD_MAX_OUTPUT_TOKENS,
             )
             if llm_warn:
                 advisory_warnings.append(llm_warn)
+            if llm_out is not None:
+                # Severity is already capped deterministically; this only stops
+                # narrative that cites data the system never received.
+                issues = grounding_issues(
+                    [
+                        llm_out.investigation_summary,
+                        *(item.interpretation for item in llm_out.interpretations),
+                    ],
+                    open_fields=[],
+                )
+                if issues:
+                    advisory_warnings.append(
+                        withheld_note("the fraud investigation", issues)
+                    )
+                    llm_out = None
             if llm_out is not None:
                 llm_summary = scrub_sensitive_text(llm_out.investigation_summary)
                 flags_by_id = {f.rule_id: f for f in anomaly_result.flags}

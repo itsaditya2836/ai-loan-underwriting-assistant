@@ -16,6 +16,8 @@ ALLOWED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
 SUPPORTED_LLM_PROVIDERS = frozenset({"gemini", "groq"})
 RETIRED_LLM_PROVIDER = "grok"
 GEMINI_MODEL = "gemini-3.1-flash-lite"
+# Used only when GEMINI_MODEL answers HTTP 503 (capacity), on the same key.
+GEMINI_CAPACITY_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 GROQ_MODEL = "openai/gpt-oss-20b"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 GroqReasoningEffort = Literal["low", "medium", "high"]
@@ -44,11 +46,16 @@ class Settings(BaseSettings):
     gemini_key_rotation_enabled: bool = True
     gemini_key_cooldown_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
     gemini_model: Optional[str] = GEMINI_MODEL
+    gemini_capacity_fallback_model: Optional[str] = GEMINI_CAPACITY_FALLBACK_MODEL
     groq_enabled: bool = False
     groq_api_key: Optional[str] = Field(default=None, repr=False, exclude=True)
     groq_base_url: str = GROQ_BASE_URL
     groq_model: str = GROQ_MODEL
     groq_reasoning_effort: GroqReasoningEffort = "low"
+    # gpt-oss writes longer JSON than Gemini; a truncated reply fails Groq's strict
+    # validation with HTTP 400 json_validate_failed. Scale the specialist cap for Groq,
+    # bounded by LLM_MAX_OUTPUT_TOKENS.
+    groq_output_token_multiplier: float = Field(default=2.0, ge=1.0, le=4.0)
     llm_fallback_enabled: bool = False
     llm_fallback_provider: Optional[str] = None
     llm_fallback_model: Optional[str] = None

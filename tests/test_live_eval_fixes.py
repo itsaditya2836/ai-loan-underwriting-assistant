@@ -86,6 +86,38 @@ def test_contradicted_and_documentarily_ineligible_applicant_is_declined(workspa
     assert "INTEG-PLAUS-001" in {f["rule"] for f in result["fraud_flags"]}
 
 
+def test_contradicted_case_does_not_ride_on_unverified_credit_score(workspace):
+    """Case C's self-declared 790 no longer masks its documented figures."""
+    basis = _run("C", workspace)["documentary_basis"]
+    assert basis["tier_worse"] is True
+    assert "credit_score" in basis["substituted_fields"]
+    assert "training median" in basis["note"]
+
+
+def test_consistent_case_keeps_its_declared_credit_score(workspace):
+    basis = _run("A", workspace)["documentary_basis"]
+    assert "credit_score" not in basis["substituted_fields"]
+    assert basis["tier_worse"] is False
+
+
+def test_material_contradiction_rule():
+    from app.agents.risk_agent import CreditRiskAgent
+    from app.schemas.applicant import Applicant
+
+    fields = Applicant.model_json_schema()["properties"]
+    assert "monthly_income" in fields and "existing_emi" in fields
+
+    class _A:
+        def __init__(self, income, emi):
+            self.monthly_income, self.existing_emi = income, emi
+
+    rule = CreditRiskAgent._materially_contradicted
+    assert rule(_A(100_000, 5_000), _A(80_000, 5_000))
+    assert rule(_A(100_000, 5_000), _A(100_000, 9_000))
+    assert not rule(_A(100_000, 5_000), _A(97_000, 5_000))
+    assert not rule(_A(100_000, 5_000), _A(100_000, 5_000))
+
+
 def test_advisory_outage_does_not_change_the_recommendation(workspace, monkeypatch):
     from app.llm.gemini_provider import GeminiProvider
 
@@ -185,3 +217,30 @@ def test_no_banner_when_documents_agree():
         },
     }
     assert documentary_divergence(ctx) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        (
+            "Income is inconsistent with figures in the applicant\u2019s tax returns.",
+            True,
+        ),
+        ("The ITR shows a lower income.", True),
+        ("Form 16 for FY2025 records a lower salary.", True),
+        ("Request income tax returns or Form 16 to confirm income.", False),
+        ("Obtain ITR for verification.", False),
+        ("Income on the payslip is lower than declared.", False),
+    ],
+)
+def test_advice_citing_tax_returns_the_file_lacks_is_flagged(text, flagged):
+    assert bool(grounding_issues([text], open_fields=[])) is flagged
+
+
+def test_fraud_and_verification_advice_are_grounding_checked():
+    import inspect
+
+    from app.agents import fraud_agent, verification_agent
+
+    for module in (fraud_agent, verification_agent):
+        assert "grounding_issues(" in inspect.getsource(module)

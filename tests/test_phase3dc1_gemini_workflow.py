@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 from collections import deque
@@ -20,7 +21,9 @@ from fastapi import UploadFile
 from reportlab.pdfgen.canvas import Canvas
 
 from app.agents.base import BaseHybridAgent, sanitize_untrusted_text
+from app.agents.decision_agent import DECISION_MAX_OUTPUT_TOKENS
 from app.agents.extraction_eval_agent import ExtractionEvaluationAgent
+from app.agents.fraud_agent import FRAUD_MAX_OUTPUT_TOKENS
 from app.agents.risk_agent import CREDIT_RISK_MAX_OUTPUT_TOKENS
 from app.agents.verification_agent import VERIFICATION_MAX_OUTPUT_TOKENS
 from app.api.routes.documents import upload_documents
@@ -49,10 +52,10 @@ GROQ_PROTOCOL_HEADROOM = 256
 OUTPUT_LIMITS = {
     "extraction_evaluation": 450,
     "verification": VERIFICATION_MAX_OUTPUT_TOKENS,
-    "fraud_investigation": 450,
+    "fraud_investigation": FRAUD_MAX_OUTPUT_TOKENS,
     "financial_analysis": 400,
     "credit_risk": CREDIT_RISK_MAX_OUTPUT_TOKENS,
-    "underwriting_decision": 450,
+    "underwriting_decision": DECISION_MAX_OUTPUT_TOKENS,
 }
 MIXED_EXPECTED = {
     "extraction_evaluation": ("groq", GROQ_MODEL),
@@ -74,6 +77,14 @@ MOCK_KEY = "synthetic-workflow-slot-two-credential"
 MOCK_GROQ_KEY = "gsk_synthetic-workflow-credential"
 INVENTED_EVIDENCE_ID = "EV-FICTIONAL-NOT-IN-DOSSIER"
 _LIVE_RUN_CLAIM = Lock()
+GROQ_OUTPUT_MULTIPLIER = 2.0
+
+
+def _expected_limit(limit, provider):
+    """Groq receives a scaled cap so strict JSON is not truncated (bounded globally)."""
+    if provider != "groq":
+        return limit
+    return min(GLOBAL_OUTPUT_LIMIT, math.ceil(limit * GROQ_OUTPUT_MULTIPLIER))
 
 
 class _GroqQuotaWindow:
@@ -678,6 +689,15 @@ def _instrument_workflow(
         body_bytes = request.read()
         body = body_bytes.decode()
         payload = json.loads(body)
+        expected_wire = generation.max_tokens
+        if is_groq and generation.max_tokens is not None:
+            expected_wire = min(
+                GLOBAL_OUTPUT_LIMIT,
+                math.ceil(
+                    generation.max_tokens
+                    * manager.settings.groq_output_token_multiplier
+                ),
+            )
         if is_groq:
             schema = generation.response_schema
             if schema is None:
@@ -697,7 +717,7 @@ def _instrument_workflow(
                     "include_reasoning": False,
                     "stream": False,
                     "temperature": generation.temperature,
-                    "max_completion_tokens": generation.max_tokens,
+                    "max_completion_tokens": expected_wire,
                     "response_format": {
                         "type": "json_schema",
                         "json_schema": {
@@ -720,7 +740,7 @@ def _instrument_workflow(
             generation.max_tokens is None
             or generation.max_tokens != OUTPUT_LIMITS.get(agent)
             or generation.max_tokens > GLOBAL_OUTPUT_LIMIT
-            or wire_limit != generation.max_tokens
+            or wire_limit != expected_wire
         ):
             reject("Workflow smoke request exceeds its configured output bound.")
         if (
@@ -778,7 +798,7 @@ def _instrument_workflow(
                 or reservation["provider"] != provider
                 or reservation["model"] != expected_model
                 or reservation["estimated_input_tokens"] > MAX_ESTIMATED_INPUT_TOKENS
-                or reservation["estimated_output_tokens"] != generation.max_tokens
+                or reservation["estimated_output_tokens"] != expected_wire
                 or budget["active_calls"] > limit
                 or budget["committed_total_usd"] > cost_cap
             ):
@@ -1386,7 +1406,7 @@ def _assert_groq_discrepancy_acceptance(records, budget):
         assert record["provider"] == "groq"
         assert record["requested_model"] == record["returned_model"] == GROQ_MODEL
         assert record["finish_reason"] == "stop"
-        assert record["max_output_tokens"] == limit
+        assert record["max_output_tokens"] == _expected_limit(limit, record["provider"])
         assert record["error_code"] is None
         assert record["provider_error_diagnostic"] is None
         input_tokens = record["input_tokens"]
@@ -1411,10 +1431,10 @@ def test_discrepancy_workflow_mocked(tmp_path, monkeypatch):
     } == {
         "extraction_evaluation": 450,
         "verification": 650,
-        "fraud_investigation": 450,
+        "fraud_investigation": FRAUD_MAX_OUTPUT_TOKENS,
         "financial_analysis": 400,
         "credit_risk": 600,
-        "underwriting_decision": 450,
+        "underwriting_decision": DECISION_MAX_OUTPUT_TOKENS,
     }
     for reservation in budget["reservations"]:
         expected_cost = (
@@ -1466,7 +1486,9 @@ def test_groq_workflow_mocked(tmp_path, monkeypatch, income_conflict):
             assert (
                 record["provider"] == "groq" and record["returned_model"] == GROQ_MODEL
             )
-            assert record["max_output_tokens"] == OUTPUT_LIMITS[role]
+            assert record["max_output_tokens"] == _expected_limit(
+                OUTPUT_LIMITS[role], record["provider"]
+            )
             assert record["structured_output_valid"] and not record["fallback_used"]
             assert record["finish_reason"] == "stop"
             assert record["reservation_status"] == "SETTLED"
@@ -1486,10 +1508,9 @@ def test_groq_workflow_mocked(tmp_path, monkeypatch, income_conflict):
         ) / 1_000_000
         assert row["reserved_cost_usd"] == pytest.approx(expected_cost, abs=0.000000005)
     if income_conflict:
-        assert (
-            sum(row["estimated_output_tokens"] for row in budget["reservations"])
-            == 3000
-        )
+        assert sum(
+            row["estimated_output_tokens"] for row in budget["reservations"]
+        ) == sum(_expected_limit(limit, "groq") for limit in OUTPUT_LIMITS.values())
         assert budget["settled_total_usd"] == pytest.approx(0.00031632)
 
 
@@ -2015,7 +2036,9 @@ def test_isolated_groq_specialist_diagnostic_mocked(tmp_path, monkeypatch, speci
     record = _run_groq_specialist_diagnostic(
         tmp_path, monkeypatch, specialist, live=False
     )
-    assert record["max_output_tokens"] == OUTPUT_LIMITS[specialist]
+    assert record["max_output_tokens"] == _expected_limit(
+        OUTPUT_LIMITS[specialist], record["provider"]
+    )
     assert record["thinking_tokens"] == 4 and record["output_tokens"] == 52
     assert record["dispatch_lock_wait_ms"] >= 0
     assert (
@@ -2099,7 +2122,9 @@ def _assert_mixed_discrepancy_acceptance(records, budget):
         assert record["provider"] == provider and record["requested_model"] == model
         assert record["returned_model"] in (model, f"models/{model}")
         assert record["finish_reason"] == ("stop" if provider == "groq" else "STOP")
-        assert record["max_output_tokens"] == OUTPUT_LIMITS[role]
+        assert record["max_output_tokens"] == _expected_limit(
+            OUTPUT_LIMITS[role], record["provider"]
+        )
         assert record["error_code"] is None
         assert record.get("provider_error_diagnostic") is None
         if (

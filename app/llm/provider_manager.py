@@ -353,10 +353,28 @@ class ProviderManager:
                     return slot
         return None
 
-    def _cool_down_slot(self, slot: str) -> None:
+    # A key whose project refuses the request (HTTP 401/403, for example "free
+    # tier is not available for this project") will not recover in a minute.
+    _REJECTED_KEY_COOLDOWN_SECONDS = 3600.0
+
+    @staticmethod
+    def _key_refused_by_project(error: LLMProviderError) -> bool:
+        """HTTP 403 on a Gemini key: its project refuses it (no free tier, API off).
+
+        A 401 means the key itself is wrong; that stays an operator error and
+        is reported on the selected slot, never masked by rotation.
+        """
+        return (
+            error.error_code == LLMErrorCode.INVALID_API_KEY
+            and getattr(error, "http_status", None) == 403
+        )
+
+    def _cool_down_slot(self, slot: str, seconds: Optional[float] = None) -> None:
         with self._slot_lock:
-            self._slot_cooldown_until[slot] = (
-                time.monotonic() + self.settings.gemini_key_cooldown_seconds
+            self._slot_cooldown_until[slot] = time.monotonic() + (
+                self.settings.gemini_key_cooldown_seconds
+                if seconds is None
+                else seconds
             )
             if self._preferred_gemini_slot == slot:
                 self._preferred_gemini_slot = None
@@ -427,6 +445,13 @@ class ProviderManager:
         effective_max_output = (
             request.max_tokens if request.max_tokens is not None else max_output_cap
         )
+        if provider == LLMProviderName.GROQ.value and request.max_tokens is not None:
+            effective_max_output = min(
+                max_output_cap,
+                math.ceil(
+                    effective_max_output * self.settings.groq_output_token_multiplier
+                ),
+            )
         bounded_request = request.model_copy(
             update={"max_tokens": effective_max_output}
         )
@@ -742,6 +767,12 @@ class ProviderManager:
             and provider == LLMProviderName.GEMINI.value
         ):
             route = f"{route}:key{gemini_slot}"
+        if (
+            provider == LLMProviderName.GEMINI.value
+            and model != self.settings.gemini_model
+        ):
+            # A capacity retry on a sibling model is its own budget attempt.
+            route = f"{route}:{model}"
         max_attempts = self.settings.llm_max_retries + 1
         for attempt in range(max_attempts):
             started_at = datetime.now(timezone.utc)
@@ -866,6 +897,8 @@ class ProviderManager:
         Every attempt reserves budget, so rotation stays inside the per-case call cap.
         """
         primary, error = self._run_primary_with_rotation(request)
+        if error is not None and request.allow_fallback:
+            primary, error = self._try_gemini_capacity_model(request, primary, error)
         if (
             error is None
             or not request.allow_fallback
@@ -896,35 +929,86 @@ class ProviderManager:
             )
         return response
 
+    def _try_gemini_capacity_model(
+        self,
+        request: LLMGenerationRequest,
+        primary: LLMGenerationResponse,
+        error: LLMProviderError,
+    ) -> tuple[LLMGenerationResponse, Optional[LLMProviderError]]:
+        """On a Gemini 503, retry once on the configured capacity model.
+
+        Capacity errors are per model, not per key, so a sibling lightweight
+        model usually answers. Budget and call caps apply as for any attempt.
+        """
+        capacity_model = (self.settings.gemini_capacity_fallback_model or "").strip()
+        if (
+            error.error_code != LLMErrorCode.SERVICE_UNAVAILABLE
+            or not capacity_model
+            or not self._targets_gemini(request)
+            or capacity_model == primary.model
+            or primary.model != self.settings.gemini_model
+        ):
+            return primary, error
+        reason = (
+            f"gemini ({primary.model}) is at capacity (HTTP 503); "
+            f"retried on {capacity_model}."
+        )
+        logger.warning("Gemini capacity fallback: %s", reason)
+        retry = request.model_copy(
+            update={"provider_override": "gemini", "model_override": capacity_model}
+        )
+        response, retry_error = self._run_primary_with_rotation(
+            retry, fallback_reason=reason
+        )
+        if retry_error is None:
+            return response, None
+        return primary, error
+
     def _run_primary_with_rotation(
-        self, request: LLMGenerationRequest
+        self,
+        request: LLMGenerationRequest,
+        *,
+        fallback_reason: Optional[str] = None,
     ) -> tuple[LLMGenerationResponse, Optional[LLMProviderError]]:
         if not self._targets_gemini(request):
-            return self._run_provider(request)
+            return self._run_provider(request, fallback_reason=fallback_reason)
         slot = self._starting_gemini_slot()
         can_rotate = len(self._rotation_slots()) > 1
         response, error = self._run_provider(
-            request, gemini_slot=slot, rotate_on_rate_limit=can_rotate
+            request,
+            gemini_slot=slot,
+            rotate_on_rate_limit=can_rotate,
+            fallback_reason=fallback_reason,
         )
         tried = [slot]
         while (
             error is not None
-            and error.error_code == LLMErrorCode.RATE_LIMIT
+            and (
+                error.error_code == LLMErrorCode.RATE_LIMIT
+                or self._key_refused_by_project(error)
+            )
             and self.settings.gemini_key_rotation_enabled
         ):
-            self._cool_down_slot(slot)
+            rejected = self._key_refused_by_project(error)
+            self._cool_down_slot(
+                slot, self._REJECTED_KEY_COOLDOWN_SECONDS if rejected else None
+            )
             next_slot = self._next_gemini_slot(tried)
             if next_slot is None:
                 break
             logger.warning(
-                "Gemini key slot %s is rate-limited; retrying with slot %s.",
+                "Gemini key slot %s is %s; retrying with slot %s.",
                 slot,
+                "rejected by its project" if rejected else "rate-limited",
                 next_slot,
             )
             slot = next_slot
             tried.append(slot)
             response, error = self._run_provider(
-                request, gemini_slot=slot, rotate_on_rate_limit=True
+                request,
+                gemini_slot=slot,
+                rotate_on_rate_limit=True,
+                fallback_reason=fallback_reason,
             )
         if error is None:
             self._remember_working_slot(slot)

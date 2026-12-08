@@ -243,3 +243,83 @@ def test_fourth_key_slot_is_supported(sdk):
     )
     assert manager.generate_text("Synthetic prompt").success
     assert constructor.call_args.kwargs["api_key"] == PRIMARY
+
+
+def test_capacity_error_retries_on_sibling_model_once(tmp_path, sdk):
+    _constructor, client = sdk
+    ok = client.models.generate_content.return_value
+    client.models.generate_content.side_effect = [
+        errors.APIError(503, {"error": {"message": "Model overloaded"}}),
+        ok,
+    ]
+    manager = ProviderManager(
+        settings(gemini_api_key=PRIMARY), budget_db_path=str(tmp_path / "budget.db")
+    )
+    result = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert result.success and result.model == "gemini-3.5-flash-lite"
+    assert result.fallback_used and "HTTP 503" in result.fallback_reason
+    models = [c.kwargs["model"] for c in client.models.generate_content.call_args_list]
+    assert models == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    assert manager.get_case_budget_summary("SYNTHETIC")["active_calls"] == 2
+
+
+def test_capacity_fallback_failure_reports_the_primary_error(tmp_path, sdk):
+    _constructor, client = sdk
+    client.models.generate_content.side_effect = errors.APIError(
+        503, {"error": {"message": "Model overloaded"}}
+    )
+    manager = ProviderManager(
+        settings(gemini_api_key=PRIMARY), budget_db_path=str(tmp_path / "budget.db")
+    )
+    result = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert result.error_code == LLMErrorCode.SERVICE_UNAVAILABLE.value
+    assert result.model == "gemini-3.1-flash-lite"
+    assert client.models.generate_content.call_count == 2
+
+
+def test_capacity_fallback_can_be_disabled(tmp_path, sdk):
+    _constructor, client = sdk
+    client.models.generate_content.side_effect = errors.APIError(
+        503, {"error": {"message": "Model overloaded"}}
+    )
+    manager = ProviderManager(
+        settings(gemini_api_key=PRIMARY, gemini_capacity_fallback_model=None),
+        budget_db_path=str(tmp_path / "budget.db"),
+    )
+    assert not manager.generate_text("Synthetic prompt").success
+    assert client.models.generate_content.call_count == 1
+
+
+def test_key_rejected_by_its_project_is_skipped_for_an_hour(tmp_path, sdk):
+    """HTTP 403 "free tier is not available for this project" on one key."""
+    constructor, client = sdk
+    ok = client.models.generate_content.return_value
+    client.models.generate_content.side_effect = [
+        errors.APIError(403, {"error": {"message": "Free tier not available"}}),
+        ok,
+        ok,
+    ]
+    config = settings(
+        gemini_api_key=PRIMARY, gemini_api_key_2=SECOND, gemini_credential_slot="1"
+    )
+    manager = ProviderManager(config, budget_db_path=str(tmp_path / "budget.db"))
+    first = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert first.success and first.credential_slot == "2" and first.key_rotations == 1
+    assert manager._slot_cooldown_until["1"] - __import__("time").monotonic() > 3000
+    second = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert second.success and second.credential_slot == "2"
+    used = [call.kwargs["api_key"] for call in constructor.call_args_list]
+    assert used == [PRIMARY, SECOND]
+
+
+def test_single_rejected_key_still_reports_the_auth_error(sdk):
+    _constructor, client = sdk
+    client.models.generate_content.side_effect = errors.APIError(
+        403, {"error": {"message": "Free tier not available"}}
+    )
+    manager = ProviderManager(
+        settings(gemini_api_key=PRIMARY), use_persistent_budget=False
+    )
+    result = manager.generate_text("Synthetic prompt")
+    assert result.error_code == LLMErrorCode.INVALID_API_KEY.value
+    assert client.models.generate_content.call_count == 1

@@ -587,6 +587,31 @@ class CreditRiskAgent(BaseHybridAgent):
         RiskLevel.HIGH: 3,
     }
 
+    # Documented income this far below the declaration counts as a material
+    # contradiction; smaller gaps are rounding or deduction noise.
+    _INCOME_CONTRADICTION_RATIO = 0.05
+
+    @classmethod
+    def _materially_contradicted(cls, declared: Applicant, doc: Applicant) -> bool:
+        """True when documents show lower income or higher EMI than declared."""
+        income = float(declared.monthly_income or 0)
+        if income > 0 and float(doc.monthly_income or 0) < income * (
+            1 - cls._INCOME_CONTRADICTION_RATIO
+        ):
+            return True
+        return float(doc.existing_emi or 0) > float(declared.existing_emi or 0)
+
+    def _neutral_credit_score(self) -> Optional[float]:
+        """Training median of credit_score, or None without an ML model."""
+        model = getattr(self.risk_agent, "ml_model", None)
+        if model is None:
+            return None
+        try:
+            value = model.reference_values().get("credit_score")
+        except Exception:  # pragma: no cover - defensive
+            return None
+        return float(value) if value is not None else None
+
     def _documentary_basis(
         self,
         applicant: Applicant,
@@ -625,6 +650,27 @@ class CreditRiskAgent(BaseHybridAgent):
                 "substituted_fields": {},
                 "note": "Documents agree with the declared model inputs.",
             }
+        credit_note = "credit score stays self-declared"
+        neutral = self._neutral_credit_score()
+        declared_credit = getattr(applicant, "credit_score", None)
+        if (
+            neutral is not None
+            and declared_credit is not None
+            and float(declared_credit) > neutral
+            and self._materially_contradicted(applicant, doc_applicant)
+        ):
+            # Documents contradict a declared financial input, so the one input
+            # with no independent source (the credit score) is not trusted
+            # either: it is held at the training median, never raised.
+            doc_applicant = doc_applicant.model_copy(
+                update={"credit_score": int(round(neutral))}
+            )
+            changed["credit_score"] = "unverified (set to training median)"
+            credit_note = (
+                f"the unverified self-declared credit score ({int(declared_credit)}) "
+                f"is held at the training median ({int(round(neutral))}) because "
+                "documents contradict declared income or EMI"
+            )
         doc_res = self.risk_agent.assess(doc_applicant)
         tier_worse = self._TIER_ORDER.get(
             doc_res.risk_category, 0
@@ -638,8 +684,8 @@ class CreditRiskAgent(BaseHybridAgent):
             "tier_worse": tier_worse,
             "substituted_fields": changed,
             "note": (
-                "Same model scored with documentary values; credit score stays "
-                "self-declared. Context for the reviewer, not authoritative."
+                f"Same model scored with documentary values; {credit_note}. "
+                "Context for the reviewer, not authoritative."
             ),
         }
 

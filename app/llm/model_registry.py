@@ -68,6 +68,21 @@ _LIGHTWEIGHT_ALLOWLIST: Dict[str, ModelSpec] = {
             "(synthetic data only due to free-tier product-improvement terms)."
         ),
     ),
+    # Google AI Studio pricing page, read 8 December 2026 (Standard tier).
+    "gemini-3.5-flash-lite": ModelSpec(
+        provider=LLMProviderName.GEMINI.value,
+        model_id="gemini-3.5-flash-lite",
+        display_name="Gemini 3.5 Flash-Lite",
+        free_tier_eligible=True,
+        input_cost_per_1m_usd=0.30,
+        output_cost_per_1m_usd=2.50,
+        verification_status="doc_verified",
+        account_availability_verified=True,
+        notes=(
+            "Capacity fallback only: used on the same key when the primary Gemini "
+            "model answers HTTP 503. Answered during the Dec 2026 live run."
+        ),
+    ),
     # GroqCloud public catalog, reviewed 7 December 2026. Estimates use uncached rates.
     GROQ_MODEL: ModelSpec(
         provider=LLMProviderName.GROQ.value,

@@ -3,8 +3,8 @@
 The advisory layer only sees a compact evidence summary. These checks catch two
 failure modes seen in live runs:
 
-* claims about data the system never had, such as repayment history or a bureau
-  report (the credit score is self-declared);
+* claims about data the system never had, such as repayment history, a bureau
+  report (the credit score is self-declared) or tax returns;
 * reassurance that ignores open discrepancies, for example "no material
   uncertainty" while declared income is far above the documented income.
 
@@ -33,6 +33,19 @@ _UNSUPPORTED_CLAIMS = (
             r"(bureau|credit\s+report|cibil)(\s+\w+){0,2}\s+"
             r"(shows|confirms|indicates|reports|reflects|records)"
             r"|according\s+to\s+(the\s+)?(credit\s+)?(bureau|cibil)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        # The package never holds tax filings. Advice to request them is fine;
+        # reading figures "in the tax returns" is invented.
+        "tax returns or Form 16",
+        re.compile(
+            r"\b(in|on|from|per|by|according\s+to)\s+(the\s+)?"
+            r"(applicant['\u2019]?s?\s+|reported\s+)?"
+            r"(income[\s-]+)?(tax\s+returns?|itrs?\b|form[\s-]*16|gst\s+returns?)"
+            r"|(tax\s+returns?|\bitrs?\b|form[\s-]*16)(?:\s+(?!to\b)\w+){0,2}\s+"
+            r"(shows|confirms|indicates|reports|reflects|records|states)\b",
             re.IGNORECASE,
         ),
     ),

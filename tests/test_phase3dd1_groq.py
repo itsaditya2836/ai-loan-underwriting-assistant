@@ -110,17 +110,15 @@ def test_strict_shape_of_all_supported_contracts(dto):
         if source.get("type") == "object":
             assert target["additionalProperties"] is False
             assert target["required"] == list(source["properties"])
-        for keyword in (
-            "type",
-            "minLength",
-            "maxLength",
-            "minItems",
-            "maxItems",
-            "minimum",
-            "$ref",
-        ):
+        for keyword in ("type", "minLength", "minItems", "minimum", "$ref"):
             if keyword in source:
                 assert target[keyword] == source[keyword]
+        # Groq does not enforce length limits while generating, so they travel as
+        # descriptions and the reply is clipped locally (clip_to_schema).
+        for keyword, hint in (("maxLength", "characters"), ("maxItems", "items")):
+            if keyword in source:
+                assert keyword not in target
+                assert f"At most {source[keyword]} {hint}." in target["description"]
         for key in ("properties", "$defs"):
             for name, child in source.get(key, {}).items():
                 check(child, target[key][name])
@@ -315,7 +313,8 @@ def test_groq_validation_and_reported_usage_on_the_wire(
         {"role": "system", "content": "Synthetic instruction"},
         {"role": "user", "content": "Synthetic evidence"},
     ]
-    assert wire["max_completion_tokens"] == 64 and "max_tokens" not in wire
+    # Groq gets twice the specialist cap so strict JSON is not truncated.
+    assert wire["max_completion_tokens"] == 128 and "max_tokens" not in wire
     assert wire["reasoning_effort"] == "low" and wire["include_reasoning"] is False
     assert wire["stream"] is False and "tools" not in wire
     assert wire["response_format"]["json_schema"]["strict"] is True
@@ -633,12 +632,15 @@ def test_groq_http_error_is_allowlisted_and_accounted(
         )
 
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", send)
+    # json_validate_failed is retryable (see the dedicated test below); this
+    # test checks diagnostics and accounting for a single attempt.
+    retryable = expected_category == "provider_structured_generation_failure"
     settings = _settings(
         tmp_path,
         gemini_enabled=True,
-        llm_fallback_enabled=True,
+        llm_fallback_enabled=not retryable,
         llm_fallback_provider="gemini",
-        llm_max_retries=2,
+        llm_max_retries=0 if retryable else 2,
     )
     manager = ProviderManager(settings)
     monkeypatch.setitem(
@@ -690,6 +692,60 @@ def test_groq_http_error_is_allowlisted_and_accounted(
     for path in tmp_path.glob("groq.db*"):
         assert canary.encode() not in path.read_bytes()
         assert KEY.encode() not in path.read_bytes()
+
+
+def test_groq_generation_validation_failure_is_retried_once(tmp_path, monkeypatch):
+    """json_validate_failed depends on the sampled output, so a retry can pass."""
+    calls = []
+
+    def send(_transport, request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx2.Response(
+                400,
+                request=request,
+                json={
+                    "error": {
+                        "type": "invalid_request_error",
+                        "code": "json_validate_failed",
+                    }
+                },
+            )
+        return httpx2.Response(
+            200,
+            request=request,
+            json={
+                "id": "synthetic",
+                "object": "chat.completion",
+                "created": 0,
+                "model": GROQ_MODEL,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {"overall_commentary": "Synthetic.", "observations": []}
+                            ),
+                        },
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                    "total_tokens": 15,
+                },
+            },
+        )
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", send)
+    manager = ProviderManager(_settings(tmp_path, llm_max_retries=1))
+    response = manager.generate_structured(
+        "Synthetic", LLMFinancialReviewSchema, application_id="CASE", max_tokens=400
+    )
+    assert len(calls) == 2
+    assert response.success, response.error_message
 
 
 def test_groq_http_error_traceback_has_no_sdk_error_body(monkeypatch):
@@ -758,3 +814,31 @@ def test_groq_preserves_partial_error_usage_and_ignores_overflow_counts(
     assert row["status"] == "FAILED"
     assert row["actual_input_tokens"] == 174 and row["actual_output_tokens"] is None
     assert row["settled_cost_usd"] == row["reserved_cost_usd"]
+
+
+def test_over_long_groq_reply_is_clipped_to_the_contract():
+    from app.llm.groq_schema import clip_to_schema
+
+    long_text = "x" * 600
+    raw = json.dumps(
+        {
+            "overall_commentary": long_text,
+            "observations": [
+                {
+                    "metric_id": "dti",
+                    "explanation": "ok",
+                    "recommended_followup": "y" * 200,
+                    "referenced_evidence_ids": [],
+                }
+            ]
+            * 10,
+        }
+    )
+    parsed = LLMFinancialReviewSchema.model_validate_json(
+        clip_to_schema(raw, LLMFinancialReviewSchema)
+    )
+    assert len(parsed.overall_commentary) == 420
+    assert len(parsed.observations) == 8
+    assert len(parsed.observations[0].recommended_followup) == 120
+    untouched = json.dumps({"overall_commentary": "fine", "observations": []})
+    assert clip_to_schema(untouched, LLMFinancialReviewSchema) == untouched

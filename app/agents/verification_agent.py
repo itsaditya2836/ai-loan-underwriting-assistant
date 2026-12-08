@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.advisory_grounding import grounding_issues, withheld_note
 from app.agents.base import (
     BaseHybridAgent,
     collect_suppressed_doc_fields,
@@ -1578,6 +1579,22 @@ class VerificationAgent(BaseHybridAgent):
             )
             if llm_warn:
                 advisory_warnings.append(llm_warn)
+            if llm_out is not None:
+                issues = grounding_issues(
+                    [
+                        llm_out.reviewer_summary,
+                        *(
+                            item.contextual_explanation
+                            for item in llm_out.discrepancy_interpretations
+                        ),
+                    ],
+                    open_fields=[],
+                )
+                if issues:
+                    advisory_warnings.append(
+                        withheld_note("document verification", issues)
+                    )
+                    llm_out = None
             if llm_out is not None:
                 llm_summary = scrub_sensitive_text(llm_out.reviewer_summary)
                 for item in llm_out.discrepancy_interpretations:

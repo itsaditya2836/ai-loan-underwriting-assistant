@@ -162,6 +162,13 @@ class GroqProvider(BaseLLMProvider):
         error.provider_error_diagnostic = describe_groq_http_error(
             status, raw_error, schema
         )
+        if (
+            error.provider_error_diagnostic.category
+            == "provider_structured_generation_failure"
+        ):
+            # json_validate_failed depends on the sampled output, not on the
+            # request, so one retry of the same request usually succeeds.
+            error.retryable = True
         usage = payload.get("usage")
         usage_envelope = {
             "usage": usage if isinstance(usage, dict) else _field(raw_error, "usage"),

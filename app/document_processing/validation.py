@@ -109,6 +109,46 @@ DATE_SINGLE_FIELDS = {
 
 DATE_PERIOD_FIELDS = {"statement_period", "salary_period"}
 
+PERSON_NAME_FIELDS = {"applicant_name", "employee_name", "account_holder"}
+
+# Words printed on the synthetic templates (watermarks, photo boxes, headings)
+# that OCR can read in place of a name when it reorders a two-column layout.
+_NAME_BOILERPLATE = {
+    "synthetic",
+    "placeholder",
+    "photo",
+    "applicant",
+    "document",
+    "record",
+    "testing",
+    "simulated",
+    "verification",
+    "name",
+}
+# Any Unicode letter or combining mark, plus space, full stop, apostrophe, hyphen.
+_NAME_ALLOWED = re.compile(r"^[^\W\d_](?:[^\W\d_]|[̀-ͯऀ-ॿ .'\-])*$")
+
+
+def validate_person_name(value: Any) -> Tuple[bool, Optional[str]]:
+    """Return (plausible, reason): a person name is 1 to 6 alphabetic words.
+
+    Rejects OCR debris such as ``[ SYNTHETIC .`` so it can never reach identity
+    matching and raise a false identity-mismatch flag.
+    """
+    text = " ".join(str(value).split())
+    if not _NAME_ALLOWED.match(text):
+        return False, "Name contains characters a person name does not use"
+    words = [w.strip(".'-") for w in text.split()]
+    words = [w for w in words if w]
+    if not words or len(words) > 6:
+        return False, "Name must have 1 to 6 words"
+    if not any(len(w) >= 2 for w in words):
+        return False, "Name has no word of two or more letters"
+    if all(w.lower() in _NAME_BOILERPLATE for w in words):
+        return False, "Value is template text, not a name"
+    return True, None
+
+
 _DATE_FORMATS = (
     "%d-%b-%Y",
     "%d-%B-%Y",
@@ -312,6 +352,15 @@ def validate_field_value(
                 f"days_paid {days_val} outside valid month range [0, 31]",
             )
         return VALIDATION_VALID, days_val, None
+
+    if field_name in PERSON_NAME_FIELDS:
+        plausible, reason = validate_person_name(value)
+        if not plausible:
+            return (
+                VALIDATION_INVALID,
+                None,
+                f"Implausible name for '{field_name}': {reason}",
+            )
 
     if field_name in DATE_SINGLE_FIELDS:
         _, ok_dt, msg_dt = parse_and_validate_date(value)

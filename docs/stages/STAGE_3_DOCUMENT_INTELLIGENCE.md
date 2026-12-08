@@ -37,7 +37,7 @@ Applicant Document Package (data/documents/APPXXXX/)
         │             • Grayscale, low-res upscale
         │             • OSD orientation correction
         │             • Selective contrast/Otsu/denoise
-        │             • Local Tesseract (--oem 3 --psm 3)
+        │             • Local Tesseract (--oem 3 --psm 4)
         └─────────────┬─────────────┘
                       ▼
        Page-Merged Document Representation
@@ -76,7 +76,7 @@ Applicant Document Package (data/documents/APPXXXX/)
 - Enforces controlled exceptions (`PDFValidationError`, `PDFEncryptedError`, `PDFCorruptedError`, `PDFSizeLimitError`) under `strict=True` and returns structured `PDFDocumentInfo(error=...)` by default so one broken file does not crash the pipeline.
 
 ### 2. Local OCR Workflow ([ocr.py](../../app/document_processing/ocr.py))
-- Driven cleanly by `OCRConfig` (default `default_dpi = 300`, `tesseract_config = "--oem 3 --psm 3"`, `min_upscale_width = 1200`, `max_image_dimension = 4500`, `min_osd_confidence = 2.0`).
+- Driven cleanly by `OCRConfig` (default `default_dpi = 300`, `tesseract_config = "--oem 3 --psm 4"` (PSM 4 keeps each label on the same line as its value in two-column forms), `min_upscale_width = 1200`, `max_image_dimension = 4500`, `min_osd_confidence = 2.0`).
 - **Preprocessing (`preprocess_image`)**:
   1. EXIF transpose (`ImageOps.exif_transpose`).
   2. Proportional Lanczos upscaling for low-resolution inputs (`< 1200 px` wide, bounded by `max_image_dimension`).
