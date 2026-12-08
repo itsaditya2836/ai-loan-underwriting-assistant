@@ -108,6 +108,8 @@ class UnderwritingAnalysisResult(BaseModel):
     document_result: Optional[DocumentPackageResult] = Field(
         default=None, description="Stage 3 Document Intelligence intake findings"
     )
+    document_verification_status: Optional[str] = None
+    verification_discrepancies: List[str] = Field(default_factory=list)
     eligibility_result: Optional[EligibilityResult] = Field(
         default=None, description="Stage 4 Underwriting Eligibility policy outcomes"
     )

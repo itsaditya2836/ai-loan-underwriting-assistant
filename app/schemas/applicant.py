@@ -11,7 +11,7 @@ Defines structured data contracts for:
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -224,6 +224,7 @@ class EligibilityResult(BaseModel):
     """Structured output from the Eligibility Agent."""
 
     applicant_id: str = Field(default="", description="Target applicant identifier")
+    assessment_scope: Optional[Literal["PROFILE_ONLY"]] = None
     status: EligibilityStatus = Field(
         default=EligibilityStatus.REVIEW_REQUIRED,
         description="Overall eligibility status: ELIGIBLE, INELIGIBLE, or REVIEW_REQUIRED",
@@ -604,6 +605,9 @@ class DocumentPackageResult(BaseModel):
         default_factory=dict,
         description="Expected document fields not found per classified document",
     )
+    missing_critical_fields: List[str] = Field(default_factory=list)
+    unmatched_evidence_fields: List[str] = Field(default_factory=list)
+    evidence_fields_requiring_review: List[str] = Field(default_factory=list)
     invalid_fields: Dict[str, List[Dict[str, Any]]] = Field(
         default_factory=dict,
         description="Fields rejected by field validation per document",

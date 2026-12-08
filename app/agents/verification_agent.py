@@ -1208,12 +1208,14 @@ class VerificationAgent(BaseHybridAgent):
             disc_field = str(disc.get("field_id") or "").strip()
             if disc_field and disc_field in existing_verified:
                 existing_verified.pop(disc_field, None)
+        existing_verified.pop("applicant_id", None)
         existing_verified.update(payload.verified_fields)
 
         existing_findings = [
             prior
             for prior in updated.verification.verification_findings
-            if not any(
+            if "] applicant_id:" not in prior
+            and not any(
                 prior.startswith(orig_pfx) and f"] {item.field_id}:" in prior
                 for orig_pfx, item in [(f"[{f.origin} | ", f) for f in payload.findings]
             )

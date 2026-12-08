@@ -43,6 +43,7 @@ async def list_audit_runs(
     end_date: Optional[date] = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    summary: bool = Query(default=False),
     user: User = Depends(
         require_any_permission(Permission.AUDIT_VIEW_ALL, Permission.AUDIT_VIEW_OWN)
     ),
@@ -50,7 +51,7 @@ async def list_audit_runs(
     """List audit underwriting runs scoped by caller role."""
     # Loan Officers only view runs they initiated; Underwriters, Supervisors, Admins inspect all runs
     scoped_initiator = None if _has_cross_case_audit_run_access(user) else user.user_id
-    return get_audit_runs(
+    runs = get_audit_runs(
         application_id=application_id,
         recommendation=recommendation,
         pipeline_status=pipeline_status,
@@ -61,6 +62,43 @@ async def list_audit_runs(
         limit=limit,
         offset=offset,
     )
+    return [_summarize_audit_run(run) for run in runs] if summary else runs
+
+
+def _summarize_audit_run(run: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep dashboard fields and the status signals needed to classify partial runs."""
+    fields = (
+        "run_id",
+        "application_id",
+        "timestamp",
+        "pipeline_status",
+        "recommendation",
+        "risk_category",
+        "execution_time_ms",
+        "documents_found_count",
+        "documents_missing_count",
+        "latest_human_decision",
+        "human_review_status",
+    )
+    result = {field: run.get(field) for field in fields}
+    snapshot = run.get("details_snapshot")
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    package = snapshot.get("document_package")
+    if not isinstance(package, dict):
+        package = {}
+    result["document_verification_status"] = snapshot.get(
+        "document_verification_status"
+    )
+    result["missing_documents"] = bool(package.get("documents_missing"))
+    statuses = (
+        run.get("agent_statuses") or snapshot.get("agent_execution_details") or {}
+    )
+    result["agent_statuses"] = {
+        name: value.get("status") if isinstance(value, dict) else value
+        for name, value in (statuses.items() if isinstance(statuses, dict) else ())
+    }
+    return result
 
 
 @router.get("/runs/{run_id}", response_model=Dict[str, Any])

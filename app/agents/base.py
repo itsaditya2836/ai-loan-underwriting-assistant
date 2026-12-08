@@ -624,6 +624,21 @@ def reconstruct_document_package_from_state(
     empty_pages = int(meta_dict.get("empty_pages") or 0)
     failed_pages = int(meta_dict.get("failed_pages") or 0)
 
+    extraction = val_res.get("extraction_evaluation") or {}
+    missing_critical_fields = sorted(
+        set(extraction.get("missing_critical_fields") or [])
+    )
+    evidence_fields_requiring_review = sorted(
+        {
+            str(f["field_id"])
+            for f in (extraction.get("findings") or [])
+            if f.get("origin") == "DETERMINISTIC"
+            and f.get("manual_review_required")
+            and f.get("finding_category")
+            in {"WEAK_EVIDENCE", "UNVERIFIED_FIELD", "SUSPICIOUS_FORMATTING"}
+            and f.get("field_id")
+        }
+    )
     has_material_validation_issues = bool(
         invalid_fields
         or ambiguous_fields
@@ -631,13 +646,10 @@ def reconstruct_document_package_from_state(
         or unclassified_docs
         or processing_errors
         or orphan_fields
-        or doc_state.processing_status in ("failed", "completed_with_errors")
-        or doc_state.status
-        in (
-            AgentLifecycleStatus.FAILED,
-            AgentLifecycleStatus.REQUIRES_REVIEW,
-            AgentLifecycleStatus.PARTIAL,
-        )
+        or missing_critical_fields
+        or evidence_fields_requiring_review
+        or doc_state.processing_status
+        in ("failed", "completed_with_errors", "unavailable")
         or any(
             ref.classification_status in ("UNCLASSIFIED", "AMBIGUOUS") for ref in refs
         )
@@ -672,6 +684,9 @@ def reconstruct_document_package_from_state(
         unclassified_documents=unclassified_docs,
         field_conflicts=field_conflicts,
         missing_fields=missing_fields,
+        missing_critical_fields=missing_critical_fields,
+        unmatched_evidence_fields=sorted(orphan_fields),
+        evidence_fields_requiring_review=evidence_fields_requiring_review,
         invalid_fields=invalid_fields,
         ambiguous_fields=ambiguous_fields,
         is_reconstructed=True,

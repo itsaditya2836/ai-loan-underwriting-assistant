@@ -628,7 +628,9 @@ class DecisionRulesEngine:
         if elig_res:
             if elig_res.status == EligibilityStatus.ELIGIBLE:
                 positive_factors.append(
-                    "All underwriting eligibility criteria satisfied."
+                    "All profile eligibility criteria satisfied."
+                    if elig_res.assessment_scope == "PROFILE_ONLY"
+                    else "All underwriting eligibility criteria satisfied."
                 )
             elif elig_res.status == EligibilityStatus.INELIGIBLE:
                 msg = f"Ineligible under policy rules: {', '.join(elig_res.rules_failed)}."

@@ -169,8 +169,11 @@ def test_apply_fintech_styles_emits_responsive_and_react_aria_rules(monkeypatch)
 
     assert len(captured) == 2
     light_css, dark_css = captured[0], captured[1]
-    assert "--bank-bg: #F3F6FA;" in light_css
-    assert "--bank-bg: #0B1220;" in dark_css
+    light_bg = components.get_theme_tokens("light")["bg"]
+    dark_bg = components.get_theme_tokens("dark")["bg"]
+    assert light_bg != dark_bg
+    assert f"--bank-bg: {light_bg};" in light_css
+    assert f"--bank-bg: {dark_bg};" in dark_css
     for css in (light_css, dark_css):
         assert ".react-aria-ComboBox" in css
         assert '[data-testid="stTextInputRootElement"]' in css
