@@ -1,5 +1,7 @@
 # Phase 5 regression evidence
 
+> Historical record. The counts below are those of the date they were recorded. Current figures: [docs/STATUS.md](../STATUS.md).
+
 | Run or check | Result |
 | --- | --- |
 | Initial Python environment | Python 3.14.6 from `.venv` |

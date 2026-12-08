@@ -74,10 +74,10 @@ The optional synthetic Gemini demonstration requires separate authorization. Use
 
 | Evidence | Result |
 | --- | --- |
-| Offline acceptance suite | 846 passed, 9 optional live tests skipped on a clean clone with Tesseract installed (Phase 0, 8 Dec 2026). Ruff and Black pass across 208 Python files. The same checks run in GitHub Actions (`.github/workflows/ci.yml`). Without Tesseract, 23 real-OCR tests are skipped instead of failing. |
+| Current figures | Test counts, model metrics, schema parity and screenshot freshness live in one generated, dated page: [docs/STATUS.md](docs/STATUS.md) (`python scripts/project_status.py --run`). GitHub Actions (`.github/workflows/ci.yml`) runs ruff, black, the model hash check, the schema parity check and the offline suite. Without Tesseract, real-OCR tests are skipped instead of failing. |
 | Synthetic demos | Complete, discrepant and incomplete cases completed through localhost with zero provider requests. The material income case moved from 19.27% declared DTI to 36.39% stressed DTI before authorized reconciliation. |
-| Synthetic model evaluation | 95% held-out accuracy on 20 synthetic records, balanced accuracy 93.75%, macro-F1 0.9365. |
-| Visual acceptance | Open. No new screenshots were captured in Phase 4A. |
+| Synthetic model evaluation | The 20-row held-out figure is too small to rank models. Repeated cross-validation with baselines and 95% confidence intervals on the v1 data and on a 3,000-row fresh synthetic cohort is in the [model benchmark](docs/reports/model_evaluation/BENCHMARK.md). Labels are generator categories, not observed defaults. |
+| Visual acceptance | Open. Committed screenshots predate the current interface; [docs/STATUS.md](docs/STATUS.md) reports whether they are stale. |
 
 The project implements atomic refresh rotation, replay revocation, Maker-Checker authorization, durable upload recovery and verified document snapshots. The test and model results apply to the recorded synthetic conditions. Unattended operation and real applicant processing remain NO-GO. [Testing commands, metrics and case outcomes](docs/TESTING_AND_EVALUATION.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Limits and safeguards](docs/SECURITY_AND_LIMITATIONS.md)
 

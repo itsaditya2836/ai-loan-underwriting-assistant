@@ -1,5 +1,7 @@
 # Phase 5 progress and resume record
 
+> Historical record. The counts below are those of the date they were recorded. Current figures: [docs/STATUS.md](../STATUS.md).
+
 **Phase 5 offline technical verification complete within the tested scope.** The final offline run passed 809 tests with 9 optional live tests skipped. P5-01 through P5-36 are fixed and retested. Manual browser acceptance and other deferred activities remain separate.
 
 Work began on `main` at `736378940d97f01d93ee9ce9e638799cbafc7aff`, with 155 expanded Git status entries. All 125 protected artifacts matched the original SHA-256 snapshot after the run. The initial and final inventories, disposable source copies, test logs and checksums are in `/tmp/phase5.TVYjxU6f`. The reports in this directory preserve the conclusions if temporary evidence is no longer available.
