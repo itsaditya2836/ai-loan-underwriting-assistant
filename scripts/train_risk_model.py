@@ -46,7 +46,10 @@ from app.risk.feature_contract import (  # noqa: E402
     RISK_FEATURE_CONTRACT,
     RiskFeatureContract,
 )
-from app.risk.risk_model import TARGET_MAP  # noqa: E402
+from app.risk.risk_model import (  # noqa: E402
+    TARGET_MAP,
+    compute_artifact_sha256,
+)
 
 DEFAULT_DATASET_PATH = os.path.join(
     PROJECT_ROOT, "data", "synthetic_data", "applicants.csv"
@@ -584,6 +587,7 @@ def train_risk_model(
     os.makedirs(metadata_dir, exist_ok=True)
 
     joblib.dump(pipeline, model_path)
+    metadata["artifact_sha256"] = compute_artifact_sha256(model_path)
     with open(metadata_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
 

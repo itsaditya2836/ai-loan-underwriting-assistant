@@ -1,0 +1,624 @@
+{
+  "model_version": "risk_model_rf_v2",
+  "model_type": "Pipeline(SimpleImputer(median) + RandomForestClassifier)",
+  "estimator_type": "RandomForestClassifier",
+  "trained_at": "2026-11-27T04:46:12.290935+00:00",
+  "python_version": "3.14.6",
+  "scikit_learn_version": "1.9.1",
+  "dataset_path": "data/synthetic_data/applicants.csv",
+  "dataset_sha256": "febc652f04486f172004a63c599fc7389ba331ad0c02bad532e8a31ead3e9a2c",
+  "dataset_synthetic_notice": "Trained on a small synthetic dataset of 100 generated applicant profiles (80 training / 20 held-out test). Metrics reflect consistency on this synthetic cohort and must not be represented as real-world credit performance.",
+  "feature_contract_version": "risk_features_v2",
+  "feature_contract": {
+    "feature_contract_version": "risk_features_v2",
+    "feature_names": [
+      "age",
+      "employment_years",
+      "monthly_income",
+      "existing_emi",
+      "loan_amount",
+      "loan_tenure",
+      "credit_score",
+      "bank_balance",
+      "monthly_expenses",
+      "number_of_dependents",
+      "estimated_new_emi",
+      "dti_ratio",
+      "loan_to_income_ratio",
+      "net_disposable_income",
+      "is_salaried"
+    ],
+    "feature_order": [
+      "age",
+      "employment_years",
+      "monthly_income",
+      "existing_emi",
+      "loan_amount",
+      "loan_tenure",
+      "credit_score",
+      "bank_balance",
+      "monthly_expenses",
+      "number_of_dependents",
+      "estimated_new_emi",
+      "dti_ratio",
+      "loan_to_income_ratio",
+      "net_disposable_income",
+      "is_salaried"
+    ],
+    "feature_count": 15,
+    "features": [
+      {
+        "name": "age",
+        "order": 0,
+        "dtype": "float64",
+        "meaning": "Applicant age in years",
+        "required": true,
+        "missing_policy": "error",
+        "transformation": "direct",
+        "min_value": 18.0,
+        "max_value": 100.0,
+        "strictly_positive": false
+      },
+      {
+        "name": "employment_years",
+        "order": 1,
+        "dtype": "float64",
+        "meaning": "Total years of employment or business operation",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "monthly_income",
+        "order": 2,
+        "dtype": "float64",
+        "meaning": "Net verifiable monthly income in INR",
+        "required": true,
+        "missing_policy": "error",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": true
+      },
+      {
+        "name": "existing_emi",
+        "order": 3,
+        "dtype": "float64",
+        "meaning": "Ongoing monthly debt EMI obligations in INR",
+        "required": false,
+        "missing_policy": "default_zero",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "loan_amount",
+        "order": 4,
+        "dtype": "float64",
+        "meaning": "Requested principal loan amount in INR",
+        "required": true,
+        "missing_policy": "error",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": true
+      },
+      {
+        "name": "loan_tenure",
+        "order": 5,
+        "dtype": "float64",
+        "meaning": "Requested repayment duration in months",
+        "required": true,
+        "missing_policy": "error",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": true
+      },
+      {
+        "name": "credit_score",
+        "order": 6,
+        "dtype": "float64",
+        "meaning": "Bureau credit score (300-900 scale)",
+        "required": true,
+        "missing_policy": "error",
+        "transformation": "direct",
+        "min_value": 300.0,
+        "max_value": 900.0,
+        "strictly_positive": false
+      },
+      {
+        "name": "bank_balance",
+        "order": 7,
+        "dtype": "float64",
+        "meaning": "Average or closing verifiable bank balance in INR",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "monthly_expenses",
+        "order": 8,
+        "dtype": "float64",
+        "meaning": "Declared monthly household/living expenses in INR",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "number_of_dependents",
+        "order": 9,
+        "dtype": "float64",
+        "meaning": "Number of financial dependents",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "direct",
+        "min_value": 0.0,
+        "max_value": 20.0,
+        "strictly_positive": false
+      },
+      {
+        "name": "estimated_new_emi",
+        "order": 10,
+        "dtype": "float64",
+        "meaning": "Amortized monthly EMI for requested facility at 10.5% p.a.",
+        "required": true,
+        "missing_policy": "derived_from_loan",
+        "transformation": "calculate_emi(loan_amount, 0.105, loan_tenure)",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "dti_ratio",
+        "order": 11,
+        "dtype": "float64",
+        "meaning": "Post-loan Debt-to-Income / FOIR percentage",
+        "required": true,
+        "missing_policy": "derived_from_income_and_emi",
+        "transformation": "((existing_emi + estimated_new_emi) / monthly_income) * 100.0",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "loan_to_income_ratio",
+        "order": 12,
+        "dtype": "float64",
+        "meaning": "Requested loan relative to annualized income",
+        "required": true,
+        "missing_policy": "derived_from_loan_and_income",
+        "transformation": "loan_amount / (monthly_income * 12.0)",
+        "min_value": 0.0,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "net_disposable_income",
+        "order": 13,
+        "dtype": "float64",
+        "meaning": "Remaining monthly cash flow after existing EMI, new EMI, and expenses",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "monthly_income - existing_emi - estimated_new_emi - monthly_expenses",
+        "min_value": null,
+        "max_value": null,
+        "strictly_positive": false
+      },
+      {
+        "name": "is_salaried",
+        "order": 14,
+        "dtype": "float64",
+        "meaning": "Binary indicator (1.0 for Salaried, 0.0 for Self-Employed/Other)",
+        "required": false,
+        "missing_policy": "impute_median",
+        "transformation": "1.0 if 'SALARIED' in employment_type.upper() else 0.0",
+        "min_value": 0.0,
+        "max_value": 1.0,
+        "strictly_positive": false
+      }
+    ]
+  },
+  "feature_names": [
+    "age",
+    "employment_years",
+    "monthly_income",
+    "existing_emi",
+    "loan_amount",
+    "loan_tenure",
+    "credit_score",
+    "bank_balance",
+    "monthly_expenses",
+    "number_of_dependents",
+    "estimated_new_emi",
+    "dti_ratio",
+    "loan_to_income_ratio",
+    "net_disposable_income",
+    "is_salaried"
+  ],
+  "num_features": 15,
+  "classes": [
+    "BORDERLINE",
+    "HIGH",
+    "LOW",
+    "MEDIUM"
+  ],
+  "target_mapping": {
+    "LOW_RISK": "LOW",
+    "MEDIUM_RISK": "MEDIUM",
+    "HIGH_RISK": "HIGH",
+    "BORDERLINE": "BORDERLINE"
+  },
+  "split_strategy": {
+    "method": "stratified_train_test_split",
+    "test_size": 0.2,
+    "random_state": 42
+  },
+  "total_sample_count": 100,
+  "train_sample_count": 80,
+  "test_sample_count": 20,
+  "train_applicant_ids": [
+    "APP0041",
+    "APP0068",
+    "APP0038",
+    "APP0048",
+    "APP0044",
+    "APP0045",
+    "APP0021",
+    "APP0061",
+    "APP0079",
+    "APP0006",
+    "APP0056",
+    "APP0085",
+    "APP0013",
+    "APP0081",
+    "APP0007",
+    "APP0092",
+    "APP0065",
+    "APP0077",
+    "APP0055",
+    "APP0098",
+    "APP0080",
+    "APP0025",
+    "APP0040",
+    "APP0091",
+    "APP0071",
+    "APP0078",
+    "APP0015",
+    "APP0076",
+    "APP0100",
+    "APP0047",
+    "APP0075",
+    "APP0095",
+    "APP0072",
+    "APP0017",
+    "APP0034",
+    "APP0064",
+    "APP0016",
+    "APP0042",
+    "APP0097",
+    "APP0057",
+    "APP0029",
+    "APP0063",
+    "APP0099",
+    "APP0003",
+    "APP0024",
+    "APP0082",
+    "APP0088",
+    "APP0019",
+    "APP0067",
+    "APP0050",
+    "APP0087",
+    "APP0073",
+    "APP0069",
+    "APP0083",
+    "APP0031",
+    "APP0002",
+    "APP0005",
+    "APP0008",
+    "APP0096",
+    "APP0014",
+    "APP0070",
+    "APP0036",
+    "APP0094",
+    "APP0049",
+    "APP0035",
+    "APP0059",
+    "APP0074",
+    "APP0039",
+    "APP0020",
+    "APP0051",
+    "APP0018",
+    "APP0093",
+    "APP0032",
+    "APP0062",
+    "APP0052",
+    "APP0028",
+    "APP0089",
+    "APP0053",
+    "APP0011",
+    "APP0023"
+  ],
+  "test_applicant_ids": [
+    "APP0022",
+    "APP0037",
+    "APP0009",
+    "APP0046",
+    "APP0066",
+    "APP0012",
+    "APP0084",
+    "APP0090",
+    "APP0058",
+    "APP0030",
+    "APP0001",
+    "APP0060",
+    "APP0026",
+    "APP0086",
+    "APP0027",
+    "APP0033",
+    "APP0004",
+    "APP0043",
+    "APP0010",
+    "APP0054"
+  ],
+  "train_class_distribution": {
+    "BORDERLINE": 16,
+    "HIGH": 16,
+    "LOW": 24,
+    "MEDIUM": 24
+  },
+  "test_class_distribution": {
+    "BORDERLINE": 4,
+    "HIGH": 4,
+    "LOW": 6,
+    "MEDIUM": 6
+  },
+  "hyperparameters": {
+    "n_estimators": 50,
+    "max_depth": 5,
+    "min_samples_split": 2,
+    "random_state": 42,
+    "imputer_strategy": "median"
+  },
+  "imputer_medians": {
+    "age": 41.0,
+    "employment_years": 6.65,
+    "monthly_income": 100000.0,
+    "existing_emi": 12000.0,
+    "loan_amount": 1875000.0,
+    "loan_tenure": 60.0,
+    "credit_score": 706.5,
+    "bank_balance": 207500.0,
+    "monthly_expenses": 26000.0,
+    "number_of_dependents": 2.0,
+    "estimated_new_emi": 39201.065,
+    "dti_ratio": 50.3,
+    "loan_to_income_ratio": 1.495,
+    "net_disposable_income": 14506.535,
+    "is_salaried": 1.0
+  },
+  "cv_folds": 5,
+  "cv_metrics": {
+    "cv_folds": 5,
+    "sample_count": 80,
+    "accuracy_mean": 0.9625,
+    "accuracy_std": 0.0306,
+    "balanced_accuracy_mean": 0.9542,
+    "balanced_accuracy_std": 0.0382,
+    "f1_macro_mean": 0.953,
+    "f1_macro_std": 0.0392,
+    "f1_weighted_mean": 0.9616,
+    "f1_weighted_std": 0.0314,
+    "per_fold_accuracy": [
+      1.0,
+      0.9375,
+      1.0,
+      0.9375,
+      0.9375
+    ],
+    "per_fold_f1_macro": [
+      1.0,
+      0.9143,
+      1.0,
+      0.9143,
+      0.9365
+    ]
+  },
+  "train_metrics": {
+    "sample_count": 80,
+    "accuracy": 1.0,
+    "balanced_accuracy": 1.0,
+    "precision_macro": 1.0,
+    "recall_macro": 1.0,
+    "f1_macro": 1.0,
+    "precision_weighted": 1.0,
+    "recall_weighted": 1.0,
+    "f1_weighted": 1.0,
+    "roc_auc_ovr_macro": 1.0,
+    "roc_auc_ovr_weighted": 1.0,
+    "confusion_matrix_labels": [
+      "BORDERLINE",
+      "HIGH",
+      "LOW",
+      "MEDIUM"
+    ],
+    "confusion_matrix": [
+      [
+        16,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        16,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        24,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        24
+      ]
+    ],
+    "classification_report": {
+      "BORDERLINE": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 16.0
+      },
+      "HIGH": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 16.0
+      },
+      "LOW": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 24.0
+      },
+      "MEDIUM": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 24.0
+      },
+      "accuracy": 1.0,
+      "macro avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 80.0
+      },
+      "weighted avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 80.0
+      }
+    },
+    "note": "In-sample fit on training split; do not use as a generalization estimate."
+  },
+  "test_metrics": {
+    "sample_count": 20,
+    "accuracy": 0.95,
+    "balanced_accuracy": 0.9375,
+    "precision_macro": 0.95,
+    "recall_macro": 0.9375,
+    "f1_macro": 0.9365,
+    "precision_weighted": 0.96,
+    "recall_weighted": 0.95,
+    "f1_weighted": 0.9492,
+    "roc_auc_ovr_macro": 1.0,
+    "roc_auc_ovr_weighted": 1.0,
+    "confusion_matrix_labels": [
+      "BORDERLINE",
+      "HIGH",
+      "LOW",
+      "MEDIUM"
+    ],
+    "confusion_matrix": [
+      [
+        4,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        6,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        6
+      ]
+    ],
+    "classification_report": {
+      "BORDERLINE": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1-score": 0.8889,
+        "support": 4.0
+      },
+      "HIGH": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1-score": 0.8571,
+        "support": 4.0
+      },
+      "LOW": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 6.0
+      },
+      "MEDIUM": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 6.0
+      },
+      "accuracy": 0.95,
+      "macro avg": {
+        "precision": 0.95,
+        "recall": 0.9375,
+        "f1-score": 0.9365,
+        "support": 20.0
+      },
+      "weighted avg": {
+        "precision": 0.96,
+        "recall": 0.95,
+        "f1-score": 0.9492,
+        "support": 20.0
+      }
+    }
+  },
+  "feature_importances": {
+    "credit_score": 0.2715,
+    "monthly_expenses": 0.1296,
+    "bank_balance": 0.1152,
+    "monthly_income": 0.1095,
+    "net_disposable_income": 0.0874,
+    "employment_years": 0.066,
+    "dti_ratio": 0.0477,
+    "estimated_new_emi": 0.0306,
+    "loan_to_income_ratio": 0.0301,
+    "existing_emi": 0.0292,
+    "number_of_dependents": 0.0264,
+    "loan_tenure": 0.0201,
+    "age": 0.0169,
+    "loan_amount": 0.0159,
+    "is_salaried": 0.0039
+  },
+  "artifact_sha256": "97e7fde4d32337f2a0ef916844555c33581304672dfe44a7ee0bcf914ce27626"
+}

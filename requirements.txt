@@ -3,7 +3,7 @@ fastapi
 uvicorn
 pandas
 numpy
-scikit-learn
+scikit-learn==1.9.1  # must match the versioned models/risk_model.joblib
 pymupdf
 pillow
 pytesseract
