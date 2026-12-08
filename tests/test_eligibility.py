@@ -597,8 +597,13 @@ def test_synthetic_applicant_app0003_eligible():
     assert result.max_eligible_amount > 0
 
 
-def test_synthetic_applicant_app0016_review_required():
-    """Verify APP0016 (Missing bank statement in Stage 2) evaluates to REVIEW_REQUIRED."""
+def test_synthetic_applicant_app0016_unaffordable_with_missing_statement():
+    """APP0016 requests INR 24.5 lakh over 36 months on INR 1 lakh income.
+
+    Post-loan FOIR is about 99.6%, so the policy FOIR and capacity rules fail
+    (audit F-01). Before Phase 1 this case was REVIEW_REQUIRED only because of
+    the missing bank statement; the missing document is still reported.
+    """
     doc_dir = "data/documents/APP0016"
     if not os.path.exists(doc_dir):
         pytest.skip(f"Document directory {doc_dir} not available.")
@@ -609,10 +614,12 @@ def test_synthetic_applicant_app0016_review_required():
     agent = EligibilityAgent()
     result = agent.evaluate(package)
 
-    assert result.status == EligibilityStatus.REVIEW_REQUIRED
+    assert result.status == EligibilityStatus.INELIGIBLE
     assert result.eligible is False
+    assert "MAX_POST_LOAN_DTI" in result.rules_failed
+    assert "REQUESTED_AMOUNT_WITHIN_CAPACITY" in result.rules_failed
+    assert result.post_loan_dti_ratio > 90.0
     assert "DOCUMENTS_COMPLETE" in result.rules_requiring_review
-    assert any("bank_statement" in r for r in result.reasons)
 
 
 def test_policy_threshold_neighbours_and_absent_values(default_policy):

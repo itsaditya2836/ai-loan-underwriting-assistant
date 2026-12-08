@@ -16,6 +16,31 @@ def deterministic_verification_statuses(verification: VerificationState) -> set[
     }
 
 
+# Supplementary evidence fields recorded as UNAVAILABLE for transparency only.
+# Such a finding never forces review and has nothing a human could verify, so
+# it does not block promotion to HUMAN_VERIFIED on its own.
+INFORMATIONAL_UNAVAILABLE_FIELDS = frozenset({"dob", "address", "employment_years"})
+
+_FINDING_FIELD = re.compile(r"^\[DETERMINISTIC\s*\|\s*([A-Z_]+)\]\s*([a-z_]+):")
+
+
+def human_verification_blocking_statuses(verification: VerificationState) -> set[str]:
+    """Deterministic statuses that prevent HUMAN_VERIFIED promotion."""
+    statuses: set[str] = set()
+    for entry in verification.verification_findings:
+        match = _FINDING_FIELD.match(entry.strip())
+        if match is None:
+            status = _FINDING_STATUS.match(entry.strip())
+            if status:
+                statuses.add(status[1])
+            continue
+        status, field_id = match[1], match[2]
+        if status == "UNAVAILABLE" and field_id in INFORMATIONAL_UNAVAILABLE_FIELDS:
+            continue
+        statuses.add(status)
+    return statuses
+
+
 def assess_document_verification(
     package: DocumentPackageResult,
     verification: VerificationState,

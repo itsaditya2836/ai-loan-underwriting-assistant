@@ -29,6 +29,7 @@ from app.database.reviews import (
 from app.document_processing.verification_status import (
     assess_document_verification,
     deterministic_verification_statuses,
+    human_verification_blocking_statuses,
 )
 from app.orchestration.langgraph_state import scrub_and_mask_sensitive_text
 from app.schemas import (
@@ -300,7 +301,7 @@ def _derive_document_verification_status(case_state: LoanCaseState) -> str:
         has_authorized_approval
         and (bool(ver_state.verified_fields) or "HUMAN_VERIFIED" in det_statuses)
         and not ver_state.unresolved_questions
-        and not det_statuses.intersection(
+        and not human_verification_blocking_statuses(ver_state).intersection(
             {"CONSISTENT", "INCONSISTENT", "UNVERIFIED", "UNAVAILABLE"}
         )
     )

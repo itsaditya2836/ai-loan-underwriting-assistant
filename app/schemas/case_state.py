@@ -501,6 +501,14 @@ class DecisionReasoningState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     eligibility_outcome: Optional[EligibilityResult] = None
+    documentary_eligibility_outcome: Optional[EligibilityResult] = Field(
+        default=None,
+        description="Eligibility on documentary values (scope DOCUMENTARY), kept beside the declared result",
+    )
+    eligibility_basis: Optional[str] = Field(
+        default=None,
+        description="Plain statement comparing declared and documentary eligibility",
+    )
     policy_rule_outcomes: List[EligibilityRuleResult] = Field(default_factory=list)
     recommendation: Optional[DecisionOutcome] = None
     decision_result: Optional[DecisionReasoningResult] = None

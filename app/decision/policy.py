@@ -153,6 +153,65 @@ REASON_CODES: Dict[str, Dict[str, str]] = {
         "severity": "BLOCKING",
         "description": "Eligibility assessment failed or lacked valid policy-supported rules.",
     },
+    "DEC-ELIG-005": {
+        "category": "ELIGIBILITY",
+        "severity": "BLOCKING",
+        "description": (
+            "Eligibility failed on inputs that are conflicting or lack documentary "
+            "evidence; manual review replaces rejection until they are resolved."
+        ),
+    },
+    "DEC-ELIG-006": {
+        "category": "ELIGIBILITY",
+        "severity": "BLOCKING",
+        "description": (
+            "Eligible on declared data but not on documentary data; approval blocked "
+            "pending reconciliation."
+        ),
+    },
+    "DEC-FIN-001": {
+        "category": "AFFORDABILITY",
+        "severity": "BLOCKING",
+        "description": (
+            "Severe affordability concern (negative disposable income or material "
+            "documentary income divergence) blocks approval."
+        ),
+    },
 }
 
-__all__ = ["DecisionPolicy", "REASON_CODES"]
+# Eligibility rule -> applicant inputs the rule depends on (audit F-10).
+ELIGIBILITY_RULE_INPUTS: Dict[str, tuple] = {
+    "MIN_AGE": ("age", "dob"),
+    "MAX_AGE": ("age", "dob"),
+    "MIN_MONTHLY_INCOME": ("monthly_income",),
+    "EMPLOYMENT_ELIGIBILITY": ("employment_type",),
+    "LOAN_AMOUNT_LIMITS": ("loan_amount",),
+    "LOAN_TENURE_LIMITS": ("loan_tenure",),
+    "MIN_CREDIT_SCORE": ("credit_score",),
+    "MAX_DTI_RATIO": ("monthly_income", "existing_emi"),
+    "MAX_POST_LOAN_DTI": (
+        "monthly_income",
+        "existing_emi",
+        "loan_amount",
+        "loan_tenure",
+    ),
+    "REQUESTED_AMOUNT_WITHIN_CAPACITY": (
+        "monthly_income",
+        "existing_emi",
+        "loan_amount",
+        "loan_tenure",
+    ),
+}
+
+# Rules whose failure cannot be cured by missing existing-EMI evidence: an
+# absent bank statement can only reveal more obligations, never fewer.
+OBLIGATION_MONOTONIC_RULES = frozenset(
+    {"MAX_DTI_RATIO", "MAX_POST_LOAN_DTI", "REQUESTED_AMOUNT_WITHIN_CAPACITY"}
+)
+
+__all__ = [
+    "DecisionPolicy",
+    "ELIGIBILITY_RULE_INPUTS",
+    "OBLIGATION_MONOTONIC_RULES",
+    "REASON_CODES",
+]
