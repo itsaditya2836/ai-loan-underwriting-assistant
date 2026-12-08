@@ -634,6 +634,82 @@ def render_factor_cards(
                 )
 
 
+def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
+    """Pure view data for the credit-risk explanations (F-19, F-20)."""
+    local = risk.get("local_attributions") or {}
+    local_rows = [
+        [
+            str(name),
+            f"{float(value):+.1f}",
+            "raises risk" if float(value) > 0 else "lowers risk",
+        ]
+        for name, value in local.items()
+        if abs(float(value)) >= 0.05
+    ]
+    global_rows = [
+        [str(k), f"{float(v):.4f}"]
+        for k, v in sorted(
+            (risk.get("feature_importance") or {}).items(),
+            key=lambda kv: kv[1],
+            reverse=True,
+        )
+    ]
+    doc = risk.get("documentary_basis") or None
+    doc_line = None
+    if doc:
+        subs = ", ".join(sorted((doc.get("substituted_fields") or {}).keys()))
+        if subs:
+            doc_line = (
+                f"Documentary basis: {doc.get('risk_category')} "
+                f"({float(doc.get('risk_score') or 0.0):.1f}/100, "
+                f"{float(doc.get('score_delta') or 0.0):+.1f} vs declared). "
+                f"Document values used for: {subs}. Credit score stays self-declared."
+            )
+        else:
+            doc_line = (
+                "Documentary basis: documents agree with the declared model inputs."
+            )
+    return {
+        "local_rows": local_rows,
+        "global_rows": global_rows,
+        "counterfactuals": list(risk.get("counterfactuals") or []),
+        "documentary_line": doc_line,
+        "documentary_worse": bool(doc and doc.get("tier_worse")),
+    }
+
+
+def render_risk_explanations(risk: Mapping[str, Any]) -> None:
+    """Per-applicant drivers first; global importances labelled as global."""
+    view = risk_explanation_rows(risk)
+    if view["documentary_line"]:
+        if view["documentary_worse"]:
+            render_alert_box(
+                "Documents imply a worse risk tier",
+                view["documentary_line"],
+                variant="warning",
+            )
+        else:
+            st.caption(view["documentary_line"])
+    if view["local_rows"]:
+        st.markdown("**What moved this applicant's score**")
+        st.caption(
+            "Score points versus the same profile with that one input at the training "
+            "median. Specific to this applicant."
+        )
+        render_banking_table(
+            headers=["Feature", "Score points", "Effect"], rows=view["local_rows"]
+        )
+    if view["counterfactuals"]:
+        st.markdown("**What would change the tier**")
+        for line in view["counterfactuals"]:
+            st.write(f"- {line}")
+    if view["global_rows"]:
+        with st.expander("Model-wide feature importance (same for every applicant)"):
+            render_banking_table(
+                headers=["Feature", "Global importance"], rows=view["global_rows"]
+            )
+
+
 def render_fraud_assessment_panel(
     anom: Optional[Dict[str, Any]],
     *,

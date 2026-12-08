@@ -35,7 +35,7 @@ def init_reviews_table(*, db_path: Optional[str] = None) -> None:
     """Create human_review_events table cleanly and apply idempotent column migrations."""
     create_sql = """
     CREATE TABLE IF NOT EXISTS human_review_events (
-        review_id TEXT PRIMARY KEY,
+        review_id TEXT PRIMARY KEY NOT NULL,
         source_run_id TEXT NOT NULL,
         application_id TEXT NOT NULL,
         applicant_id TEXT NOT NULL,

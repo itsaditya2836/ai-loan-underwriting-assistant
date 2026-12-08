@@ -41,6 +41,7 @@ from app.ui.components import (
     render_factor_cards,
     render_human_vs_ai_summary_panel,
     render_stage_path,
+    risk_explanation_rows,
     risk_meter_html,
 )
 from app.ui.services import (
@@ -554,6 +555,9 @@ def _render_summary_tab(
             f'<div class="bank-label" style="margin-top:12px">Main risk factors</div>{factor_html}',
             unsafe_allow_html=True,
         )
+        doc_line = risk_explanation_rows(risk)["documentary_line"]
+        if doc_line:
+            st.caption(doc_line)
 
     if ctx:
         narrative = str(ctx.get("summary") or "").strip()

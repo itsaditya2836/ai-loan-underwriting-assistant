@@ -73,7 +73,10 @@ class Applicant(BaseModel):
     )
     loan_tenure: int = Field(..., gt=0, description="Requested loan tenure in months")
     credit_score: int = Field(
-        ..., ge=300, le=900, description="Bureau credit score (e.g. CIBIL/FICO range)"
+        ...,
+        ge=300,
+        le=900,
+        description="Self-declared credit score on the CIBIL-style 300-900 scale (not bureau-verified)",
     )
     bank_balance: float = Field(
         default=0.0, ge=0.0, description="Average verifiable bank balance"
@@ -130,7 +133,7 @@ class ApplicantUpdate(BaseModel):
         default=None,
         ge=300,
         le=900,
-        description="Bureau credit score (e.g. CIBIL/FICO range)",
+        description="Self-declared credit score on the CIBIL-style 300-900 scale (not bureau-verified)",
     )
     bank_balance: Optional[float] = Field(
         default=None, ge=0.0, description="Average verifiable bank balance"
@@ -379,7 +382,33 @@ class RiskResult(BaseModel):
     )
     feature_importance: Dict[str, float] = Field(
         default_factory=dict,
-        description="Model-level feature importance or coefficient weights",
+        description=(
+            "GLOBAL model-level feature importance (identical for every applicant); "
+            "see local_attributions for this applicant"
+        ),
+    )
+    local_attributions: Dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "Per-applicant contribution of each feature to this risk score, in score "
+            "points: score minus the score with that feature set to its training "
+            "median. Positive raises risk (F-19)"
+        ),
+    )
+    counterfactuals: List[str] = Field(
+        default_factory=list,
+        description="Smallest single-input changes that would move the risk tier",
+    )
+    scoring_basis: str = Field(
+        default="DECLARED",
+        description="DECLARED (applicant profile) or DOCUMENTARY (document values)",
+    )
+    documentary_basis: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Second inference on documentary values: score, tier, substituted "
+            "fields and delta versus the declared score (F-20). Never authoritative"
+        ),
     )
     model_version: str = Field(
         default="risk_model_v1",
@@ -541,6 +570,13 @@ class ClassifiedDocument(BaseModel):
     field_validations: Dict[str, Dict[str, Any]] = Field(
         default_factory=dict,
         description="Complete field validation audit including valid, unverified, invalid, missing, and ambiguous",
+    )
+    pdf_forensics: Dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "PDF history metadata captured at intake (producer, creator, dates, "
+            "%%EOF count); see app.document_processing.forensics (F-14)"
+        ),
     )
     is_reconstructed: bool = Field(
         default=False,

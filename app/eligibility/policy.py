@@ -66,7 +66,7 @@ class EligibilityPolicy(BaseModel):
         default=650,
         ge=300,
         le=900,
-        description="Minimum bureau credit score required for baseline eligibility",
+        description="Minimum credit score (self-declared until a bureau adapter exists)",
     )
     max_dti_ratio: float = Field(
         default=60.0,

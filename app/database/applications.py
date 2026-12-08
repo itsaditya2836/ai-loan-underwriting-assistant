@@ -62,7 +62,7 @@ def init_applications_table(*, db_path: Optional[str] = None) -> None:
     """Create the submitted_applications table and indexes if absent."""
     create_sql = """
     CREATE TABLE IF NOT EXISTS submitted_applications (
-        applicant_id TEXT PRIMARY KEY,
+        applicant_id TEXT PRIMARY KEY NOT NULL,
         name TEXT NOT NULL,
         employment_type TEXT NOT NULL,
         loan_amount REAL NOT NULL,

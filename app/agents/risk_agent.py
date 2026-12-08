@@ -30,6 +30,7 @@ from app.schemas import (
     ConfidenceScale,
     ConfidenceSource,
     CreditRiskState,
+    DocumentProcessingState,
     EvidenceReference,
     EvidenceSourceType,
     LoanCaseState,
@@ -107,6 +108,16 @@ class RiskAgent:
                     reverse=True,
                 )[:5]
             )
+            # Per-applicant explanation (F-19): local attributions and
+            # counterfactuals, not the global importances above.
+            local_attributions = dict(
+                list(self.ml_model.local_attributions(target).items())[:6]
+            )
+            counterfactuals = (
+                self.ml_model.counterfactuals(target)
+                if isinstance(target, Applicant)
+                else []
+            )
         else:
             score, category, _ = self.baseline_scorer.score_features(features)
             method = "BASELINE_WEIGHTED"
@@ -117,6 +128,8 @@ class RiskAgent:
                 "loan_to_income_ratio": 0.20,
                 "liquidity_buffer": 0.10,
             }
+            local_attributions = {}
+            counterfactuals = []
 
         # 2. Extract Explainable Risk and Mitigating Factors
         risk_factors, protective_factors = self.rules_engine.evaluate_factors(features)
@@ -157,6 +170,16 @@ class RiskAgent:
             explanation_lines.append(
                 f"Mitigating Protective Factors: {'; '.join(protective_factors[:3])}."
             )
+        if local_attributions:
+            drivers = [
+                f"{name} ({value:+.1f} pts)"
+                for name, value in local_attributions.items()
+                if abs(value) >= 0.5
+            ][:3]
+            if drivers:
+                explanation_lines.append(
+                    f"Largest drivers for this applicant: {', '.join(drivers)}."
+                )
         explanation = " ".join(explanation_lines)
 
         remarks = (
@@ -174,6 +197,8 @@ class RiskAgent:
             protective_factors=protective_factors,
             features_used=features,
             feature_importance=feature_importance,
+            local_attributions=local_attributions,
+            counterfactuals=counterfactuals,
             model_version=model_version,
             method=method,
             explanation=explanation,
@@ -270,6 +295,8 @@ class CreditRiskAgent(BaseHybridAgent):
                     "discrepancies": state.verification.discrepancies,
                     "unresolved_questions": state.verification.unresolved_questions,
                 },
+                # Read only to score a second, documentary-basis profile (F-20).
+                "documents": state.documents.model_dump(mode="json"),
             },
             available_evidence=list(
                 merge_unique_evidence(
@@ -327,6 +354,9 @@ class CreditRiskAgent(BaseHybridAgent):
             )
 
         risk_res: RiskResult = self.risk_agent.assess(applicant)
+        documentary = self._documentary_basis(applicant, sections, risk_res)
+        if documentary is not None:
+            risk_res = risk_res.model_copy(update={"documentary_basis": documentary})
         missing_features = [
             fname
             for fname, val in sorted(risk_res.features_used.items())
@@ -443,8 +473,19 @@ class CreditRiskAgent(BaseHybridAgent):
                         sanitize_untrusted_text(llm_out.uncertainty_summary, 160)
                     )
 
+        doc_worse = bool(documentary and documentary.get("tier_worse"))
+        if doc_worse:
+            uncertainties.append(
+                "Documentary-basis risk tier "
+                f"{documentary['risk_category']} ({documentary['risk_score']:.1f}/100) "
+                f"is worse than the declared-basis tier {risk_res.risk_category.value} "
+                f"({risk_res.risk_score:.1f}/100); substituted: "
+                f"{', '.join(sorted(documentary['substituted_fields']))}."
+            )
+            recs.append("RECONCILE_DOCUMENTARY_RISK_TIER")
         needs_review = (
-            risk_res.risk_category in (RiskLevel.BORDERLINE, RiskLevel.HIGH)
+            doc_worse
+            or risk_res.risk_category in (RiskLevel.BORDERLINE, RiskLevel.HIGH)
             or bool(ver_raw.get("discrepancies"))
             or stressed_review_required
         )
@@ -493,6 +534,69 @@ class CreditRiskAgent(BaseHybridAgent):
             errors=[],
             provider_metadata=provider_meta,
         )
+
+    _TIER_ORDER = {
+        RiskLevel.LOW: 0,
+        RiskLevel.MEDIUM: 1,
+        RiskLevel.BORDERLINE: 2,
+        RiskLevel.HIGH: 3,
+    }
+
+    def _documentary_basis(
+        self,
+        applicant: Applicant,
+        sections: Dict[str, Any],
+        declared: RiskResult,
+    ) -> Optional[Dict[str, Any]]:
+        """Score the documentary-basis profile next to the declared one (F-20).
+
+        The declared score stays authoritative. Returns None when there are no
+        documents or no documentary value differs from the declaration.
+        """
+        docs_raw = sections.get("documents")
+        if not docs_raw:
+            return None
+        from app.agents.documentary_basis import build_documentary_applicant
+
+        doc_state = DocumentProcessingState.model_validate(docs_raw)
+        if not doc_state.document_references and not doc_state.extracted_fields:
+            return None
+        doc_applicant, sources = build_documentary_applicant(
+            applicant, doc_state, include_bank_balance=True
+        )
+        changed = {
+            field: src
+            for field, src in sources.items()
+            if getattr(doc_applicant, field) != getattr(applicant, field)
+        }
+        if not changed:
+            return {
+                "scoring_basis": "DOCUMENTARY",
+                "risk_score": declared.risk_score,
+                "risk_category": declared.risk_category.value,
+                "score_delta": 0.0,
+                "tier_changed": False,
+                "tier_worse": False,
+                "substituted_fields": {},
+                "note": "Documents agree with the declared model inputs.",
+            }
+        doc_res = self.risk_agent.assess(doc_applicant)
+        tier_worse = self._TIER_ORDER.get(
+            doc_res.risk_category, 0
+        ) > self._TIER_ORDER.get(declared.risk_category, 0)
+        return {
+            "scoring_basis": "DOCUMENTARY",
+            "risk_score": doc_res.risk_score,
+            "risk_category": doc_res.risk_category.value,
+            "score_delta": round(doc_res.risk_score - declared.risk_score, 2),
+            "tier_changed": doc_res.risk_category != declared.risk_category,
+            "tier_worse": tier_worse,
+            "substituted_fields": changed,
+            "note": (
+                "Same model scored with documentary values; credit score stays "
+                "self-declared. Context for the reviewer, not authoritative."
+            ),
+        }
 
     def apply_to_state(
         self, state: LoanCaseState, output: AgentOutputContract

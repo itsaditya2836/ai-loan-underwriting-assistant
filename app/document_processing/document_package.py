@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from app.document_processing.applicant_reference import without_reference_diagnostics
 from app.document_processing.extractor import DocumentExtractor
 from app.document_processing.field_comparator import values_conflict
+from app.document_processing.forensics import inspect_pdf_forensics
 from app.document_processing.ocr import OCRProcessor
 from app.document_processing.pdf_reader import PageContent, PDFDocumentInfo, PDFReader
 from app.document_processing.security import (
@@ -401,6 +402,7 @@ class DocumentPackageProcessor:
                     content_sha256=info.content_sha256,
                     extracted_fields=fields,
                     field_validations=field_validations,
+                    pdf_forensics=inspect_pdf_forensics(file_path),
                 )
                 documents_found.append(classified)
 
@@ -700,6 +702,10 @@ class DocumentPackageProcessor:
                     content_sha256=file_sha,
                     extracted_fields=fields,
                     field_validations=dict(matched_ref.field_validations),
+                    pdf_forensics=(
+                        dict(getattr(matched_ref, "pdf_forensics", {}) or {})
+                        or inspect_pdf_forensics(file_path)
+                    ),
                     reconstruction_source=origin_map.get(
                         filename,
                         getattr(matched_ref, "origin_type", None) or "ORIGINAL",
@@ -930,6 +936,7 @@ class DocumentPackageProcessor:
                     extracted_fields=fields,
                     field_validations=field_validations,
                     reconstruction_source=origin_lbl,
+                    pdf_forensics=inspect_pdf_forensics(file_path),
                 )
                 documents_found.append(classified)
                 newly_processed_files.append(filename)

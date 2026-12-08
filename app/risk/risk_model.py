@@ -249,6 +249,120 @@ class MLRiskModel:
         score, _, _ = self.predict_risk(applicant)
         return round(score / 100.0, 4)
 
+    def _score_matrix(self, X_vec: Any) -> List[float]:
+        """Probability-weighted severity score for each row of ``X_vec``."""
+        probs = self.model.predict_proba(X_vec)
+        classes = [str(c) for c in self.model.classes_]
+        weights = [TIER_SEVERITY_WEIGHTS.get(c, 50.0) for c in classes]
+        return [
+            round(
+                min(max(sum(p * w for p, w in zip(row, weights)), 0.0), 100.0),
+                2,
+            )
+            for row in probs
+        ]
+
+    def reference_values(self) -> Dict[str, float]:
+        """Training medians used as the neutral reference for local attributions."""
+        imputer = (
+            self.model.named_steps.get("imputer")
+            if hasattr(self.model, "named_steps")
+            else None
+        )
+        stats = getattr(imputer, "statistics_", None)
+        if stats is not None and len(stats) == len(self.feature_names):
+            return {f: float(v) for f, v in zip(self.feature_names, stats)}
+        medians = self.metadata.get("imputer_medians") or {}
+        return {f: float(medians[f]) for f in self.feature_names if f in medians}
+
+    def local_attributions(
+        self, target: Union[Applicant, DocumentPackageResult, Mapping[str, Any]]
+    ) -> Dict[str, float]:
+        """Per-applicant occlusion attribution (audit F-19).
+
+        For each feature, the score change when that one feature is replaced by
+        its training median, holding the others fixed: ``score(x) -
+        score(x with feature at median)``. Positive values push this
+        applicant's risk up. Unlike ``feature_importances`` (global, identical
+        for everyone), these differ per applicant. Features are scored one at a
+        time, so correlated derived features (DTI, disposable income) can share
+        credit; read them as local sensitivities, not an additive SHAP split.
+        """
+        if self.model is None:
+            raise RiskModelLoadError("ML risk model is not loaded.")
+        features = self.feature_contract.extract(target)
+        reference = self.reference_values()
+        rows = [dict(features)]
+        names: List[str] = []
+        for name in self.feature_names:
+            if name not in reference or features.get(name) is None:
+                continue
+            perturbed = dict(features)
+            perturbed[name] = reference[name]
+            rows.append(perturbed)
+            names.append(name)
+        scores = self._score_matrix(self.feature_contract.to_dataframe(rows))
+        base = scores[0]
+        attributions = {n: round(base - s, 2) for n, s in zip(names, scores[1:])}
+        return dict(
+            sorted(attributions.items(), key=lambda kv: abs(kv[1]), reverse=True)
+        )
+
+    # Applicant inputs searched for counterfactuals: (field, step, lower, upper).
+    _COUNTERFACTUAL_INPUTS: Tuple[Tuple[str, float, float, float], ...] = (
+        ("credit_score", 5.0, 300.0, 900.0),
+        ("monthly_income", 5000.0, 5000.0, 2_000_000.0),
+        ("existing_emi", 1000.0, 0.0, 500_000.0),
+    )
+
+    def counterfactuals(self, applicant: Applicant, max_steps: int = 40) -> List[str]:
+        """Smallest single-input changes that move the predicted tier (F-19).
+
+        Each listed input is moved in fixed steps in both directions, with the
+        rest of the declared profile unchanged, and the first step that changes
+        the tier is reported, for example "MEDIUM would become LOW if
+        credit_score were 760". Derived features (DTI, EMI) are recomputed from
+        the changed input by the feature contract.
+        """
+        if self.model is None:
+            raise RiskModelLoadError("ML risk model is not loaded.")
+        _, base_tier, _ = self.predict_risk(applicant)
+        candidates: List[Tuple[str, float]] = []
+        rows: List[Dict[str, Any]] = []
+        for field, step, lower, upper in self._COUNTERFACTUAL_INPUTS:
+            current = getattr(applicant, field, None)
+            if current is None:
+                continue
+            for direction in (1, -1):
+                for k in range(1, max_steps + 1):
+                    value = float(current) + direction * k * step
+                    if value < lower or value > upper:
+                        break
+                    candidate = applicant.model_copy(update={field: value})
+                    rows.append(self.feature_contract.extract(candidate))
+                    candidates.append((field, value))
+        if not rows:
+            return []
+        X_vec = self.feature_contract.to_dataframe(rows)
+        tiers = [str(t) for t in self.model.predict(X_vec)]
+        found: Dict[Tuple[str, int], Tuple[float, str]] = {}
+        for (field, value), tier in zip(candidates, tiers):
+            if tier == base_tier.value:
+                continue
+            current = float(getattr(applicant, field))
+            key = (field, 1 if value > current else -1)
+            prev = found.get(key)
+            if prev is None or abs(value - current) < abs(prev[0] - current):
+                found[key] = (value, tier)
+        out: List[str] = []
+        for (field, _), (value, tier) in sorted(found.items()):
+            shown = f"{value:,.0f}" if field != "credit_score" else f"{value:.0f}"
+            out.append(
+                f"{base_tier.value} would become {tier} if {field} were {shown} "
+                f"(declared {float(getattr(applicant, field)):,.0f}), other inputs unchanged."
+            )
+        return out
+
     def explain_prediction(
         self, applicant: Union[Applicant, Mapping[str, Any]]
     ) -> Dict[str, Any]:
@@ -267,6 +381,7 @@ class MLRiskModel:
             "features_used": features,
             "feature_importances": dict(sorted_importances),
             "top_features": [f[0] for f in sorted_importances[:5]],
+            "local_attributions": self.local_attributions(applicant),
             "model_version": self.model_version,
             "feature_contract_version": self.feature_contract.version,
         }

@@ -132,6 +132,29 @@ class UnderwritingAnalysisResult(BaseModel):
             "Severe affordability concerns from Financial Analysis that block approval"
         ),
     )
+    missing_evidence: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Required documents or inputs absent from the case (makes the "
+            "recommendation INSUFFICIENT_INFORMATION)"
+        ),
+    )
+    failed_specialists: List[str] = Field(
+        default_factory=list,
+        description="Specialist stages whose execution failed (no usable output)",
+    )
+    incomplete_specialists: List[str] = Field(
+        default_factory=list,
+        description="Specialist stages that ran but need completion or review",
+    )
+    fraud_concerns: List[str] = Field(
+        default_factory=list,
+        description="Unresolved fraud-investigation concerns (indicators, not proof)",
+    )
+    orphan_fields: List[str] = Field(
+        default_factory=list,
+        description="Extracted fields with no matching document reference",
+    )
     risk_result: Optional[RiskResult] = Field(
         default=None, description="Stage 5 Financial and credit risk assessment"
     )

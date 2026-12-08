@@ -359,6 +359,9 @@ class SafeCreditRiskSummary(BaseModel):
     protective_factors: List[str] = Field(default_factory=list)
     risk_factors: List[str] = Field(default_factory=list)
     feature_importance: Dict[str, float] = Field(default_factory=dict)
+    local_attributions: Dict[str, float] = Field(default_factory=dict)
+    counterfactuals: List[str] = Field(default_factory=list)
+    documentary_basis: Optional[Dict[str, Any]] = None
 
 
 class SafeAnomalyFlagSummary(BaseModel):

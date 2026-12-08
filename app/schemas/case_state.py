@@ -246,6 +246,7 @@ class DocumentReferenceSummary(BaseModel):
     superseded_at: Optional[str] = None
     field_validations: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     extracted_fields: Dict[str, ExtractedField] = Field(default_factory=dict)
+    pdf_forensics: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DocumentProcessingState(BaseModel):
@@ -300,6 +301,7 @@ class DocumentProcessingState(BaseModel):
                     ),
                     field_validations=doc.field_validations,
                     extracted_fields=dict(doc.extracted_fields),
+                    pdf_forensics=dict(getattr(doc, "pdf_forensics", {}) or {}),
                 )
             )
             classifications[doc.document_id] = doc.document_type
