@@ -87,6 +87,7 @@ from app.database.workflow_store import (
     save_case_state_snapshot,
     upsert_workflow_thread,
 )
+from app.document_processing.applicant_reference import has_legacy_reference_diagnostics
 from app.document_processing.document_package import (
     aggregate_fields_with_reconciliation,
 )
@@ -1176,9 +1177,15 @@ class LangGraphUnderwritingOrchestrator:
             duplicate_documents=duplicate_docs,
         )
 
-        # Compute minimal affected downstream agents cleanly
+        # Re-evaluate saved cases that used the former PDF reference checks.
+        reference_refresh = has_legacy_reference_diagnostics(
+            case_state.documents.extraction_validation_results or {}
+        ) or any(
+            finding.get("field_id") == "applicant_id"
+            for finding in case_state.verification.discrepancies
+        )
         affected: List[str] = []
-        if pkg_changed:
+        if pkg_changed or reference_refresh:
             affected.extend(
                 ["extraction_evaluation", "verification", "fraud_investigation"]
             )
@@ -1227,7 +1234,8 @@ class LangGraphUnderwritingOrchestrator:
             ) or {}
             conflicts_changed = set(prev_conflicts.keys()) != set(new_conflicts.keys())
             if (
-                financial_doc_arrived
+                reference_refresh
+                or financial_doc_arrived
                 or missing_changed
                 or conflicts_changed
                 or case_state.financial_analysis.status

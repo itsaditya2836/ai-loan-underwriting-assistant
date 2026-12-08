@@ -49,6 +49,7 @@ from app.document_processing.dossier import (
 )
 from app.document_processing.security import (
     DEFAULT_MAX_FILE_SIZE_BYTES,
+    DEFAULT_MAX_FILE_SIZE_MIB,
     PDFProcessingError,
     PDFSizeLimitError,
     sanitize_processing_error,
@@ -649,7 +650,7 @@ async def upload_documents(
                 )
             except PDFSizeLimitError:
                 oversized_errors.append(
-                    f"'{safe_name}': file exceeds maximum size ({DEFAULT_MAX_FILE_SIZE_BYTES} bytes)."
+                    f"'{safe_name}': file exceeds maximum size ({DEFAULT_MAX_FILE_SIZE_MIB} MiB)."
                 )
                 continue
 

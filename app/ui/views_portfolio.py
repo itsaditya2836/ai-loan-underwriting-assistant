@@ -74,6 +74,7 @@ from app.ui.state import (
     get_authenticated_ui_user,
     get_or_create_workflow_draft_thread_id,
     navigate_to,
+    navigate_to_case_review,
     queue_existing_applicant_for_intake,
     store_live_result,
     store_workflow_snapshot,
@@ -81,6 +82,7 @@ from app.ui.state import (
 from app.ui.views_results import (
     _context_from_workflow_state,
     workflow_ctx_to_run_record,
+    workflow_execution_summary,
 )
 
 
@@ -208,34 +210,39 @@ def _derive_scoped_run_metrics(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def render_dashboard_overview() -> None:
-    """Render portfolio KPIs, visual application pipeline, priority tasks, and recent cases."""
+    """Show the officer’s tasks and recent cases before portfolio metrics."""
     auth_user = get_authenticated_ui_user()
     active_role = auth_user.role if auth_user is not None else None
     can_create_app = can_role_access_page(active_role, "New Application")
 
-    greeting = (
-        f"Welcome back, {auth_user.full_name or auth_user.username}"
-        if auth_user is not None
-        else "Portfolio Overview"
-    )
-    head_left, head_right = st.columns([3.4, 1.2], vertical_alignment="bottom")
-    with head_left:
-        render_page_header(
-            "Workspace",
-            greeting,
-            "Portfolio health, live underwriting stages, and priority cases requiring attention.",
-            breadcrumbs=["Workspace", "Overview"],
-        )
-    with head_right:
-        if can_create_app and st.button(
-            "New Application",
-            type="primary",
-            icon=":material/add:",
-            key="dash_cta_new_application",
-            width="stretch",
-        ):
-            navigate_to("New Application")
-            st.rerun()
+    with st.container(key="overview_header"):
+        head_left, head_right = st.columns([3.5, 1.25], vertical_alignment="center")
+        with head_left:
+            render_page_header(
+                "",
+                "Overview",
+            )
+        with head_right:
+            if can_create_app:
+                if st.button(
+                    "New application",
+                    type="primary",
+                    icon=":material/add:",
+                    key="dash_cta_new_application",
+                    width="stretch",
+                ):
+                    navigate_to("New Application")
+                    st.rerun()
+            elif can_role_access_page(active_role, "Underwriter Review Queue"):
+                if st.button(
+                    "Open review queue",
+                    type="primary",
+                    icon=":material/arrow_forward:",
+                    key="dash_cta_review_queue",
+                    width="stretch",
+                ):
+                    navigate_to("Underwriter Review Queue")
+                    st.rerun()
 
     api_mode = is_api_mode_enabled()
     threads_by_app: Dict[str, Dict[str, Any]] = {}
@@ -250,7 +257,7 @@ def render_dashboard_overview() -> None:
             threads_resp = client.list_threads(limit=500)
             all_threads = threads_resp.get("threads", [])
             threads_by_app = _index_latest_threads(all_threads)
-            runs_list = client.list_audit_runs(limit=500)
+            runs_list = client.list_audit_runs(limit=500, summary=True)
         except ApiClientError as exc:
             render_alert_box("Backend API Error", exc.message, variant="danger")
             return
@@ -367,46 +374,13 @@ def render_dashboard_overview() -> None:
     human_approved = review_metrics["approved_by_underwriter"]
     ai_approved = metrics["approved_applications"]
 
-    render_kpi_row(
-        [
-            {
-                "label": "Total Applications",
-                "value": total_tracked,
-                "meta": f"{len(submitted_apps)} submitted · {len(catalog)} in catalog",
-                "accent": "indigo",
-            },
-            {
-                "label": "Completed Evaluations",
-                "value": metrics["evaluated_completed_applications"],
-                "meta": (
-                    f"{failed_excluded} failed run(s) excluded"
-                    if failed_excluded
-                    else "Latest completed run per case"
-                ),
-                "accent": "teal",
-            },
-            {
-                "label": "Pending Human Reviews",
-                "value": pending_human,
-                "meta": f"{review_metrics['pending_reviews']} awaiting claim · {review_metrics['in_progress']} active",
-                "accent": "amber",
-            },
-            {
-                "label": "Approved Applications",
-                "value": human_approved,
-                "meta": f"{ai_approved} AI recommended approve",
-                "accent": "coral" if failed_excluded > 0 else "teal",
-            },
-        ]
-    )
-
-    if audit_sum["total_runs"] == 0 and not all_threads:
+    if not tracked_ids:
         render_empty_state(
             "No Underwriting Activity Yet",
             "Start a new application using the guided wizard or run baseline evaluations on synthetic test packages.",
         )
         can_seed = can_role_access_page(active_role, "New Application")
-        if can_seed:
+        if can_seed and not api_mode:
             st.write("")
             if st.button(
                 "Run Sample Baseline Cohort Evaluations (APP0001–APP0010)",
@@ -513,7 +487,9 @@ def render_dashboard_overview() -> None:
                     {
                         "applicant_id": aid,
                         "name": app_name,
-                        "badge": format_compact_status(t_status or t_rev),
+                        "badge": workflow_execution_summary({"thread": thread})[
+                            "execution_status"
+                        ],
                         "reason": f"Workflow `{thread.get('thread_id')}` ({t_status}); review {t_rev}",
                         "target_page": rev_target,
                         "run_id": str(thread.get("latest_run_id") or ""),
@@ -611,71 +587,14 @@ def render_dashboard_overview() -> None:
 
     priority_tasks.sort(key=lambda t: (t["priority"], t["applicant_id"]))
 
-    with st.container(border=True):
+    with st.container(key="priority_tasks", border=True):
         render_section_heading(
-            "Application Pipeline",
-            f"Active distribution across {total_tracked} tracked loan application(s)",
-        )
-        render_pipeline_visual(
-            [
-                {
-                    "label": "Awaiting Eval",
-                    "count": stage_counts["awaiting_run"],
-                    "color": tokens["muted"],
-                },
-                {
-                    "label": "Attention",
-                    "count": stage_counts["incomplete_or_failed"],
-                    "color": tokens["coral"],
-                },
-                {
-                    "label": "In Review",
-                    "count": stage_counts["manual_review"],
-                    "color": tokens["amber"],
-                },
-                {
-                    "label": "AI Approve",
-                    "count": stage_counts["ai_approved"],
-                    "color": tokens["teal"],
-                },
-                {
-                    "label": "Finalized",
-                    "count": stage_counts["human_finalized"],
-                    "color": tokens["primary"],
-                },
-            ]
-        )
-        st.caption(
-            f"Human Decisions Recorded: {human_approved} Approved · {review_metrics['rejected_by_underwriter']} Rejected · "
-            f"Avg Pipeline Latency: {audit_sum['avg_latency_ms']:.1f} ms"
-        )
-        if api_mode and all_threads:
-            interrupted_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower() == "awaiting_human_review"
-            )
-            completed_wf_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower()
-                in {"completed", "human_reviewed"}
-            )
-            failed_wf_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower() == "failed"
-            )
-            st.caption(
-                f"LangGraph Workflows: {len(all_threads)} thread(s) · "
-                f"{interrupted_cnt} interrupted awaiting human review · "
-                f"{completed_wf_cnt} completed · {failed_wf_cnt} failed/recoverable"
-            )
-
-    with st.container(border=True):
-        render_section_heading(
-            "Priority Tasks",
-            f"{len(priority_tasks)} item(s) requiring verification, triage, or review",
+            "Needs attention",
+            (
+                "Showing the first four tasks by priority"
+                if len(priority_tasks) > 4
+                else ""
+            ),
         )
         if not priority_tasks:
             render_empty_state(
@@ -683,45 +602,39 @@ def render_dashboard_overview() -> None:
                 "No applications currently await verification, triage, or human review.",
             )
         else:
-            for start in range(0, min(len(priority_tasks), 4), 2):
-                task_cols = st.columns(2, gap="medium")
-                for offset, task in enumerate(priority_tasks[start : start + 2]):
-                    idx = start + offset
-                    with task_cols[offset]:
-                        with st.container(border=True):
-                            c_info, c_btn = st.columns(
-                                [4.0, 1.0], vertical_alignment="center"
+            for idx, task in enumerate(priority_tasks[:4]):
+                with st.container(key=f"priority_task_{idx}"):
+                    c_info, c_btn = st.columns([4.0, 1.3], vertical_alignment="center")
+                    with c_info:
+                        pill = render_status_pill(task["badge"])
+                        st.markdown(
+                            f'<div class="banking-task-title">{_esc(task["name"])}'
+                            f'<span>{_esc(task["applicant_id"])}</span></div>'
+                            f'{pill} <span class="banking-task-reason">{_esc(task["reason"])}</span>',
+                            unsafe_allow_html=True,
+                        )
+                    with c_btn:
+                        if st.button(
+                            task["cta"],
+                            key=f"dash_task_btn_{idx}_{task['applicant_id']}",
+                            width="stretch",
+                        ):
+                            navigate_to(
+                                task["target_page"],
+                                applicant_id=task["applicant_id"],
+                                run_id=task["run_id"] or None,
+                                thread_id=task.get("thread_id") or None,
                             )
-                            with c_info:
-                                pill = render_status_pill(task["badge"])
-                                st.markdown(
-                                    f"**{_esc(task['applicant_id'])}** · {_esc(task['name'])}<br/>"
-                                    f"{pill} <span style='font-size:0.78rem;color:var(--bank-muted);'>{_esc(task['reason'])}</span>",
-                                    unsafe_allow_html=True,
-                                )
-                            with c_btn:
-                                if st.button(
-                                    task["cta"],
-                                    key=f"dash_task_btn_{idx}_{task['applicant_id']}",
-                                    width="stretch",
-                                ):
-                                    navigate_to(
-                                        task["target_page"],
-                                        applicant_id=task["applicant_id"],
-                                        run_id=task["run_id"] or None,
-                                        thread_id=task.get("thread_id") or None,
-                                    )
-                                    st.rerun()
+                            st.rerun()
 
     # ------------------------------------------------------------------
     # Recent Applications Table + Contextual Open
     # ------------------------------------------------------------------
-    with st.container(border=True):
+    with st.container(key="recent_applications", border=True):
         rec_head, rec_cta = st.columns([3.2, 1.1], vertical_alignment="center")
         with rec_head:
             render_section_heading(
-                "Recent Applications",
-                "Most recently evaluated or submitted loan cases (distinct AI recommendations vs human status)",
+                "Recent applications",
             )
         with rec_cta:
             if st.button(
@@ -857,9 +770,105 @@ def render_dashboard_overview() -> None:
                     )
                     st.rerun()
 
+    with st.expander("Portfolio activity"):
+        render_kpi_row(
+            [
+                {
+                    "label": "Applications",
+                    "value": total_tracked,
+                    "meta": f"{len(submitted_apps)} submitted · {len(catalog)} in catalog",
+                    "accent": "indigo",
+                },
+                {
+                    "label": "Completed audited evaluations",
+                    "value": metrics["evaluated_completed_applications"],
+                    "meta": (
+                        f"{failed_excluded} failed run(s) excluded"
+                        if failed_excluded
+                        else "Latest completed audit run per case"
+                    ),
+                    "accent": "teal",
+                },
+                {
+                    "label": "Awaiting review",
+                    "value": pending_human,
+                    "meta": f"{review_metrics['pending_reviews']} awaiting claim · {review_metrics['in_progress']} active",
+                    "accent": "amber",
+                },
+                {
+                    "label": "Human approvals",
+                    "value": human_approved,
+                    "meta": f"{ai_approved} AI recommended approve",
+                    "accent": "coral" if failed_excluded > 0 else "teal",
+                },
+            ]
+        )
+
+        render_section_heading(
+            "Application pipeline",
+            f"{total_tracked} tracked applications",
+        )
+        render_pipeline_visual(
+            [
+                {
+                    "label": "Awaiting Eval",
+                    "count": stage_counts["awaiting_run"],
+                    "color": tokens["muted"],
+                },
+                {
+                    "label": "Attention",
+                    "count": stage_counts["incomplete_or_failed"],
+                    "color": tokens["coral"],
+                },
+                {
+                    "label": "In Review",
+                    "count": stage_counts["manual_review"],
+                    "color": tokens["amber"],
+                },
+                {
+                    "label": "AI Approve",
+                    "count": stage_counts["ai_approved"],
+                    "color": tokens["teal"],
+                },
+                {
+                    "label": "Finalized",
+                    "count": stage_counts["human_finalized"],
+                    "color": tokens["primary"],
+                },
+            ]
+        )
+        st.caption(
+            f"Human Decisions Recorded: {human_approved} Approved · {review_metrics['rejected_by_underwriter']} Rejected · "
+            f"Avg Pipeline Latency: {audit_sum['avg_latency_ms']:.1f} ms"
+        )
+        if api_mode and all_threads:
+            interrupted_cnt = sum(
+                1
+                for t in all_threads
+                if str(t.get("workflow_status", "")).lower() == "awaiting_human_review"
+            )
+            completed_wf_cnt = sum(
+                1
+                for t in all_threads
+                if str(t.get("workflow_status", "")).lower()
+                in {"completed", "human_reviewed"}
+            )
+            failed_wf_cnt = sum(
+                1
+                for t in all_threads
+                if str(t.get("workflow_status", "")).lower() == "failed"
+            )
+            st.caption(
+                f"LangGraph Workflows: {len(all_threads)} thread(s) · "
+                f"{interrupted_cnt} interrupted awaiting human review · "
+                f"{completed_wf_cnt} completed · {failed_wf_cnt} failed/recoverable"
+            )
+
 
 def render_applications_directory_view() -> None:
     """Render filterable applications registry backed by SQLite & catalog."""
+    auth_user = get_authenticated_ui_user()
+    active_role = auth_user.role if auth_user is not None else None
     render_page_header(
         "Workspace",
         "Applications",
@@ -1114,9 +1123,9 @@ def render_applications_directory_view() -> None:
                 st.rerun()
         with btn_rev:
             if st.button("Human Review", key="apps_go_review", width="stretch"):
-                navigate_to(
-                    "Underwriter Review Queue",
-                    applicant_id=target_id,
+                navigate_to_case_review(
+                    active_role,
+                    target_id,
                     run_id=target_run_id,
                     thread_id=target_thread_id,
                 )
@@ -1275,6 +1284,10 @@ def render_application_details_view(
         history = get_applicant_run_history(chosen_id)
 
     latest_run = history[0] if history else None
+    if thread_state is not None:
+        case_summary.update(workflow_execution_summary(thread_state))
+    elif latest_run is not None:
+        case_summary.setdefault("pipeline_status", latest_run.get("pipeline_status"))
     if latest_run is None and thread_state is not None:
         wf_ctx = _context_from_workflow_state(thread_state)
         latest_run = workflow_ctx_to_run_record(
@@ -1302,6 +1315,15 @@ def render_application_details_view(
     can_initiate = active_role is not None and check_permission(
         active_role, Permission.UNDERWRITING_INITIATE
     )
+    provenance_issue = False
+    if api_mode and data.get("source") == "synthetic" and latest_run is None:
+        try:
+            provenance_issue = any(
+                row.get("integrity_status") in {"UNRECOGNIZED", "UNSAFE", "MISSING"}
+                for row in client.list_documents(chosen_id)
+            )
+        except ApiClientError:
+            provenance_issue = True
     if latest_doc_pkg:
         found_c = len(latest_doc_pkg.get("documents_found", []))
         miss_c = len(latest_doc_pkg.get("documents_missing", []))
@@ -1310,7 +1332,11 @@ def render_application_details_view(
             doc_summary_str = f"{found_c} Processed · {uninc_c} Supplementary Pending"
         else:
             doc_summary_str = (
-                f"{found_c} Processed (Complete)"
+                (
+                    f"{found_c} Processed · Required categories present"
+                    if latest_doc_pkg.get("required_categories_present")
+                    else f"{found_c} Processed"
+                )
                 if miss_c == 0
                 else f"{found_c} Processed · {miss_c} Missing"
             )
@@ -1332,7 +1358,11 @@ def render_application_details_view(
         doc_summary_str = "Not Uploaded / Missing"
 
     # Determine single clear contextual next action
-    if latest_run is None and can_initiate:
+    if provenance_issue:
+        doc_summary_str = "Authorized provenance verification required"
+        next_label = "View Document Inventory"
+        next_action = "GOTO_DOCS"
+    elif latest_run is None and can_initiate:
         next_label = "Run Underwriting"
         next_action = "RUN_PIPELINE"
     elif latest_run is None:
@@ -1484,7 +1514,12 @@ def render_application_details_view(
             except ApiClientError as exc:
                 render_alert_box("Recovery Failed", exc.message, variant="danger")
 
-    # 6 Coherent Workspace Sections
+    requested_tab = st.session_state.pop("_ui_case_default_tab", None)
+    default_tab = (
+        requested_tab[1]
+        if requested_tab and requested_tab[0] == chosen_id
+        else "Overview"
+    )
     t_over, t_prof, t_docs, t_uw, t_rev, t_act = st.tabs(
         [
             "Overview",
@@ -1493,7 +1528,8 @@ def render_application_details_view(
             "Underwriting",
             "Human Review",
             "Activity",
-        ]
+        ],
+        default=default_tab,
     )
 
     with t_over:
@@ -1788,8 +1824,16 @@ def render_application_details_view(
                 "No Underwriting Run Recorded",
                 "Run automated underwriting to compute policy eligibility, credit risk, and anomaly checks.",
             )
-            if can_initiate and st.button(
-                "Run Underwriting Now", key="details_run_now", type="primary"
+            if provenance_issue:
+                st.warning(
+                    "An authorized operator must verify catalogue document provenance before evaluation."
+                )
+            if (
+                can_initiate
+                and not provenance_issue
+                and st.button(
+                    "Run Underwriting Now", key="details_run_now", type="primary"
+                )
             ):
                 if api_mode:
                     docs_avail = bool(data.get("uploaded_files"))
@@ -1921,7 +1965,9 @@ def render_application_details_view(
                                 else:
                                     st.error(ret_res["error"])
                     with c_ret2:
-                        if st.button(
+                        if can_role_access_page(
+                            active_role, "New Application"
+                        ) and st.button(
                             "Upload Updated Documents in Intake Wizard",
                             key=f"details_btn_upload_new_docs_{chosen_id}",
                             width="stretch",
@@ -1982,8 +2028,18 @@ def render_application_details_view(
         if not history:
             render_empty_state(
                 "No Pipeline Runs Recorded",
-                "No underwriting runs exist in the audit ledger for this application yet.",
+                "The append-only run ledger has no entry for this case yet. Checkpoint evaluations remain available in the workflow timeline.",
             )
+            if thread_state and st.button(
+                "Open Workflow Timeline", key="details_open_workflow_timeline"
+            ):
+                st.session_state["_ui_show_workflow_timeline"] = chosen_id
+                navigate_to(
+                    "Underwriting Results",
+                    applicant_id=chosen_id,
+                    thread_id=active_thread_id,
+                )
+                st.rerun()
             return
 
         render_banking_table(
@@ -2320,8 +2376,43 @@ def render_audit_history_view() -> None:
         if not runs:
             render_empty_state(
                 "No Audited Runs",
-                "No AI underwriting runs match the active filters.",
+                "No completed audit runs match these filters. Checkpoint-backed evaluations can be inspected while human review is pending.",
             )
+            if api_mode:
+                try:
+                    candidates = [
+                        row
+                        for row in (client.list_threads(limit=100).get("threads") or [])
+                        if row.get("workflow_status")
+                        in {
+                            "awaiting_human_review",
+                            "awaiting_additional_information",
+                            "escalated",
+                        }
+                        and (
+                            not f_app
+                            or str(row.get("application_id", "")).startswith(f_app)
+                        )
+                    ]
+                except ApiClientError:
+                    candidates = []
+                pending = _index_latest_threads(candidates)
+                if pending:
+                    aid = st.selectbox(
+                        "Checkpoint-backed application",
+                        list(pending),
+                        key="audit_pending_application",
+                    )
+                    if st.button(
+                        "Open Workflow Timeline", key="audit_open_workflow_timeline"
+                    ):
+                        st.session_state["_ui_show_workflow_timeline"] = aid
+                        navigate_to(
+                            "Underwriting Results",
+                            applicant_id=aid,
+                            thread_id=pending[aid]["thread_id"],
+                        )
+                        st.rerun()
             return
 
         st.caption(f"Showing {len(runs)} audited pipeline run(s)")

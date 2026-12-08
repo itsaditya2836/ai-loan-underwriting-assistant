@@ -21,6 +21,7 @@ from app.decision.decision_agent import (
     DecisionReasoningAgent as CoreDecisionReasoningAgent,
 )
 from app.decision.policy import DecisionPolicy
+from app.document_processing.verification_status import assess_document_verification
 from app.eligibility.evaluator import EligibilityEvaluator
 from app.eligibility.policy import EligibilityPolicy
 from app.schemas import (
@@ -354,7 +355,9 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             EligibilityResult.model_validate(existing_elig_raw)
             if existing_elig_raw is not None
             else (
-                self.eligibility_evaluator.evaluate(applicant)
+                self.eligibility_evaluator.evaluate_applicant(
+                    applicant, profile_only=True
+                )
                 if applicant is not None
                 else None
             )
@@ -394,13 +397,6 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             }
             for fname, ef in sorted(orphan_fields.items())
         ]
-        if orphan_field_records:
-            pkg_view.ambiguous_fields = dict(pkg_view.ambiguous_fields)
-            pkg_view.ambiguous_fields["__unmatched_source_documents__"] = (
-                orphan_field_records
-            )
-            pkg_view.is_complete = False
-
         # Respect failure/missing telemetry for eligibility when workflow financial_analysis failed
         if (
             "financial_analysis" in failed_specialists
@@ -436,6 +432,15 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             applicant_id=applicant_id,
             orchestration_status=orch_status,
             document_result=pkg_view if doc_state.document_references else None,
+            document_verification_status=assess_document_verification(
+                pkg_view, ver_state
+            ),
+            verification_discrepancies=sorted(
+                {
+                    str(item.get("field_id") or "cross_source")
+                    for item in ver_state.discrepancies
+                }
+            ),
             eligibility_result=eligibility_result,
             risk_result=(
                 None

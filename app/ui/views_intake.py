@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import streamlit as st
 
 from app.auth.permissions import Permission, check_permission
+from app.document_processing.security import DEFAULT_MAX_FILE_SIZE_MIB
 from app.review.service import get_case_review_summary
 from app.schemas.review import ReviewStatus
 from app.ui.api_client import (
@@ -27,6 +28,7 @@ from app.ui.components import (
 from app.ui.services import (
     CANONICAL_DOCUMENT_CATEGORIES,
     EMPLOYMENT_TYPE_OPTIONS,
+    dossier_allows_supplementary_upload,
     expected_documents_for_employment,
     generate_applicant_reference,
     get_applicant_record,
@@ -74,10 +76,10 @@ def _validate_step1_fields(applicant_id: str, name: str, age: int) -> List[str]:
     errors: List[str] = []
     clean_id = applicant_id.strip()
     if not clean_id:
-        errors.append("Applicant Reference ID is required.")
+        errors.append("Application ID is required.")
     elif not re.fullmatch(r"[A-Za-z0-9_-]{3,40}", clean_id):
         errors.append(
-            "Applicant Reference ID must be 3–40 alphanumeric, hyphen, or underscore characters."
+            "Application ID must be 3–40 alphanumeric, hyphen, or underscore characters."
         )
     if not name.strip():
         errors.append("Applicant Full Name is required.")
@@ -88,21 +90,6 @@ def _validate_step1_fields(applicant_id: str, name: str, age: int) -> List[str]:
 
 _ESCALATED_REVIEW_STATUSES = frozenset(
     {"ADDITIONAL_INFO_REQUESTED", "INVESTIGATION_REQUIRED"}
-)
-_ESCALATED_WORKFLOW_STATUSES = frozenset(
-    {"escalated", "awaiting_additional_information"}
-)
-_ACTIVE_LOCKED_WORKFLOW_STATUSES = frozenset(
-    {
-        "created",
-        "intake_complete",
-        "evaluating",
-        "partial_complete",
-        "awaiting_human_review",
-        "resuming",
-        "recovering",
-        "running",
-    }
 )
 _FINALIZED_WORKFLOW_STATUSES = frozenset(
     {"human_reviewed", "approved", "rejected", "corrected", "completed"}
@@ -144,17 +131,14 @@ def _inspect_api_applicant_context(
         rev_status = str(latest_thread.get("human_review_status") or "").strip().upper()
         ctx["workflow_status"] = wf_status
         ctx["human_review_status"] = rev_status
-        if (
-            wf_status in _ESCALATED_WORKFLOW_STATUSES
-            or rev_status in _ESCALATED_REVIEW_STATUSES
-        ):
+        if dossier_allows_supplementary_upload(latest_thread):
             ctx["is_escalated"] = True
         elif wf_status in _FINALIZED_WORKFLOW_STATUSES or rev_status in {
             "APPROVED",
             "REJECTED",
         }:
             ctx["is_finalized"] = True
-        elif wf_status in _ACTIVE_LOCKED_WORKFLOW_STATUSES:
+        else:
             ctx["is_active_locked"] = True
 
     if active_role is not None and (
@@ -169,7 +153,7 @@ def _inspect_api_applicant_context(
                 sum_rev_st = str(case_rev.get("human_review_status") or "").upper()
                 if sum_rev_st and not ctx["human_review_status"]:
                     ctx["human_review_status"] = sum_rev_st
-                if sum_rev_st in _ESCALATED_REVIEW_STATUSES and not ctx["is_finalized"]:
+                if sum_rev_st in _ESCALATED_REVIEW_STATUSES and ctx["is_escalated"]:
                     ctx["exists"] = True
                     ctx["is_escalated"] = True
                     ctx["is_active_locked"] = False
@@ -379,7 +363,7 @@ def render_new_application_view() -> None:
             render_alert_box(
                 f"Existing Dossier Locked ({draft_app_id} — {lock_state})",
                 "This application currently has an active or finalized workflow and cannot be recreated or overwritten. "
-                "Generate a new Applicant Reference ID to submit a new application.",
+                "Generate a new Application ID to submit a new application.",
                 variant="warning",
             )
             if st.button(
@@ -389,6 +373,11 @@ def render_new_application_view() -> None:
                 clear_intake_after_submission(generate_applicant_reference())
                 st.session_state.pop("_ui_intake_conflict_app_id", None)
                 st.rerun()
+            if st.button("Open Case Workspace", key="intake_open_locked_case"):
+                navigate_to("Application Details", applicant_id=draft_app_id)
+                st.rerun()
+            if current_step > 1:
+                return
     elif not api_mode:
         existing_rec = get_applicant_record(draft_app_id)
         if existing_rec:
@@ -417,10 +406,10 @@ def render_new_application_view() -> None:
             ref_col1, ref_col2 = st.columns([3.2, 1.1], vertical_alignment="bottom")
             with ref_col1:
                 applicant_id = st.text_input(
-                    "Applicant Reference ID *",
+                    "Application ID *",
                     value=str(draft.get("applicant_id", "")),
                     key="intake_field_applicant_id",
-                    help="Unique alphanumeric reference (3–40 chars). Automatically generated or user-specified.",
+                    help="Internal case ID assigned by the loan officer. You can use the suggested ID or enter your own.",
                 )
             with ref_col2:
                 if st.button(
@@ -680,6 +669,7 @@ def render_new_application_view() -> None:
                 "**Required Categories:** "
                 + " · ".join(f"`{d}`" for d in expected_docs)
             )
+            st.caption(f"Use PDFs issued for applicant reference {draft_app_id}.")
 
             u_col1, u_col2 = st.columns([1.1, 2.2], vertical_alignment="top")
             with u_col1:
@@ -690,13 +680,14 @@ def render_new_application_view() -> None:
                     key="intake_upload_category_tag",
                     help="Keep 'auto' to rely on automated content classification, or tag an explicit category.",
                 )
-            with u_col2:
+            with u_col2, st.container(key="intake_pdf_dropzone"):
                 upload_counter = int(st.session_state.get(STATE_UPLOAD_COUNTER, 0))
                 uploaded_widgets = st.file_uploader(
-                    "Upload Supporting PDFs (Max 25 MB per file)",
+                    f"Upload Supporting PDFs (Max {DEFAULT_MAX_FILE_SIZE_MIB} MiB per file)",
                     type=["pdf"],
                     accept_multiple_files=True,
                     key=f"intake_pdf_uploader_{upload_counter}",
+                    max_upload_size=DEFAULT_MAX_FILE_SIZE_MIB,
                 )
 
             if uploaded_widgets:
@@ -807,7 +798,7 @@ def render_new_application_view() -> None:
                             st.session_state[STATE_UPLOAD_COUNTER] = upload_counter + 1
                             st.rerun()
 
-                    sig = upload_signature_key(staged)
+                    sig = (draft_app_id, upload_signature_key(staged))
                     preview_cache = st.session_state.get(STATE_DOC_PREVIEW_CACHE, {})
                     if run_preview_btn:
                         if sig not in preview_cache:
@@ -911,7 +902,7 @@ def render_new_application_view() -> None:
             m_exp = draft.get("monthly_expenses")
             render_kv_grid(
                 [
-                    ("Applicant Reference ID", str(draft.get("applicant_id", ""))),
+                    ("Application ID", str(draft.get("applicant_id", ""))),
                     ("Full Name", str(draft.get("name", ""))),
                     ("Age", f"{draft.get('age', '')} yrs"),
                     ("Employment Type", str(draft.get("employment_type", ""))),
@@ -983,6 +974,9 @@ def render_new_application_view() -> None:
             bool(schema_errors)
             or has_invalid_staged
             or role_blocked
+            or bool(
+                api_case_ctx.get("is_active_locked") or api_case_ctx.get("is_finalized")
+            )
             or not confirmed_submit
             or st.session_state.get(STATE_SUBMISSION_IN_PROGRESS, False)
         )

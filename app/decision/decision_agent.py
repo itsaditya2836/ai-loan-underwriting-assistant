@@ -135,7 +135,9 @@ class DecisionReasoningAgent:
             analysis.agent_statuses, "document_agent", "DocumentIntakeAgent"
         )
         missing_docs = self.rules_engine._get_missing_docs(doc_res, anom_res)
-        if doc_res is None:
+        if analysis.document_verification_status:
+            doc_ver_status = analysis.document_verification_status
+        elif doc_res is None:
             doc_ver_status = (
                 "FAILED"
                 if doc_st and doc_st.status == AgentStatus.FAILED

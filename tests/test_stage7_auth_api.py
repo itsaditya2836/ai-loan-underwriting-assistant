@@ -613,6 +613,15 @@ class TestAPIEndpoints:
             headers=self._auth_header(admin_token),
         )
         assert resp.status_code == 200
+        summary_response = client.get(
+            "/api/v1/audit/runs?limit=5&summary=true",
+            headers=self._auth_header(admin_token),
+        )
+        assert summary_response.status_code == 200
+        rows = resp.json()
+        summaries = summary_response.json()
+        assert [row["run_id"] for row in rows] == [row["run_id"] for row in summaries]
+        assert all("details_snapshot" not in row for row in summaries)
 
     def test_review_queue_rbac(self):
         """Loan officers should not access the review queue."""

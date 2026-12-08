@@ -29,16 +29,16 @@ NAV_PAGES: tuple[str, ...] = (
 )
 
 NAV_SIDEBAR_LABELS: Dict[str, str] = {
-    "Dashboard": ":material/space_dashboard: Workspace · Overview",
-    "Applications": ":material/folder_open: Workspace · Applications",
-    "Application Details": ":material/work_outline: Workspace · App Workspace",
-    "New Application": ":material/edit_document: Workspace · New Intake",
-    "Document Review": ":material/fact_check: Processing · Doc Verification",
-    "Underwriting Results": ":material/analytics: Processing · Underwriting",
-    "Underwriter Review Queue": ":material/gavel: Decisions · Human Review",
-    "Portfolio": ":material/monitoring: Portfolio · Performance",
-    "Audit History": ":material/history: Records · Audit Trail",
-    "Controls & Administration": ":material/admin_panel_settings: Controls · Administration",
+    "Dashboard": ":material/space_dashboard: Overview",
+    "Applications": ":material/folder_open: Applications",
+    "Application Details": ":material/work_outline: Case workspace",
+    "New Application": ":material/edit_document: New application",
+    "Document Review": ":material/fact_check: Document review",
+    "Underwriting Results": ":material/analytics: Underwriting results",
+    "Underwriter Review Queue": ":material/gavel: Review queue",
+    "Portfolio": ":material/monitoring: Portfolio",
+    "Audit History": ":material/history: Audit history",
+    "Controls & Administration": ":material/admin_panel_settings: Administration",
 }
 
 STATE_UI_THEME = "ui_theme"
@@ -110,7 +110,7 @@ def format_sidebar_nav_option(page: str, role: Optional[Any] = None) -> str:
     """Render clean grouped navigation labels with role-restriction hints."""
     base = NAV_SIDEBAR_LABELS.get(page, page)
     if not can_role_access_page(role, page):
-        return f"{base} [Restricted]"
+        return f"{base} · Restricted"
     return base
 
 
@@ -222,6 +222,33 @@ def navigate_to(
 def queue_wizard_step(step: int) -> None:
     """Queue intake wizard step change before next rerun."""
     st.session_state[STATE_PENDING_WIZARD_STEP] = max(1, min(4, int(step)))
+
+
+def navigate_to_case_tab(
+    applicant_id: str,
+    tab: str,
+    *,
+    run_id: Optional[str] = None,
+    thread_id: Optional[str] = None,
+) -> None:
+    """Open a specific authorized tab for the selected case."""
+    st.session_state["_ui_case_default_tab"] = (applicant_id, tab)
+    navigate_to("Application Details", applicant_id, run_id, thread_id)
+
+
+def navigate_to_case_review(
+    role: Optional[Any],
+    applicant_id: str,
+    *,
+    run_id: Optional[str] = None,
+    thread_id: Optional[str] = None,
+) -> None:
+    if can_role_access_page(role, "Underwriter Review Queue"):
+        navigate_to("Underwriter Review Queue", applicant_id, run_id, thread_id)
+    else:
+        navigate_to_case_tab(
+            applicant_id, "Human Review", run_id=run_id, thread_id=thread_id
+        )
 
 
 def apply_pending_state_transitions(available_app_ids: List[str]) -> None:

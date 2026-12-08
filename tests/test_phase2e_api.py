@@ -36,7 +36,7 @@ from app.orchestration.legacy_projection import project_case_state_to_audit_run
 from app.orchestration.service import UnderwritingWorkflowService
 from app.schemas.applicant import Applicant
 from config.settings import Settings, get_settings
-from tests.dossier_fixtures import enroll_fixture_dossiers
+from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -1993,13 +1993,7 @@ def test_c2d_verification_status_semantics_across_all_outcomes(tmp_path: Path):
 
         # 3. Missing required document(s) -> INCOMPLETE
         inc_dir = docs_root / "APP-C2D-INC"
-        inc_dir.mkdir(parents=True, exist_ok=True)
-        for fname in (
-            "loan_application.pdf",
-            "identity_proof.pdf",
-            "bank_statement.pdf",
-        ):
-            shutil.copy2(sample_docs / fname, inc_dir / fname)
+        copy_dossier_with_reference(sample_docs, inc_dir, omit=("salary_slip.pdf",))
         enroll_fixture_dossiers(inc_dir)
         _create_harish_applicant("APP-C2D-INC")
         r_inc = client.post(

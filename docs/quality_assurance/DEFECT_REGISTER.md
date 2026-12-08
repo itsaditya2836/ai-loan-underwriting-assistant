@@ -68,3 +68,23 @@ Isolated evidence is under `/tmp/phase5-recovery.fgB3Yn`. The main reproductions
 | P5-36 | Medium | A repeated OCR call returned cached output without closing its normalized image. | Image cleanup runs on cache hits, ordinary processing and failures. The regression checks closure, per-page telemetry, DPI scoping and the original input’s ownership. |
 
 Focused before-fix evidence is under `/tmp/phase5-closure.QGCu6I` in `closure-recovery-before.log`, `session-recovery.log`, `linked-before.log` and `breadth-before.log`.
+
+## Loan Officer manual acceptance remediation
+
+| ID | Severity | Reproduction and cause | Correction and verification |
+| --- | --- | --- | --- |
+| P5-37 | High | Four PDFs contained the wizard-generated reference but the extractor expected `APP0001`-style values. | Context-bound parsing supports historical, generated, fallback and explicitly labelled custom references. The original copied PDFs pass the connected regression. Invalid, ambiguous and mismatched input remains visible. |
+| P5-38 | High | Category coverage, extraction lifecycle and verification were used interchangeably. Results could show `CONSISTENT` while the stored decision was `INCOMPLETE`, or hide a real discrepancy in the stored decision. | Explicit evidence findings govern completeness and a shared assessment governs status. Connected tests cover complete, incomplete, unverified, unavailable, contradictory and authorized human-verified cases. |
+| P5-39 | High | Connected fallback used an assumed-document rule to screen an applicant profile. | Connected profile screening omits that rule and carries an explicit scope. Missing documentary evidence and genuine discrepancies still block applicable recommendations. Financial thresholds are unchanged. |
+| P5-40 | Medium | A repeated generic safeguard omitted the failed predicate and relevant filenames. | Results show a concise safeguard with expandable safe details for missing, conflicting or unusable evidence. Connected tests verify genuine triggers and omit raw mismatched references from conflict output. |
+| P5-41 | Medium | Results and Case Workspace showed “Not Run” for an executed checkpoint awaiting review. | Execution status uses workflow state and available specialist evidence. Safari and connected AppTest show “Awaiting human review.” |
+| P5-42 | Medium | An empty completed-run ledger did not explain paused evaluations or link to their evidence. | Overview labels the completed audit KPI. Audit Trail and Case Workspace link to scoped checkpoint timelines. Verified in Safari. |
+| P5-43 | Medium | Upload and submission controls were available in the UI for a locked original dossier. | Document Review shows the restriction. Intake removes locked-dossier upload and submit controls and offers Case Workspace or new intake. Authorized supplementary and recovery routes retain their existing gates. |
+| P5-44 | Medium | Supporting Documents displayed conflicting 25 MB and 200 MB limits. | The widget and both validation paths use 25 MiB. AppTest verifies the widget limit and connected upload tests exercise one byte below, exactly at and one byte above it. |
+| P5-45 | Low | Officer review buttons linked into the restricted Checker queue. | Officer buttons open the case’s read-only Human Review tab. Underwriter, Supervisor and Administrator routes follow existing permissions. Verified with all four roles in AppTest and the Officer path in Safari. |
+| P5-46 | Low | A narrow metric truncated verification text. Inventory columns had poor scroll affordance and status words broke in dark mode. | Results use responsive text cards. Inventory headers wrap and the table provides a labelled, keyboard-focusable scrolling region. |
+| P5-47 | Medium | A preview keyed by attachments alone could carry metadata from a previous draft reference. Document Review could choose the most recent cached preview from any case. | Both entry points scope previews to the exact application and staged file signature. |
+| P5-48 | Medium | Catalogue PDFs could appear evaluable even when their manifest was absent. | Results and Case Workspace withhold evaluation for unverified on-disk catalogue files, with a link to the inventory from Case Workspace. The backend provenance requirement still applies. |
+| P5-49 | Low | Two correctly calculated DTI values appeared under indistinguishable labels. | Results label existing-obligation eligibility DTI and financial analysis DTI including the proposed installment. |
+
+[Reproductions, case outcomes and verification](../reports/ui/loan-officer-manual-acceptance-remediation-2026-12-08.md)

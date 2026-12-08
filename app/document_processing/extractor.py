@@ -15,6 +15,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.document_processing.applicant_reference import (
+    SYNTHETIC_ACCOUNT,
+    document_applicant_references,
+)
 from app.document_processing.pdf_reader import PageContent
 from app.document_processing.security import mask_identifier
 from app.document_processing.validation import (
@@ -32,7 +36,7 @@ from app.utils.helpers import get_logger
 
 logger = get_logger(__name__)
 
-SENSITIVE_MASKED_FIELDS = {"account_number", "id_ref"}
+SENSITIVE_MASKED_FIELDS = {"account_number", "applicant_id", "id_ref"}
 
 
 @dataclass
@@ -412,7 +416,11 @@ class _FieldCollector:
                     "page_number": page_num,
                     "extraction_method": method,
                     "evidence": evidence,
-                    "validation_message": f"Conflicting values detected for '{field_name}': {values}",
+                    "validation_message": (
+                        "Multiple different applicant references were found"
+                        if field_name == "applicant_id"
+                        else f"Conflicting values detected for '{field_name}': {values}"
+                    ),
                 }
                 self.usable.pop(field_name, None)
                 for alias in aliases:
@@ -726,6 +734,19 @@ class DocumentExtractor:
         page_scanned: bool,
     ) -> None:
         method = "regex_ocr" if page_scanned else "regex_digital"
+        for candidate, evidence, specificity in document_applicant_references(
+            text, document_type
+        ):
+            collector.record(
+                "applicant_id",
+                candidate,
+                evidence,
+                page_number=page_number,
+                extraction_method=(
+                    "generic_fallback" if specificity == "weak_context" else method
+                ),
+                label_specificity=specificity,
+            )
         if document_type == "loan_application":
             self._extract_loan_application(collector, text, page_number, method)
         elif document_type in ("identity_proof", "identity_verification"):
@@ -742,8 +763,6 @@ class DocumentExtractor:
             self._extract_bank_statement(
                 collector, text, page_number, method, page_scanned
             )
-        else:
-            self._extract_generic(collector, text, page_number)
 
     # -------------------------------------------------------------------------
     # Document Specific Extractors
@@ -752,18 +771,6 @@ class DocumentExtractor:
     def _extract_loan_application(
         self, collector: _FieldCollector, text: str, page_num: int, method: str
     ) -> None:
-        m_id = re.search(r"Applicant ID[:\s]+(APP\d{4})", text, re.IGNORECASE)
-        if not m_id:
-            m_id = re.search(r"APP-REQ-(APP\d{4})-", text)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
-            )
-
         val, ev, spec = find_label_value(
             text, [r"Full Name", r"Applicant Name"], ["Gender", "Age", "City"]
         )
@@ -1087,18 +1094,6 @@ class DocumentExtractor:
     def _extract_identity_proof(
         self, collector: _FieldCollector, text: str, page_num: int, method: str
     ) -> None:
-        m_id = re.search(r"Applicant ID[:\s]+(APP\d{4})", text, re.IGNORECASE)
-        if not m_id:
-            m_id = re.search(r"SYN-ID-(APP\d{4})-", text)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
-            )
-
         val, ev, spec = find_label_value(
             text,
             [r"Full Legal Name", r"Legal Name", r"Full Name"],
@@ -1220,16 +1215,6 @@ class DocumentExtractor:
     def _extract_address_proof(
         self, collector: _FieldCollector, text: str, page_num: int, method: str
     ) -> None:
-        m_id = re.search(r"Applicant ID[:\s]+(APP\d{4})", text, re.IGNORECASE)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
-            )
-
         val_name, ev_name, spec_name = find_label_value(
             text,
             [r"Full Name", r"Applicant Name", r"Account Holder", r"Consumer Name"],
@@ -1292,16 +1277,6 @@ class DocumentExtractor:
                 page_number=page_num,
                 extraction_method=method,
                 label_specificity=spec,
-            )
-
-        m_id = re.search(r"Identifier[:\s]+(?:EMP-)?(APP\d{4})", text, re.IGNORECASE)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
             )
 
         # Employer Name: explicit label OR line immediately preceding PAYSLIP header
@@ -1414,16 +1389,6 @@ class DocumentExtractor:
                 label_specificity=spec,
             )
 
-        m_id = re.search(r"Identifier[:\s]+(?:EMP-)?(APP\d{4})", text, re.IGNORECASE)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
-            )
-
         lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
         for idx, line in enumerate(lines[:10]):
             if "MONTHLY INCOME & REVENUE STATEMENT" in line.upper():
@@ -1493,20 +1458,6 @@ class DocumentExtractor:
     def _extract_employment_proof(
         self, collector: _FieldCollector, text: str, page_num: int, method: str
     ) -> None:
-        m_id = re.search(r"Applicant ID[:\s]+(APP\d{4})", text, re.IGNORECASE)
-        if not m_id:
-            m_id = re.search(
-                r"Employee (?:ID|Code)[:\s]+(?:EMP-)?(APP\d{4})", text, re.IGNORECASE
-            )
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1).upper(),
-                m_id.group(0).strip(),
-                page_number=page_num,
-                extraction_method=method,
-            )
-
         val_name, ev_name, spec_name = find_label_value(
             text,
             [r"Employee Name", r"Full Name", r"Name"],
@@ -1591,19 +1542,12 @@ class DocumentExtractor:
                 label_specificity=spec,
             )
 
-        m_acc = re.search(r"(SYN-ACC-\d+-(APP\d{4})-\d+)", text, re.IGNORECASE)
+        m_acc = SYNTHETIC_ACCOUNT.search(text)
         if m_acc:
             collector.record(
                 "account_number",
                 m_acc.group(1),
                 f"Account Number: {mask_identifier(m_acc.group(1))}",
-                page_number=page_num,
-                extraction_method=method,
-            )
-            collector.record(
-                "applicant_id",
-                m_acc.group(2).upper(),
-                m_acc.group(2).upper(),
                 page_number=page_num,
                 extraction_method=method,
             )
@@ -1773,20 +1717,6 @@ class DocumentExtractor:
                 page_number=page_num,
                 extraction_method=table_method,
                 label_specificity="table_column",
-            )
-
-    def _extract_generic(
-        self, collector: _FieldCollector, text: str, page_num: int
-    ) -> None:
-        m_id = re.search(r"\b(APP\d{4})\b", text)
-        if m_id:
-            collector.record(
-                "applicant_id",
-                m_id.group(1),
-                m_id.group(0),
-                page_number=page_num,
-                extraction_method="generic_fallback",
-                label_specificity="weak_context",
             )
 
 

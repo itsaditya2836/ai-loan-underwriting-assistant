@@ -9,10 +9,10 @@ LLM interpretations as deterministic/human-verified facts.
 from __future__ import annotations
 
 import os
-import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.agents.base import reconstruct_document_package_from_state
 from app.agents.verification_agent import _AUTHORIZED_HUMAN_VERIFICATION_ROLES
 from app.database.audit import (
     _build_masked_details_snapshot,
@@ -25,6 +25,10 @@ from app.database.reviews import (
     get_human_review_by_id,
     get_latest_review_for_run,
     insert_human_review_event,
+)
+from app.document_processing.verification_status import (
+    assess_document_verification,
+    deterministic_verification_statuses,
 )
 from app.orchestration.langgraph_state import scrub_and_mask_sensitive_text
 from app.schemas import (
@@ -201,21 +205,22 @@ def _build_masked_document_package(
         else:
             proc_status = "completed"
 
+    package, _ = reconstruct_document_package_from_state(
+        case_state.identity.applicant_id, docs_state
+    )
     return DocumentPackageResult(
         applicant_id=case_state.identity.applicant_id,
         package_dir=f"langgraph://{case_state.identity.application_id}",
         documents_found=docs_found,
         documents_missing=list(docs_state.documents_missing),
-        expected_documents=[],
-        is_complete=not bool(docs_state.documents_missing),
+        expected_documents=package.expected_documents,
+        is_complete=package.is_complete and not case_state.verification.discrepancies,
+        missing_critical_fields=package.missing_critical_fields,
         processing_status=proc_status,
         all_extracted_fields=masked_all_fields,
         is_reconstructed=True,
         reconstruction_source="langgraph_projection",
     )
-
-
-_DET_FINDING_STATUS_RE = re.compile(r"^\[DETERMINISTIC\s*\|\s*([A-Z_]+)\]")
 
 
 def _derive_document_verification_status(case_state: LoanCaseState) -> str:
@@ -227,70 +232,12 @@ def _derive_document_verification_status(case_state: LoanCaseState) -> str:
         else ""
     )
 
-    docs_state = case_state.documents
     ver_state = case_state.verification
-    ext_val = docs_state.extraction_validation_results or {}
-    proc_errs = [str(e).lower() for e in (ext_val.get("processing_errors") or [])]
-
-    det_statuses: List[str] = []
-    for entry in ver_state.verification_findings:
-        m = _DET_FINDING_STATUS_RE.match(str(entry).strip())
-        if m:
-            det_statuses.append(m.group(1).strip().upper())
-
-    # 1. Cross-source discrepancies / field conflicts fail loudly as CONFLICT
-    if (
-        ver_state.discrepancies
-        or any(st == "INCONSISTENT" for st in det_statuses)
-        or bool(ext_val.get("field_conflicts"))
-    ):
-        return "CONFLICT"
-
-    # 2. OCR failures, unreadable packages, or unavailable evidence -> UNAVAILABLE
-    has_ocr_or_read_failure = (
-        docs_state.processing_status in ("failed", "unavailable")
-        or docs_state.status
-        in (AgentLifecycleStatus.FAILED, AgentLifecycleStatus.SKIPPED)
-        or existing_dec_status in ("FAILED", "UNAVAILABLE")
-        or (
-            int(ext_val.get("failed_pages") or 0) > 0
-            and not docs_state.extracted_fields
-        )
-        or any(
-            tok in err_txt
-            for err_txt in proc_errs
-            for tok in ("ocr", "unreadable", "corrupt", "failed")
-        )
-        or (
-            not docs_state.document_references
-            and not docs_state.extracted_fields
-            and not docs_state.documents_missing
-            and not det_statuses
-        )
-        or (
-            bool(det_statuses)
-            and all(st == "UNAVAILABLE" for st in det_statuses)
-            and not docs_state.documents_missing
-        )
+    det_statuses = deterministic_verification_statuses(ver_state)
+    package, _ = reconstruct_document_package_from_state(
+        case_state.identity.applicant_id, case_state.documents
     )
-    if has_ocr_or_read_failure:
-        return "UNAVAILABLE"
-
-    # 3. Genuine missing required documents always keep status INCOMPLETE
-    if docs_state.documents_missing:
-        return "INCOMPLETE"
-
-    # 4. Extraction validation defects or unclassified files -> UNVERIFIED
-    if (
-        ext_val.get("invalid_fields")
-        or ext_val.get("ambiguous_fields")
-        or ext_val.get("unclassified_documents")
-        or existing_dec_status == "UNVERIFIED"
-        or any(st == "UNVERIFIED" for st in det_statuses)
-    ):
-        return "UNVERIFIED"
-
-    # 5. HUMAN_VERIFIED requires explicit authorized human APPROVE AND complete deterministic verification
+    # Authorized human approval only applies to the current evidence set.
     supp_cutoffs: List[datetime] = []
     if case_state.workflow.last_supplementary_reprocess_at is not None:
         dt_top = case_state.workflow.last_supplementary_reprocess_at
@@ -349,32 +296,20 @@ def _derive_document_verification_status(case_state: LoanCaseState) -> str:
         _is_post_supplementary_approval(ev)
         for ev in case_state.workflow.human_review_events
     )
-    if (
+    human_verified = (
         has_authorized_approval
-        and (
-            bool(ver_state.verified_fields)
-            or any(st == "HUMAN_VERIFIED" for st in det_statuses)
-        )
+        and (bool(ver_state.verified_fields) or "HUMAN_VERIFIED" in det_statuses)
         and not ver_state.unresolved_questions
-        and not any(
-            st in ("CONSISTENT", "INCONSISTENT", "UNVERIFIED", "UNAVAILABLE")
-            for st in det_statuses
+        and not det_statuses.intersection(
+            {"CONSISTENT", "INCONSISTENT", "UNVERIFIED", "UNAVAILABLE"}
         )
-    ):
-        return "HUMAN_VERIFIED"
-
-    # 6. Automated cross-source agreement (including legacy "VERIFIED") -> CONSISTENT
-    if (
-        any(st in ("CONSISTENT", "HUMAN_VERIFIED") for st in det_statuses)
-        or existing_dec_status in ("CONSISTENT", "VERIFIED")
-        or bool(docs_state.document_references)
-    ):
-        return "CONSISTENT"
-
-    if existing_dec_status == "INCOMPLETE":
-        return "INCOMPLETE"
-
-    return "UNVERIFIED"
+    )
+    return assess_document_verification(
+        package,
+        ver_state,
+        human_verified=human_verified,
+        historical_status=existing_dec_status,
+    )
 
 
 def _build_projection_metadata(

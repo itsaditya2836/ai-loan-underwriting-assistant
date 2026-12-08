@@ -528,6 +528,7 @@ class UnderwritingApiClient:
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
         limit: int = 200,
+        summary: bool = False,
     ) -> List[Dict[str, Any]]:
         """List scoped audit underwriting runs."""
         return self._request(
@@ -541,6 +542,7 @@ class UnderwritingApiClient:
                 "start_date": start_date,
                 "end_date": end_date,
                 "limit": limit,
+                "summary": True if summary else None,
             },
         )
 

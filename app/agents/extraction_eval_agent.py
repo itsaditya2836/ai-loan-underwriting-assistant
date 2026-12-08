@@ -184,6 +184,7 @@ class ExtractionEvaluationAgent(BaseHybridAgent):
             manual_fields.append("document_package")
 
         for missing_doc in sorted(doc_state.documents_missing):
+            manual_fields.append(f"document:{missing_doc}")
             findings.append(
                 ExtractionEvaluationFinding(
                     field_id=f"document:{missing_doc}",

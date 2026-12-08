@@ -323,7 +323,8 @@ def test_validation_errors_and_unclassified_survive_reconstruction_and_block_com
     payload = UnderwritingDecisionPayload.model_validate(out.findings)
     assert payload.decision_result is not None
     assert payload.decision_result.recommendation == DecisionOutcome.MANUAL_REVIEW
-    assert payload.decision_result.document_verification_status == "UNVERIFIED"
+    expected_status = "CONFLICT" if override_key == "field_conflicts" else "UNVERIFIED"
+    assert payload.decision_result.document_verification_status == expected_status
     assert (
         payload.ai_recommendation
         == AIUnderwritingRecommendation.RECOMMEND_MANUAL_REVIEW

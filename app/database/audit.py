@@ -157,6 +157,7 @@ def init_audit_table(*, db_path: Optional[str] = None) -> None:
 
 
 _SENSITIVE_FIELD_NAMES = {
+    "applicant_id",
     "id_ref",
     "account_number",
     "pan",

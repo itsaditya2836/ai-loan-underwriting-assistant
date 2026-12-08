@@ -340,6 +340,7 @@ class SafeEligibilitySummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: str
+    assessment_scope: Optional[str] = None
     policy_version: Optional[str] = None
     max_eligible_amount: Optional[float] = None
     dti_ratio: Optional[float] = None
@@ -434,6 +435,8 @@ class SafeDocumentPackageSummary(BaseModel):
 
     processing_status: str = "completed"
     is_complete: bool = False
+    required_categories_present: bool = False
+    missing_critical_fields: List[str] = Field(default_factory=list)
     ocr_used: bool = False
     unincorporated_supplementary_count: int = 0
     expected_documents: List[str] = Field(default_factory=list)
@@ -478,6 +481,7 @@ class WorkflowSafeStateSummary(BaseModel):
     agent_statuses: Dict[str, str] = Field(default_factory=dict)
     agent_execution_details: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     eligibility: Optional[SafeEligibilitySummary] = None
+    financial_dti_ratio: Optional[float] = None
     risk: Optional[SafeCreditRiskSummary] = None
     fraud: Optional[SafeFraudSummary] = None
     document_package: Optional[SafeDocumentPackageSummary] = None

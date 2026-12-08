@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Dict
@@ -22,7 +21,7 @@ from app.schemas.applicant import Applicant
 from app.ui import api_client as ui_api_client
 from app.ui.api_client import ApiClientError, UnderwritingApiClient
 from config.settings import get_settings
-from tests.dossier_fixtures import enroll_fixture_dossiers
+from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -353,7 +352,10 @@ def test_api_mode_intake_workflow_start_results_and_409_conflict(
         at.button(key="btn_run_from_results").click().run(timeout=20)
         assert not at.exception
         assert len(svc.list_threads(application_id="APP-API-UI-101")) == 1
-        assert any("Refreshed existing workflow" in str(i.value) for i in at.info)
+        assert any(
+            "Showing the evaluation already in progress." in str(i.value)
+            for i in at.info
+        )
         monkeypatch.setattr(UnderwritingApiClient, "start_workflow", original_start)
 
         # Switching selected application must clear stale thread context
@@ -655,10 +657,8 @@ def test_c2d_ui_displays_consistent_semantics_notices_in_results_and_review(
     """C2-D (F-03) UI: Clean package reports CONSISTENT and shows explicit non-verification banner in Results & Review."""
     docs_root = tmp_path / "c2d_docs"
     app_id = "APP-C2D-UI-01"
-    shutil.copytree(
-        PROJECT_ROOT / "data" / "documents" / "APP0001",
-        docs_root / app_id,
-        dirs_exist_ok=True,
+    copy_dossier_with_reference(
+        PROJECT_ROOT / "data" / "documents" / "APP0001", docs_root / app_id
     )
     enroll_fixture_dossiers(docs_root / app_id)
     monkeypatch.setenv("DOCUMENTS_BASE_DIR", str(docs_root))
