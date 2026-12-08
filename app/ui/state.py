@@ -15,6 +15,9 @@ import streamlit as st
 
 from app.ui.api_client import ApiClientError, build_ui_api_client, is_api_mode_enabled
 
+# Every routable page id. Several are legacy ids kept so existing deep links
+# and helpers (navigate_to("Underwriting Results"), ...) keep working: they
+# resolve to a tab of the Case page or of Oversight.
 NAV_PAGES: tuple[str, ...] = (
     "Dashboard",
     "Applications",
@@ -23,22 +26,55 @@ NAV_PAGES: tuple[str, ...] = (
     "Document Review",
     "Underwriting Results",
     "Underwriter Review Queue",
+    "Oversight",
     "Portfolio",
     "Audit History",
     "Controls & Administration",
 )
 
+# The destinations shown in the sidebar, in order. A role sees only those it
+# is permitted to open; the Case page is reached from a list, not the sidebar.
+SIDEBAR_PAGES: tuple[str, ...] = (
+    "Dashboard",
+    "Applications",
+    "New Application",
+    "Underwriter Review Queue",
+    "Oversight",
+    "Controls & Administration",
+)
+
 NAV_SIDEBAR_LABELS: Dict[str, str] = {
-    "Dashboard": ":material/space_dashboard: Overview",
+    "Dashboard": ":material/home: Home",
     "Applications": ":material/folder_open: Applications",
-    "Application Details": ":material/work_outline: Case workspace",
-    "New Application": ":material/edit_document: New application",
-    "Document Review": ":material/fact_check: Document review",
-    "Underwriting Results": ":material/analytics: Underwriting results",
-    "Underwriter Review Queue": ":material/gavel: Review queue",
-    "Portfolio": ":material/monitoring: Portfolio",
-    "Audit History": ":material/history: Audit history",
-    "Controls & Administration": ":material/admin_panel_settings: Administration",
+    "New Application": ":material/note_add: New application",
+    "Underwriter Review Queue": ":material/inbox: Review queue",
+    "Oversight": ":material/monitoring: Oversight",
+    "Controls & Administration": ":material/settings: Administration",
+}
+
+# Pages that live under a sidebar destination (highlight the parent).
+PAGE_PARENT: Dict[str, str] = {
+    "Application Details": "Applications",
+    "Document Review": "Applications",
+    "Underwriting Results": "Applications",
+    "Portfolio": "Oversight",
+    "Audit History": "Oversight",
+}
+
+CASE_PAGES = frozenset(
+    {"Application Details", "Document Review", "Underwriting Results"}
+)
+CASE_TABS: tuple[str, ...] = ("Summary", "Documents", "Analysis", "Review", "Activity")
+# Legacy page ids and tab names mapped to the Case page tabs.
+CASE_TAB_FOR_PAGE: Dict[str, str] = {
+    "Document Review": "Documents",
+    "Underwriting Results": "Analysis",
+}
+LEGACY_CASE_TABS: Dict[str, str] = {
+    "Overview": "Summary",
+    "Applicant Profile": "Summary",
+    "Underwriting": "Analysis",
+    "Human Review": "Review",
 }
 
 STATE_UI_THEME = "ui_theme"
@@ -99,7 +135,7 @@ def can_role_access_page(role: Optional[Any], page: str) -> bool:
         return check_permission(role, Permission.AUDIT_VIEW_ALL) or check_permission(
             role, Permission.AUDIT_VIEW_OWN
         )
-    if page == "Portfolio":
+    if page in {"Portfolio", "Oversight"}:
         return check_permission(role, Permission.AUDIT_VIEW_ALL)
     if page == "Controls & Administration":
         return check_permission(role, Permission.SETTINGS_VIEW)
@@ -107,11 +143,18 @@ def can_role_access_page(role: Optional[Any], page: str) -> bool:
 
 
 def format_sidebar_nav_option(page: str, role: Optional[Any] = None) -> str:
-    """Render clean grouped navigation labels with role-restriction hints."""
-    base = NAV_SIDEBAR_LABELS.get(page, page)
-    if not can_role_access_page(role, page):
-        return f"{base} · Restricted"
-    return base
+    """Return the sidebar label for a destination."""
+    return NAV_SIDEBAR_LABELS.get(page, page)
+
+
+def sidebar_pages_for_role(role: Optional[Any]) -> List[str]:
+    """Return the sidebar destinations a role may open (all when auth is off)."""
+    return [p for p in SIDEBAR_PAGES if can_role_access_page(role, p)]
+
+
+def nav_parent(page: str) -> str:
+    """Return the sidebar destination that owns a page."""
+    return PAGE_PARENT.get(page, page)
 
 
 def default_intake_draft(applicant_id: str = "") -> Dict[str, Any]:
@@ -232,6 +275,7 @@ def navigate_to_case_tab(
     thread_id: Optional[str] = None,
 ) -> None:
     """Open a specific authorized tab for the selected case."""
+    tab = LEGACY_CASE_TABS.get(tab, tab)
     st.session_state["_ui_case_default_tab"] = (applicant_id, tab)
     navigate_to("Application Details", applicant_id, run_id, thread_id)
 
@@ -246,9 +290,7 @@ def navigate_to_case_review(
     if can_role_access_page(role, "Underwriter Review Queue"):
         navigate_to("Underwriter Review Queue", applicant_id, run_id, thread_id)
     else:
-        navigate_to_case_tab(
-            applicant_id, "Human Review", run_id=run_id, thread_id=thread_id
-        )
+        navigate_to_case_tab(applicant_id, "Review", run_id=run_id, thread_id=thread_id)
 
 
 def apply_pending_state_transitions(available_app_ids: List[str]) -> None:
@@ -256,7 +298,6 @@ def apply_pending_state_transitions(available_app_ids: List[str]) -> None:
     if STATE_PENDING_NAV_PAGE in st.session_state:
         page = st.session_state.pop(STATE_PENDING_NAV_PAGE)
         st.session_state[STATE_CURRENT_PAGE] = page
-        st.session_state["sidebar_nav_radio"] = page
 
     if STATE_PENDING_NAV_APP_ID in st.session_state:
         prev_app = st.session_state.get(STATE_SELECTED_APP_ID)

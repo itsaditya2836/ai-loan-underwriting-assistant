@@ -21,7 +21,7 @@ from app.ui.components import (
     render_alert_box,
     render_banking_table,
     render_kv_grid,
-    render_page_header,
+    render_page_title,
     render_section_heading,
     render_wizard_progress,
 )
@@ -292,11 +292,9 @@ def _render_intake_receipt() -> None:
 
 def render_new_application_view() -> None:
     """Render the guided 4-step Application Intake Wizard preserving all 13 Applicant fields."""
-    render_page_header(
-        "Workspace",
-        "New Application Wizard",
-        "Follow the guided 4-step workflow to capture applicant details, financial profile, supporting PDFs, and initiate underwriting.",
-        breadcrumbs=["Workspace", "Applications", "New Application"],
+    render_page_title(
+        "New application",
+        "Four steps: applicant, financials, documents, then review and submit.",
     )
 
     auth_user = get_authenticated_ui_user()

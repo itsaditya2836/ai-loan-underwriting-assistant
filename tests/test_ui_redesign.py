@@ -16,6 +16,7 @@ from app.database.applications import get_submitted_application
 from app.database.audit import get_applicant_run_history
 from app.database.reviews import get_human_review_events
 from config.settings import get_settings
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,7 +55,7 @@ def test_theme_default_and_persistence_across_navigation():
         "Audit History",
         "Dashboard",
     ):
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(page).run(timeout=20)
+        nav_to(at, page).run(timeout=20)
         assert (
             not at.exception
         ), f"Dark theme page '{page}' raised exception: {at.exception}"
@@ -64,9 +65,7 @@ def test_theme_default_and_persistence_across_navigation():
 def test_intake_wizard_validation_and_back_navigation_preserves_fields():
     """Verify 4-step wizard enforces step validation and preserves all 13 fields on Previous/Continue."""
     at = AppTest.from_file(str(PROJECT_ROOT / "app" / "main.py")).run(timeout=20)
-    at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-        timeout=20
-    )
+    nav_to(at, "New Application").run(timeout=20)
     assert at.session_state["ui_intake_wizard_step"] == 1
 
     # Blank name must block Step 1 -> Step 2 transition
@@ -163,14 +162,10 @@ def test_all_roles_auth_maker_checker_and_fastapi_health(monkeypatch):
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
         assert "ui_auth_access_token" in at.session_state
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=20)
+        nav_to(at, "Underwriter Review Queue").run(timeout=20)
         assert any("Access denied" in str(e.value) for e in at.error)
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=20
-        )
+        nav_to(at, "New Application").run(timeout=20)
         at.text_input(key="intake_field_applicant_id").set_value("APP-RBAC-01")
         at.text_input(key="intake_field_name").set_value("Karan Verma")
         at.button(key="wizard_next_1").click().run(timeout=20)
@@ -184,9 +179,7 @@ def test_all_roles_auth_maker_checker_and_fastapi_health(monkeypatch):
         at.text_input(key="ui_login_username").set_value("red_admin")
         at.text_input(key="ui_login_password").set_value("StrongPassword!1")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=20
-        )
+        nav_to(at, "New Application").run(timeout=20)
         at.text_input(key="intake_field_applicant_id").set_value("APP-MC-02")
         at.text_input(key="intake_field_name").set_value("Neha Roy")
         at.button(key="wizard_next_1").click().run(timeout=20)
@@ -195,9 +188,7 @@ def test_all_roles_auth_maker_checker_and_fastapi_health(monkeypatch):
         at.button(key="btn_submit_underwriting").click().run(timeout=25)
         mc_run_id = get_applicant_run_history("APP-MC-02")[0]["run_id"]
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=20)
+        nav_to(at, "Underwriter Review Queue").run(timeout=20)
         at.selectbox(key="rq_selected_case_id").set_value("APP-MC-02").run(timeout=20)
         at.text_input(key=f"rq_reason_{mc_run_id}").set_value("Self review attempt")
         at.checkbox(key=f"rq_confirm_{mc_run_id}").set_value(True)
@@ -210,9 +201,7 @@ def test_all_roles_auth_maker_checker_and_fastapi_health(monkeypatch):
         at.text_input(key="ui_login_username").set_value("red_uw")
         at.text_input(key="ui_login_password").set_value("StrongPassword!1")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=20)
+        nav_to(at, "Underwriter Review Queue").run(timeout=20)
         at.selectbox(key="rq_selected_case_id").set_value("APP-RBAC-01").run(timeout=20)
         at.selectbox(key=f"rq_action_{run_id}").set_value("Approve")
         at.text_input(key=f"rq_reason_{run_id}").set_value("Independent review")
@@ -226,9 +215,7 @@ def test_all_roles_auth_maker_checker_and_fastapi_health(monkeypatch):
         at.text_input(key="ui_login_username").set_value("red_sup")
         at.text_input(key="ui_login_password").set_value("StrongPassword!1")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=20)
+        nav_to(at, "Underwriter Review Queue").run(timeout=20)
         at.selectbox(key="rq_filter_rev_status").set_value("ALL").run(timeout=20)
         at.selectbox(key="rq_selected_case_id").set_value("APP-RBAC-01").run(timeout=20)
         at.checkbox(key=f"rq_is_correction_{run_id}").set_value(True).run(timeout=20)

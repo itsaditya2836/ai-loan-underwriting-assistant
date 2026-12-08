@@ -37,6 +37,7 @@ from app.document_processing.security import (
 from app.ui import api_client as ui_api_client
 from config.settings import get_settings
 from tests.dossier_fixtures import enroll_fixture_dossiers
+from tests.ui_nav import nav_to
 
 
 @pytest.fixture(autouse=True)
@@ -1625,9 +1626,7 @@ get_workflow_service().recover_workflow(
                     at.text_input(key="ui_login_username").set_value("sup1")
                     at.text_input(key="ui_login_password").set_value("sup1_pass!123")
                     at.button(key="ui_btn_sign_in").click().run(timeout=20)
-                    at.sidebar.radio(key="sidebar_nav_radio").set_value(
-                        "Underwriter Review Queue"
-                    ).run(timeout=20)
+                    nav_to(at, "Underwriter Review Queue").run(timeout=20)
                     button_key = f"rq_recover_reconciliation_{thread_id}"
                     at.button(key=button_key).click().run(timeout=20)
                     assert not at.exception

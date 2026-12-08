@@ -31,6 +31,7 @@ from app.schemas.underwriting import OrchestrationStatus, UnderwritingAnalysisRe
 from app.ui import api_client as ui_api_client
 from app.ui.api_client import UnderwritingApiClient
 from config.settings import Settings, get_settings
+from tests.ui_nav import current_page, nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -335,9 +336,7 @@ def test_a1_streamlit_review_queue_displays_names_without_n_plus_1_get_applicant
         at.button(key="ui_btn_sign_in").click().run(timeout=25)
         assert not at.exception
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         assert not at.exception
         all_text = " ".join(
             str(el.value) for el in [*at.markdown, *at.caption, *at.subheader]
@@ -486,14 +485,12 @@ def test_a2_escalated_followup_upload_flow_avoids_409_and_preserves_locks(
         assert not at.exception
 
         # 1. Click 'Open New Application / Upload Docs' from Human Review Workbench
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         assert not at.exception
         at.button(key=f"rq_btn_upload_followup_{run_id}").click().run(timeout=25)
         assert not at.exception
 
-        assert at.sidebar.radio(key="sidebar_nav_radio").value == "New Application"
+        assert current_page(at) == "New Application"
         assert at.session_state["ui_intake_wizard_step"] == 3
         alert_txt = " ".join(str(x.value) for x in [*at.warning, *at.markdown])
         assert "Supplementary Follow-Up Upload Mode" in alert_txt
@@ -544,9 +541,7 @@ def test_a2_escalated_followup_upload_flow_avoids_409_and_preserves_locks(
         at_lo.session_state["ui_intake_draft"] = draft_lo
         at_lo.session_state["ui_intake_wizard_step"] = 3
         at_lo.session_state[STATE_STAGED_UPLOADS] = [staged_ok]
-        at_lo.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=25
-        )
+        nav_to(at_lo, "New Application").run(timeout=25)
         assert not at_lo.exception
         at_lo.button(key="wizard_next_3").click().run(timeout=25)
         assert not at_lo.exception
@@ -574,9 +569,7 @@ def test_a2_escalated_followup_upload_flow_avoids_409_and_preserves_locks(
         at_lo.session_state["ui_intake_draft"] = draft_lo
         at_lo.session_state["ui_intake_wizard_step"] = 3
         at_lo.session_state[STATE_STAGED_UPLOADS] = [staged_dup]
-        at_lo.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=25
-        )
+        nav_to(at_lo, "New Application").run(timeout=25)
         at_lo.button(key="wizard_next_3").click().run(timeout=25)
         at_lo.button(key="btn_submit_underwriting").click().run(timeout=25)
         assert not at_lo.exception

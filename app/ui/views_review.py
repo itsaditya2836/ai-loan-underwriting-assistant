@@ -53,7 +53,7 @@ from app.ui.components import (
     render_human_vs_ai_summary_panel,
     render_kpi_row,
     render_kv_grid,
-    render_page_header,
+    render_page_title,
     render_section_heading,
 )
 from app.ui.services import (
@@ -268,11 +268,10 @@ def render_underwriter_review_queue_view() -> None:
         ):
             st.session_state.pop(prefix, None)
 
-    render_page_header(
-        "Decisions",
-        "Human Review",
-        "Prioritized review queue and single-application decision workbench with Maker-Checker enforcement.",
-        breadcrumbs=["Decisions", "Human Review"],
+    render_page_title(
+        "Review queue",
+        "Cases waiting for a human decision, most urgent first. "
+        "Select one to open its decision workbench.",
     )
 
     auth_user = get_authenticated_ui_user()
@@ -390,19 +389,19 @@ def render_underwriter_review_queue_view() -> None:
     render_kpi_row(
         [
             {
-                "label": "Action Required",
+                "label": "Needs action",
                 "value": action_needed_total,
                 "meta": f"{metrics['completed_ai_decisions']} completed evaluations tracked",
                 "accent": "amber",
             },
             {
-                "label": "Pending Review",
+                "label": "Not yet claimed",
                 "value": metrics["pending_reviews"],
                 "meta": "Awaiting initial claim or decision",
                 "accent": "indigo",
             },
             {
-                "label": "In Review / Follow-Up",
+                "label": "In review or follow-up",
                 "value": metrics["in_progress"]
                 + metrics["additional_info_requested"]
                 + metrics["investigation_required"],
@@ -410,7 +409,7 @@ def render_underwriter_review_queue_view() -> None:
                 "accent": "teal",
             },
             {
-                "label": "Finalized Decisions",
+                "label": "Decided",
                 "value": finalized_total,
                 "meta": f"{metrics['approved_by_underwriter']} approved · {metrics['rejected_by_underwriter']} rejected",
                 "accent": "coral" if metrics["rejected_by_underwriter"] else "teal",
@@ -493,12 +492,16 @@ def render_underwriter_review_queue_view() -> None:
         return
 
     # Streamlined Primary Queue Filters
-    f1, f2, f3 = st.columns([1.8, 1.4, 1.3], vertical_alignment="bottom")
+    f1, f2, f4 = st.columns([2.2, 1.6, 0.8], vertical_alignment="bottom")
     f_app = f1.text_input(
-        "Search Applicant ID / Name", value="", key="rq_filter_app"
+        "Search",
+        value="",
+        key="rq_filter_app",
+        placeholder="Application ID or applicant name",
+        icon=":material/search:",
     ).strip()
     f_rev_status = f2.selectbox(
-        "Review Status Filter",
+        "Review status",
         options=[
             "NEEDS_HUMAN_ACTION",
             "ALL",
@@ -510,37 +513,40 @@ def render_underwriter_review_queue_view() -> None:
             "INVESTIGATION_REQUIRED",
         ],
         index=0,
+        format_func=lambda v: (
+            "Needs human action"
+            if v == "NEEDS_HUMAN_ACTION"
+            else ("All" if v == "ALL" else format_compact_status(v))
+        ),
         key="rq_filter_rev_status",
     )
-    with f3:
+
+    if metrics.get("failed_pipeline_runs"):
         st.caption(
-            f"Run integrity: {metrics['failed_pipeline_runs']} failed run(s) excluded from AI counts"
-            if metrics.get("failed_pipeline_runs")
-            else "Sorted by urgency & timestamp"
+            f"Run integrity: {metrics['failed_pipeline_runs']} failed run(s) are "
+            "excluded from AI counts."
         )
 
-    with st.expander(
-        "More Queue Filters (Recommendation, Pipeline, Risk, Date)", expanded=False
-    ):
-        fc2, fc3, fc4 = st.columns(3)
+    with f4.popover("Filters", icon=":material/tune:", width="stretch"):
+        fc2 = fc3 = fc4 = st.container()
         f_ai_rec = fc2.selectbox(
-            "AI Recommendation",
+            "AI recommendation",
             options=["ALL", "APPROVE", "REJECT", "MANUAL_REVIEW"],
             key="rq_filter_ai_rec",
         )
         f_pipe = fc3.selectbox(
-            "Pipeline Execution",
+            "Run status",
             options=["ALL", "SUCCESS", "PARTIAL_SUCCESS", "FAILED"],
             key="rq_filter_pipe",
         )
         f_risk = fc4.selectbox(
-            "Risk Category",
+            "Risk category",
             options=["ALL", "LOW", "MEDIUM", "HIGH", "BORDERLINE", "UNAVAILABLE"],
             key="rq_filter_risk",
         )
-        dc1, dc2, dc3 = st.columns([1.3, 1, 1.7])
+        dc1 = dc2 = dc3 = st.container()
         use_dates = dc1.checkbox(
-            "Filter by Submission Date", value=False, key="rq_use_dates"
+            "Filter by submission date", value=False, key="rq_use_dates"
         )
         start_d = (
             dc2.date_input("From Date", value=date(2026, 1, 1), key="rq_start_date")
@@ -630,7 +636,7 @@ def render_underwriter_review_queue_view() -> None:
 
     with st.container(border=True):
         render_section_heading(
-            "Prioritized Queue",
+            "Queue",
             f"{len(filtered_items)} case(s) matching queue view",
         )
         render_banking_table(
@@ -724,7 +730,7 @@ def render_underwriter_review_queue_view() -> None:
     sel_col, ws_col = st.columns([3.0, 1.1], vertical_alignment="bottom")
     with sel_col:
         selected_selector_key = st.selectbox(
-            "Active Case Under Review",
+            "Case under review",
             options=selector_keys,
             index=default_idx,
             format_func=lambda k: (
@@ -748,7 +754,12 @@ def render_underwriter_review_queue_view() -> None:
     selected_item = item_by_key[selected_selector_key]
     selected_case_id = str(selected_item["applicant_id"])
     with ws_col:
-        if st.button("Open Workspace", key="rq_open_ws", width="stretch"):
+        if st.button(
+            "Open case",
+            icon=":material/open_in_new:",
+            key="rq_open_ws",
+            width="stretch",
+        ):
             navigate_to("Application Details", applicant_id=selected_case_id)
             st.rerun()
 

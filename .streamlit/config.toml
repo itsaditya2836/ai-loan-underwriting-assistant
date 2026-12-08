@@ -3,8 +3,10 @@ toolbarMode = "viewer"
 
 [theme]
 base = "light"
-primaryColor = "#16654C"
-backgroundColor = "#F4F6F2"
+primaryColor = "#3730A3"
+backgroundColor = "#F7F8FB"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#182922"
+textColor = "#0F172A"
 font = "sans serif"
+borderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F2F4F7"

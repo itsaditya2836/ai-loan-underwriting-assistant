@@ -799,6 +799,7 @@ def _context_from_db_record(row: Dict[str, Any]) -> Dict[str, Any]:
         "missing_documents": (
             (snap.get("document_package") or {}).get("documents_missing", [])
         ),
+        "documents_missing_count": int(row.get("documents_missing_count") or 0),
         "validation_warnings": list(row.get("validation_warnings") or []),
         "material_anomalies": [],
         "review_reasons": list(row.get("review_reasons") or []),
@@ -963,9 +964,15 @@ def _render_run_action_header(
     return chosen_id
 
 
-def render_underwriting_results_view() -> None:
-    """Show the case outcome and next action above supporting details."""
-    render_page_header("", "Underwriting results")
+def render_underwriting_results_view(*, embedded: bool = False) -> None:
+    """Show evaluation status, history and details for the selected case.
+
+    ``embedded=True`` renders inside the Case page's Analysis tab: the case
+    header there already shows the outcome, the human decision and the next
+    action, so only evaluation-specific notices, actions and details appear.
+    """
+    if not embedded:
+        render_page_header("", "Underwriting results")
 
     api_mode = is_api_mode_enabled()
     client = build_ui_api_client() if api_mode else None
@@ -985,11 +992,14 @@ def render_underwriting_results_view() -> None:
             render_alert_box("Backend API Error", exc.message, variant="danger")
             return
 
-    chosen_id = _render_run_action_header(
-        st.session_state.get(STATE_SELECTED_APP_ID),
-        catalog=catalog,
-        api_client=client,
-    )
+    if embedded:
+        chosen_id = st.session_state.get(STATE_SELECTED_APP_ID)
+    else:
+        chosen_id = _render_run_action_header(
+            st.session_state.get(STATE_SELECTED_APP_ID),
+            catalog=catalog,
+            api_client=client,
+        )
     if not chosen_id:
         return
 
@@ -1093,8 +1103,12 @@ def render_underwriting_results_view() -> None:
 
     if ctx is None:
         render_empty_state(
-            "No Underwriting Run Recorded",
-            f"Run the pipeline above for {chosen_id} or submit an application with documents in New Application.",
+            "No evaluation recorded yet",
+            (
+                "Use the action in the case header to run the evaluation."
+                if embedded
+                else f"Run the pipeline above for {chosen_id} or submit an application with documents in New Application."
+            ),
         )
         return
 
@@ -1186,9 +1200,7 @@ def render_underwriting_results_view() -> None:
     )
     show_update_action = can_reprocess and bool(can_refresh_reference or unincorporated)
 
-    with st.container(border=True, key="underwriting_outcome"):
-        st.subheader("Evaluation summary")
-        st.caption(f"Requested loan {format_inr(case_record.get('loan_amount'))}")
+    with st.container(border=not embedded, key="underwriting_outcome"):
         human_decision = case_summary.get("human_decision")
         human_status = case_summary.get("human_review_status")
         review_label = (
@@ -1196,37 +1208,41 @@ def render_underwriting_results_view() -> None:
             if human_status == ReviewStatus.PENDING.value
             else format_compact_status(human_status)
         )
-        render_kv_grid(
-            [
-                (
-                    "AI recommendation",
+        if not embedded:
+            st.subheader("Evaluation summary")
+            st.caption(f"Requested loan {format_inr(case_record.get('loan_amount'))}")
+        if not embedded:
+            render_kv_grid(
+                [
                     (
-                        "Unavailable"
-                        if ctx["pipeline_status"] == "FAILED"
-                        else format_compact_status(ctx["recommendation"])
+                        "AI recommendation",
+                        (
+                            "Unavailable"
+                            if ctx["pipeline_status"] == "FAILED"
+                            else format_compact_status(ctx["recommendation"])
+                        ),
                     ),
-                ),
-                (
-                    "Human decision" if human_decision else "Human review",
                     (
-                        format_compact_status(human_decision)
-                        if human_decision
-                        else review_label
+                        "Human decision" if human_decision else "Human review",
+                        (
+                            format_compact_status(human_decision)
+                            if human_decision
+                            else review_label
+                        ),
                     ),
-                ),
-                (
-                    "Document checks",
                     (
-                        "Needs refresh"
-                        if historical_reference_issue and can_refresh_reference
-                        else format_compact_status(
-                            ctx.get("document_verification_status")
-                        )
+                        "Document checks",
+                        (
+                            "Needs refresh"
+                            if historical_reference_issue and can_refresh_reference
+                            else format_compact_status(
+                                ctx.get("document_verification_status")
+                            )
+                        ),
                     ),
-                ),
-            ],
-            columns=3,
-        )
+                ],
+                columns=3,
+            )
         if ctx.get("missing_documents"):
             missing = ", ".join(
                 name.replace("_", " ") for name in ctx["missing_documents"]
@@ -1241,7 +1257,8 @@ def render_underwriting_results_view() -> None:
             st.caption(
                 "The information checked agrees across sources. Human verification is pending."
             )
-        st.caption("The underwriter makes the final decision.")
+        if not embedded:
+            st.caption("The underwriter makes the final decision.")
         if t_sum.get("reprocessed_documents_count") and ctx.get(
             "document_verification_status"
         ) not in {"CONSISTENT", "HUMAN_VERIFIED"}:
@@ -1294,7 +1311,7 @@ def render_underwriting_results_view() -> None:
                     )
 
         opens_queue = can_role_access_page(active_role, "Underwriter Review Queue")
-        if st.button(
+        if not embedded and st.button(
             "Open human review" if opens_queue else "Open case workspace",
             key=f"results_goto_review_queue_{chosen_id}",
             type="secondary" if show_update_action else "primary",
@@ -1318,7 +1335,7 @@ def render_underwriting_results_view() -> None:
                 active_role=active_role,
             )
 
-    with st.expander("Evaluation details"):
+    with st.expander("Evaluation details", expanded=embedded):
         _render_evaluation_details(ctx)
 
 
@@ -1632,14 +1649,19 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
                 st.caption("No agent execution telemetry recorded.")
 
 
-def render_document_review_view() -> None:
-    """Render Document Verification as an evidence-review workspace with collapsible technical OCR."""
-    render_page_header(
-        "Processing",
-        "Document Verification",
-        "Evidence-review workspace showing required checklist, verified fields, missing paperwork, and conflicts.",
-        breadcrumbs=["Processing", "Document Verification"],
-    )
+def render_document_review_view(*, embedded: bool = False) -> None:
+    """Render document evidence for the selected case.
+
+    ``embedded=True`` renders inside the Case page's Documents tab, without
+    its own page header, case selector or case context bar.
+    """
+    if not embedded:
+        render_page_header(
+            "Processing",
+            "Document Verification",
+            "Evidence-review workspace showing required checklist, verified fields, missing paperwork, and conflicts.",
+            breadcrumbs=["Processing", "Document Verification"],
+        )
 
     chosen_id = st.session_state.get(STATE_SELECTED_APP_ID)
     selected_run_id = st.session_state.get(STATE_SELECTED_RUN_ID)
@@ -1663,7 +1685,8 @@ def render_document_review_view() -> None:
         catalog = load_applicant_catalog()
 
     app_ids = [rec["applicant_id"] for rec in catalog]
-    if app_ids:
+    c_up = st.container()
+    if app_ids and not embedded:
         idx = app_ids.index(chosen_id) if chosen_id in app_ids else 0
         c_sel, c_ws, c_up = st.columns([2.8, 1.1, 1.1], vertical_alignment="bottom")
         with c_sel:
@@ -1817,13 +1840,14 @@ def render_document_review_view() -> None:
             "Some files lack verified manifest evidence. An authorized operator must reconcile the dossier before evaluation."
         )
 
-    render_case_context_bar(
-        str(chosen_id or "—"),
-        str(doc_case_record.get("name", "N/A")),
-        ai_recommendation=doc_case_summary.get("ai_recommendation"),
-        human_review_status=doc_case_summary.get("human_review_status"),
-        source=str(doc_case_record.get("source", "synthetic")),
-    )
+    if not embedded:
+        render_case_context_bar(
+            str(chosen_id or "—"),
+            str(doc_case_record.get("name", "N/A")),
+            ai_recommendation=doc_case_summary.get("ai_recommendation"),
+            human_review_status=doc_case_summary.get("human_review_status"),
+            source=str(doc_case_record.get("source", "synthetic")),
+        )
 
     pending_inv: List[Dict[str, Any]] = []
     failed_inv: List[Dict[str, Any]] = []
@@ -2027,8 +2051,13 @@ def render_document_review_view() -> None:
 
     if not doc_pkg:
         render_empty_state(
-            "No Document Package Processed Yet",
-            "Upload supporting PDFs via the Intake Wizard or evaluate this case in Underwriting Results.",
+            "No document package processed yet",
+            (
+                "Upload the supporting documents, then re-run the evaluation "
+                "so the package is processed and verified."
+                if embedded
+                else "Upload supporting PDFs via the Intake Wizard or evaluate this case in Underwriting Results."
+            ),
         )
         return
 

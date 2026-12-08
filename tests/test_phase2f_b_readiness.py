@@ -28,6 +28,7 @@ from app.ui.views_results import (
 from app.ui.views_review import _workflow_thread_to_queue_item
 from config.settings import get_settings
 from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -462,9 +463,7 @@ def test_p0a_ui_paused_workflow_renders_truthfully_across_all_views(
         at.session_state["ui_selected_thread_id"] = "wf-f2b-ui-01"
 
         # 1. Underwriting Results view
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=25
-        )
+        nav_to(at, "Underwriting Results").run(timeout=25)
         assert not at.exception
         results_text = " ".join(
             str(x.value)
@@ -483,9 +482,7 @@ def test_p0a_ui_paused_workflow_renders_truthfully_across_all_views(
         )
 
         # 2. Document Review view (must find processed docs even without audit_runs)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Document Review").run(
-            timeout=25
-        )
+        nav_to(at, "Document Review").run(timeout=25)
         assert not at.exception
         doc_text = " ".join(
             str(x.value) for x in [*at.markdown, *at.info, *at.warning, *at.caption]
@@ -496,9 +493,7 @@ def test_p0a_ui_paused_workflow_renders_truthfully_across_all_views(
         assert "salary_slip" in doc_text
 
         # 3. Application Details / Workspace view (must render paused doc count, recommendation)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Application Details").run(
-            timeout=25
-        )
+        nav_to(at, "Application Details").run(timeout=25)
         assert not at.exception
         ws_text = " ".join(
             str(x.value) for x in [*at.markdown, *at.info, *at.warning, *at.caption]
@@ -507,9 +502,7 @@ def test_p0a_ui_paused_workflow_renders_truthfully_across_all_views(
         assert "No underwriting run recorded yet" not in ws_text
 
         # 4. Underwriter Review Queue view
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         at.selectbox(key="rq_selected_case_id").set_value(app_id).run(timeout=20)
         assert not at.exception
         rev_text = " ".join(
@@ -915,26 +908,20 @@ def test_p0c_healthy_paused_workflow_suppresses_recovery_notice_and_underwriter_
         at.session_state["ui_selected_thread_id"] = "wf-f2b-p0c-01"
 
         # 1. Results page hides Run / Re-evaluate from UNDERWRITER
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=25
-        )
+        nav_to(at, "Underwriting Results").run(timeout=25)
         assert not at.exception
         btn_keys_results = [b.key for b in at.button]
         assert "btn_run_from_results" not in btn_keys_results
 
         # 2. Application Details hides Re-run / Run Now from UNDERWRITER
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Application Details").run(
-            timeout=25
-        )
+        nav_to(at, "Application Details").run(timeout=25)
         assert not at.exception
         btn_keys_ws = [b.key for b in at.button]
         assert "ws_rerun_pipeline" not in btn_keys_ws
         assert "details_run_now" not in btn_keys_ws
 
         # 3. Underwriter Review Queue shows NO spurious Workflow Sync / Recovery Notice
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         assert not at.exception
         rq_text = " ".join(
             str(x.value) for x in [*at.markdown, *at.info, *at.warning, *at.caption]
@@ -1038,9 +1025,7 @@ def test_p0c_multi_thread_parent_and_correction_distinguishable_in_review_select
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
         at.session_state["ui_selected_application_id"] = app_id
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         assert not at.exception
         # Default queue view should focus active child correction thread, NOT parent APPROVED thread!
         rq_text_pending = " ".join(
@@ -1084,9 +1069,7 @@ def test_p0c_multi_thread_parent_and_correction_distinguishable_in_review_select
         at2.text_input(key="ui_login_password").set_value("StrongPassword!1")
         at2.button(key="ui_btn_sign_in").click().run(timeout=20)
         at2.session_state["ui_selected_application_id"] = app_id
-        at2.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at2, "Underwriter Review Queue").run(timeout=25)
         at2.selectbox(key="rq_filter_rev_status").set_value("ALL").run(timeout=20)
         assert not at2.exception
         selector = at2.selectbox(key="rq_selected_case_id")

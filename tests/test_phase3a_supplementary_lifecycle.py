@@ -48,6 +48,7 @@ from app.schemas.case_state import DocumentReferenceSummary
 from app.ui import api_client as ui_api_client
 from config.settings import get_settings
 from tests.ocr_support import requires_tesseract
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -1132,9 +1133,7 @@ def test_p3a_14_document_review_and_results_ui_show_supplementary_and_reprocess(
 
     at.session_state["selected_applicant_id"] = app_id
     at.session_state["selected_thread_id"] = thread_id
-    at.sidebar.radio(key="sidebar_nav_radio").set_value("Document Review").run(
-        timeout=25
-    )
+    nav_to(at, "Document Review").run(timeout=25)
     assert not at.exception
 
     # Warning alert & Reprocess button must be rendered when unincorporated supplementary docs exist
@@ -2855,9 +2854,7 @@ def test_connected_results_distinguish_provider_and_budget_outcomes(
             at.button(key="ui_btn_sign_in").click().run(timeout=20)
             at.session_state["selected_applicant_id"] = application_id
             at.session_state["selected_thread_id"] = thread
-            at.sidebar.radio(key="sidebar_nav_radio").set_value(
-                "Underwriting Results"
-            ).run(timeout=20)
+            nav_to(at, "Underwriting Results").run(timeout=20)
             assert not at.exception
             text = "\n".join(str(item.value) for item in [*at.markdown, *at.caption])
             assert budget_label in text
