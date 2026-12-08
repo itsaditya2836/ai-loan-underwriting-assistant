@@ -13,7 +13,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 
-from app.agents.base import resolve_document_fields_by_ref
+from app.agents.base import (
+    reconstruct_document_package_from_state,
+    resolve_document_fields_by_ref,
+)
 from app.api.routes import documents as documents_route
 from app.api.workflow_schemas import (
     BudgetReservationSummaryResponse,
@@ -797,17 +800,15 @@ def _build_safe_document_package_summary(
             else ("partial" if docs_state.documents_missing else "completed")
         )
 
-    is_complete = (
-        bool(doc_views)
-        and not bool(docs_state.documents_missing)
-        and not bool(val_res.get("invalid_fields"))
-        and not bool(val_res.get("field_conflicts"))
-        and not bool(unclassified_list)
-        and proc_status == "completed"
+    package, _ = reconstruct_document_package_from_state(
+        case_state.identity.applicant_id, docs_state
     )
     return SafeDocumentPackageSummary(
         processing_status=proc_status,
-        is_complete=is_complete,
+        is_complete=package.is_complete
+        and _derive_document_verification_status(case_state) != "CONFLICT",
+        required_categories_present=bool(refs) and not package.documents_missing,
+        missing_critical_fields=package.missing_critical_fields,
         ocr_used=bool(pkg_meta.get("ocr_used") or any(d.is_scanned for d in doc_views)),
         unincorporated_supplementary_count=uninc_supp_cnt,
         expected_documents=[str(x) for x in (pkg_meta.get("expected_documents") or [])],
@@ -856,6 +857,7 @@ def build_safe_state_summary(
     if elig_outcome is not None:
         safe_elig = SafeEligibilitySummary(
             status=elig_outcome.status.value,
+            assessment_scope=elig_outcome.assessment_scope,
             policy_version=elig_outcome.policy_version,
             max_eligible_amount=elig_outcome.max_eligible_amount,
             dti_ratio=elig_outcome.dti_ratio,
@@ -881,6 +883,8 @@ def build_safe_state_summary(
                     ),
                 )
                 for r in elig_outcome.rule_results
+                if elig_outcome.assessment_scope != "PROFILE_ONLY"
+                or r.rule_id != "DOCUMENTS_COMPLETE"
             ],
         )
 
@@ -1031,8 +1035,9 @@ def build_safe_state_summary(
     conflicts_out = _scrub_dict_list(dec_res.consistency_conflicts if dec_res else [])
     for disc in case_state.verification.discrepancies:
         if isinstance(disc, dict):
+            field_id = str(disc.get("field_id") or "FIELD").upper()
             summary_line = {
-                "conflict_id": f"VER-{str(disc.get('field_id') or 'FIELD').upper()}",
+                "conflict_id": f"VER-{field_id}",
                 "severity": "BLOCKING",
                 "description": scrub_and_mask_sensitive_text(
                     str(disc.get("explanation") or "")
@@ -1040,6 +1045,15 @@ def build_safe_state_summary(
                 "sources": ["applicant_profile", "supporting_documents"],
                 "authoritative_source": "verification",
             }
+            if field_id == "APPLICANT_ID":
+                summary_line["details"] = {
+                    "affected_filenames": _scrub_list(
+                        [
+                            os.path.basename(str(source))
+                            for source in disc.get("source_documents") or []
+                        ]
+                    )
+                }
             if summary_line["description"] and all(
                 c.get("description") != summary_line["description"]
                 for c in conflicts_out
@@ -1201,6 +1215,11 @@ def build_safe_state_summary(
         agent_statuses={k: m.status.value for k, m in sorted(statuses.items())},
         agent_execution_details=exec_details,
         eligibility=safe_elig,
+        financial_dti_ratio=(
+            case_state.financial_analysis.calculated_financial_ratios.get("dti_ratio")
+            if not fin_failed
+            else None
+        ),
         risk=safe_risk,
         fraud=safe_fraud,
         document_package=doc_pkg_summary,

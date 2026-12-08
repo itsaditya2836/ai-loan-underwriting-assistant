@@ -6,7 +6,7 @@ loan eligibility evaluation.
 
 from typing import List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class EligibilityPolicy(BaseModel):
@@ -85,7 +85,6 @@ class EligibilityPolicy(BaseModel):
     )
     critical_fields: List[str] = Field(
         default_factory=lambda: [
-            "applicant_id",
             "applicant_name",
             "age",
             "employment_type",
@@ -96,6 +95,12 @@ class EligibilityPolicy(BaseModel):
         ],
         description="Required fields whose absence triggers REVIEW_REQUIRED",
     )
+
+    @field_validator("critical_fields")
+    @classmethod
+    def omit_internal_application_id(cls, fields: List[str]) -> List[str]:
+        """Keep older policy configurations compatible with officer-assigned IDs."""
+        return [field for field in fields if field != "applicant_id"]
 
     @classmethod
     def default_policy(cls) -> "EligibilityPolicy":

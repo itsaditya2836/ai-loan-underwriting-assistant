@@ -3,12 +3,35 @@
 import hashlib
 from pathlib import Path
 
+import pymupdf
+
 from app.database.workflow_store import (
     resolve_sqlite_db_path,
     run_begin_immediate,
     upsert_application_document,
 )
 from config.settings import get_settings
+
+
+def copy_dossier_with_reference(
+    source: Path, destination: Path, *, omit: tuple[str, ...] = ()
+) -> None:
+    """Copy native-text catalogue PDFs with IDs matching the test application."""
+    destination.mkdir(parents=True, exist_ok=True)
+    for pdf in source.glob("*.pdf"):
+        if pdf.name in omit:
+            continue
+        with pymupdf.open(pdf) as document:
+            for page in document:
+                for xref in page.get_contents():
+                    content = document.xref_stream(xref)
+                    document.update_stream(
+                        xref,
+                        content.replace(
+                            source.name.encode(), destination.name.encode()
+                        ),
+                    )
+            document.save(destination / pdf.name)
 
 
 def enroll_fixture_dossiers(*directories: Path, db_path: str | None = None) -> None:

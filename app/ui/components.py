@@ -12,21 +12,21 @@ from app.ui.state import STATE_UI_THEME
 
 THEME_PALETTES: Dict[str, Dict[str, str]] = {
     "light": {
-        "bg": "#F3F6FA",
+        "bg": "#F4F6F2",
         "surface": "#FFFFFF",
-        "surface_alt": "#F8FAFC",
-        "surface_hover": "#F1F5F9",
-        "border": "#E2E8F0",
-        "border_strong": "#CBD5E1",
-        "text": "#0F172A",
-        "text_secondary": "#334155",
-        "muted": "#64748B",
-        "primary": "#3730A3",
-        "primary_hover": "#312E81",
-        "primary_soft": "#EEF2FF",
-        "primary_text": "#3730A3",
-        "teal": "#0D9488",
-        "teal_soft": "#CCFBF1",
+        "surface_alt": "#F7F9F6",
+        "surface_hover": "#EDF3EF",
+        "border": "#DEE6DF",
+        "border_strong": "#B8C8BC",
+        "text": "#182922",
+        "text_secondary": "#3C5146",
+        "muted": "#50655A",
+        "primary": "#16654C",
+        "primary_hover": "#104E3A",
+        "primary_soft": "#E2F1E8",
+        "primary_text": "#15533F",
+        "teal": "#24798C",
+        "teal_soft": "#E1F3F6",
         "amber": "#D97706",
         "coral": "#E11D48",
         "purple": "#7C3AED",
@@ -39,38 +39,38 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "danger_bg": "#FEF2F2",
         "danger_border": "#FECACA",
         "danger_fg": "#991B1B",
-        "info_bg": "#EEF2FF",
-        "info_border": "#C7D2FE",
-        "info_fg": "#3730A3",
+        "info_bg": "#E2F1E8",
+        "info_border": "#AFD1BF",
+        "info_fg": "#15533F",
         "purple_bg": "#F5F3FF",
         "purple_border": "#DDD6FE",
         "purple_fg": "#5B21B6",
         "teal_bg": "#F0FDFA",
         "teal_border": "#99F6E4",
         "teal_fg": "#115E59",
-        "neutral_bg": "#F1F5F9",
-        "neutral_border": "#CBD5E1",
-        "neutral_fg": "#334155",
+        "neutral_bg": "#EDF2EE",
+        "neutral_border": "#CAD8CE",
+        "neutral_fg": "#3C5146",
         "shadow": "0 1px 2px rgba(15, 23, 42, 0.05)",
         "input_bg": "#FFFFFF",
         "color_scheme": "light",
     },
     "dark": {
-        "bg": "#0B1220",
-        "surface": "#111C2E",
-        "surface_alt": "#162238",
-        "surface_hover": "#1D2C47",
-        "border": "#24324A",
-        "border_strong": "#334666",
-        "text": "#F1F5F9",
-        "text_secondary": "#CBD5E1",
-        "muted": "#94A3B8",
-        "primary": "#6366F1",
-        "primary_hover": "#818CF8",
-        "primary_soft": "rgba(99, 102, 241, 0.16)",
-        "primary_text": "#A5B4FC",
-        "teal": "#2DD4BF",
-        "teal_soft": "rgba(45, 212, 191, 0.15)",
+        "bg": "#111C17",
+        "surface": "#192721",
+        "surface_alt": "#20332A",
+        "surface_hover": "#283D32",
+        "border": "#344B3E",
+        "border_strong": "#556F60",
+        "text": "#EDF5EF",
+        "text_secondary": "#CFDED4",
+        "muted": "#A8C0B0",
+        "primary": "#227859",
+        "primary_hover": "#1A684C",
+        "primary_soft": "#243D31",
+        "primary_text": "#A1E6BE",
+        "teal": "#82CCDA",
+        "teal_soft": "#244148",
         "amber": "#FBBF24",
         "coral": "#FB7185",
         "purple": "#A78BFA",
@@ -83,20 +83,20 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "danger_bg": "rgba(244, 63, 94, 0.16)",
         "danger_border": "rgba(244, 63, 94, 0.38)",
         "danger_fg": "#FDA4AF",
-        "info_bg": "rgba(99, 102, 241, 0.18)",
-        "info_border": "rgba(129, 140, 248, 0.38)",
-        "info_fg": "#C7D2FE",
+        "info_bg": "#243D31",
+        "info_border": "#46745F",
+        "info_fg": "#ADE8C7",
         "purple_bg": "rgba(167, 139, 250, 0.16)",
         "purple_border": "rgba(167, 139, 250, 0.36)",
         "purple_fg": "#DDD6FE",
         "teal_bg": "rgba(45, 212, 191, 0.15)",
         "teal_border": "rgba(45, 212, 191, 0.36)",
         "teal_fg": "#5EEAD4",
-        "neutral_bg": "rgba(148, 163, 184, 0.14)",
-        "neutral_border": "#334666",
-        "neutral_fg": "#CBD5E1",
+        "neutral_bg": "#24352D",
+        "neutral_border": "#516C5C",
+        "neutral_fg": "#D0E4D9",
         "shadow": "0 2px 6px rgba(2, 6, 23, 0.45)",
-        "input_bg": "#0F1829",
+        "input_bg": "#16251D",
         "color_scheme": "dark",
     },
 }
@@ -175,22 +175,28 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         [data-testid="stMain"] {{
             background-color: var(--bank-bg) !important;
             color: var(--bank-text) !important;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }}
         [data-testid="stHeader"] {{
             background-color: var(--bank-bg) !important;
         }}
+        [data-testid="stExpandSidebarButton"] span {{
+            color: var(--bank-text) !important;
+        }}
+        [data-testid="stExpandSidebarButton"]:hover {{
+            background: var(--bank-surface-hover);
+        }}
         [data-testid="stSidebar"] {{
-            background-color: #111D35 !important;
+            background-color: #142923 !important;
             border-right: 1px solid rgba(148, 163, 184, 0.18);
-            color: #E7EDF8 !important;
+            color: #E7F3EB !important;
         }}
         [data-testid="stSidebar"] > div:first-child {{
-            background-color: #111D35 !important;
+            background-color: #142923 !important;
         }}
         .block-container {{
-            max-width: 1440px;
-            padding-top: 3.1rem;
+            max-width: 1320px;
+            padding-top: 3.5rem;
             padding-bottom: 2.5rem;
         }}
 
@@ -337,6 +343,9 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: var(--bank-text) !important;
             border-radius: 8px !important;
         }}
+        .st-key-intake_pdf_dropzone [data-testid="stFileUploaderDropzoneInstructions"] {{
+            display: none;
+        }}
         [data-testid="stExpander"] {{
             background-color: var(--bank-surface) !important;
             border: 1px solid var(--bank-border) !important;
@@ -361,18 +370,18 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         }}
 
         /* Buttons */
-        .stButton button[kind="primary"] {{
+        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) {{
             background-color: var(--bank-primary) !important;
             border-color: var(--bank-primary) !important;
             color: #FFFFFF !important;
             border-radius: 7px !important;
             font-weight: 600 !important;
         }}
-        .stButton button[kind="primary"] p,
-        .stButton button[kind="primary"] span {{
+        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) p,
+        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) span {{
             color: #FFFFFF !important;
         }}
-        .stButton button[kind="primary"]:hover {{
+        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]):hover {{
             background-color: var(--bank-primary-hover) !important;
             border-color: var(--bank-primary-hover) !important;
         }}
@@ -420,10 +429,10 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             border-bottom: 1px solid rgba(148, 163, 184, 0.18);
         }}
         .banking-brand-mark {{
-            width: 32px;
-            height: 32px;
-            border-radius: 8px;
-            background-color: #5B5CE2;
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background-color: #227859;
             color: #FFFFFF;
             font-weight: 700;
             font-size: 0.85rem;
@@ -439,17 +448,12 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: #F8FAFC;
             line-height: 1.2;
         }}
-        .banking-brand-sub {{
-            font-size: 0.72rem;
-            color: #9DB0CC;
-            margin-top: 0.1rem;
-        }}
         .banking-sidebar-section {{
             font-size: 0.68rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.07em;
-            color: #9DB0CC;
+            color: #A6C0B3;
             margin: 0.45rem 0 0.35rem 0;
         }}
         .banking-session-card {{
@@ -467,35 +471,30 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         }}
         .banking-session-role {{
             font-size: 0.74rem;
-            color: #9DB0CC;
+            color: #A6C0B3;
             margin-top: 0.15rem;
             overflow-wrap: anywhere;
         }}
-        .banking-sidebar-note {{
-            font-size: 0.73rem;
-            color: #9DB0CC;
-            line-height: 1.4;
-        }}
-        [data-testid="stSidebar"] .stButton button[kind="primary"] {{
-            background-color: #5B5CE2 !important;
-            border-color: #5B5CE2 !important;
+        [data-testid="stSidebar"] :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) {{
+            background-color: #227859 !important;
+            border-color: #227859 !important;
         }}
         [data-testid="stSidebar"] .stButton button[kind="secondary"] {{
             background-color: rgba(255, 255, 255, 0.055) !important;
             border-color: rgba(148, 163, 184, 0.24) !important;
-            color: #E7EDF8 !important;
+            color: #E7F3EB !important;
         }}
         [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
-            color: #D9E3F2 !important;
+            color: #DDECE2 !important;
             font-size: 0.82rem;
         }}
         [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child {{
             background-color: transparent !important;
-            border-color: #60718E !important;
+            border-color: #668578 !important;
         }}
         [data-testid="stSidebar"] [data-baseweb="radio"][aria-checked="true"] > div:first-child {{
-            background-color: #6366F1 !important;
-            border-color: #6366F1 !important;
+            background-color: #58BF91 !important;
+            border-color: #58BF91 !important;
         }}
 
         /* Page Header & Breadcrumbs */
@@ -518,13 +517,14 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: var(--bank-primary-text);
             margin-bottom: 0.18rem;
         }}
-        .banking-title {{
-            font-size: 1.55rem;
+        .stApp h1.banking-title {{
+            font-size: clamp(1.9rem, 3vw, 2.5rem);
             font-weight: 700;
             color: var(--bank-text);
-            letter-spacing: -0.02em;
-            line-height: 1.2;
+            letter-spacing: -0.04em;
+            line-height: 1.12;
             margin: 0;
+            padding: 0;
             overflow-wrap: anywhere;
         }}
         .banking-subtitle {{
@@ -564,8 +564,9 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: var(--bank-muted);
             font-size: 0.76rem;
         }}
-        .banking-section-title {{
-            font-size: 1rem;
+        .stApp h2.banking-section-title {{
+            font-size: 1.12rem;
+            padding: 0;
             font-weight: 600;
             color: var(--bank-text);
             margin: 0.1rem 0 0.12rem 0;
@@ -588,26 +589,28 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             border-radius: 10px;
             padding: 0.85rem 1rem;
             box-shadow: var(--bank-shadow);
-            border-top: 3px solid var(--bank-border-strong);
+            border-left: 3px solid var(--bank-border-strong);
         }}
-        .banking-kpi-card.accent-indigo {{ border-top-color: var(--bank-primary); }}
-        .banking-kpi-card.accent-teal {{ border-top-color: var(--bank-teal); }}
-        .banking-kpi-card.accent-amber {{ border-top-color: var(--bank-amber); }}
-        .banking-kpi-card.accent-coral {{ border-top-color: var(--bank-coral); }}
+        .banking-kpi-card.accent-indigo {{ border-left-color: var(--bank-primary); }}
+        .banking-kpi-card.accent-teal {{ border-left-color: var(--bank-teal); }}
+        .banking-kpi-card.accent-amber {{ border-left-color: var(--bank-amber); }}
+        .banking-kpi-card.accent-coral {{ border-left-color: var(--bank-coral); }}
         .banking-kpi-label {{
-            font-size: 0.73rem;
+            font-size: 0.85rem;
             font-weight: 600;
-            color: var(--bank-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
+            color: var(--bank-text-secondary);
         }}
         .banking-kpi-value {{
-            font-size: 1.6rem;
+            font-size: clamp(1.8rem, 3vw, 2.25rem);
             font-weight: 700;
             color: var(--bank-text);
             font-variant-numeric: tabular-nums;
             margin: 0.25rem 0 0.15rem 0;
             line-height: 1.15;
+        }}
+        .banking-kpi-value.status-value {{
+            font-size: clamp(1.06rem, 2vw, 1.4rem);
+            overflow-wrap: normal;
         }}
         .banking-kpi-meta {{
             font-size: 0.76rem;
@@ -725,7 +728,6 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             font-size: 0.72rem;
             color: var(--bank-text-secondary);
             font-weight: 600;
-            white-space: nowrap;
         }}
         .banking-dot {{
             width: 8px;
@@ -813,6 +815,16 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             font-variant-numeric: tabular-nums;
             overflow-wrap: break-word;
             word-break: normal;
+        }}
+        .banking-table-wrap[aria-label="Document package inventory"] .banking-table {{
+            min-width: 640px;
+        }}
+        .banking-table-wrap[aria-label="Document package inventory"] th {{
+            white-space: normal;
+        }}
+        .banking-table-wrap[aria-label="Document package inventory"] th,
+        .banking-table-wrap[aria-label="Document package inventory"] td {{
+            padding-inline: 0.55rem;
         }}
         .banking-table th:first-child,
         .banking-table td:first-child {{
@@ -920,7 +932,7 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
             color: var(--bank-muted);
         }}
 
-        /* Authoritative dark-navy sidebar overrides (placed after global rules) */
+        /* Dark sidebar overrides (placed after global rules) */
         [data-testid="stSidebar"] p,
         [data-testid="stSidebar"] span,
         [data-testid="stSidebar"] label,
@@ -931,27 +943,27 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         [data-testid="stSidebar"] [data-testid="stRadio"] label p,
         [data-testid="stSidebar"] [data-testid="stRadio"] div[data-testid="stMarkdownContainer"] p,
         [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
-            color: #E7EDF8 !important;
+            color: #E7F3EB !important;
         }}
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
-            color: #B4C4DC !important;
+            color: #B7CDC0 !important;
         }}
         [data-testid="stSidebar"] [data-testid="stExpander"],
         [data-testid="stSidebar"] [data-testid="stExpander"] details {{
-            background-color: #16233C !important;
+            background-color: #1A332B !important;
             border: 1px solid rgba(148, 163, 184, 0.28) !important;
             border-radius: 8px !important;
         }}
         [data-testid="stSidebar"] [data-testid="stExpander"] details > summary,
         [data-testid="stSidebar"] [data-testid="stExpander"] summary {{
-            background-color: #1B2B4B !important;
+            background-color: #1F3A31 !important;
             color: #F8FAFC !important;
             border-radius: 7px !important;
         }}
         [data-testid="stSidebar"] [data-testid="stExpander"] details > summary:hover,
         [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {{
-            background-color: #23365B !important;
+            background-color: #2A483D !important;
         }}
         [data-testid="stSidebar"] [data-testid="stExpander"] summary p,
         [data-testid="stSidebar"] [data-testid="stExpander"] summary span {{
@@ -962,8 +974,8 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         [data-testid="stSidebar"] .react-aria-ComboBox svg,
         [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] svg,
         [data-testid="stSidebar"] .stTextInput button svg {{
-            color: #E2E8F0 !important;
-            fill: #E2E8F0 !important;
+            color: #D2E7D9 !important;
+            fill: #D2E7D9 !important;
         }}
         [data-testid="stSidebar"] .stTextInput input,
         [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
@@ -981,7 +993,7 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         [data-testid="stSidebar"] .react-aria-ComboBox [role="group"],
         [data-testid="stSidebar"] .react-aria-ComboBox input,
         [data-testid="stSidebar"] .react-aria-ComboBox button {{
-            background-color: #192844 !important;
+            background-color: #203A31 !important;
             color: #F8FAFC !important;
             border-color: rgba(148, 163, 184, 0.34) !important;
         }}
@@ -990,13 +1002,98 @@ def apply_fintech_styles(theme: Optional[str] = None) -> None:
         [data-testid="stSidebar"] .react-aria-ComboBox input {{
             color: #F8FAFC !important;
         }}
-        [data-testid="stSidebar"] .banking-session-card .banking-pill {{
-            background-color: rgba(99, 102, 241, 0.28) !important;
-            border: 1px solid rgba(165, 180, 252, 0.45) !important;
-            color: #E0E7FF !important;
-        }}
         [data-testid="stSidebar"] [data-testid="stRadio"] > div {{
             gap: 0.22rem !important;
+        }}
+
+        /* Workspace shell */
+        [data-testid="stSidebar"] [role="radiogroup"] {{
+            align-items: stretch;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {{
+            display: none;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadioOption"] {{
+            width: 100%;
+            border-radius: 8px;
+            margin: 0;
+            padding: 0.42rem 0.6rem;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {{
+            background: #203B31;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) {{
+            background: #2B4B3E;
+            box-shadow: inset 3px 0 #71C9A1;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:focus-visible) {{
+            outline: 2px solid #A1E6BE;
+            outline-offset: -2px;
+        }}
+        [data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stMarkdownContainer"] p {{
+            font-size: 0.86rem;
+        }}
+        .st-key-case_search {{
+            max-width: 36rem;
+        }}
+        .st-key-overview_header .banking-header {{
+            border: 0;
+            padding: 0;
+            margin: 0;
+        }}
+        .st-key-overview_header {{
+            padding: 0.75rem 0 0.75rem;
+        }}
+        :is(.st-key-priority_tasks, .st-key-application_pipeline, .st-key-recent_applications) {{
+            background: var(--bank-surface);
+            border-color: var(--bank-border);
+            border-radius: 12px;
+        }}
+        .st-key-priority_tasks [class*="st-key-priority_task_"] {{
+            border-top: 1px solid var(--bank-border);
+            padding: 0.75rem 0 0.25rem;
+        }}
+        .banking-task-title {{
+            font-size: 0.95rem;
+            font-weight: 650;
+            margin-bottom: 0.25rem;
+            overflow-wrap: anywhere;
+        }}
+        .banking-task-title span {{
+            display: inline-block;
+            color: var(--bank-muted);
+            font-size: 0.76rem;
+            font-weight: 500;
+            margin-inline-start: 0.55rem;
+        }}
+        .banking-task-reason {{
+            color: var(--bank-muted);
+            font-size: 0.8rem;
+            overflow-wrap: anywhere;
+        }}
+
+        /* Sign-in */
+        .st-key-sign_in {{
+            width: min(100%, 30rem);
+            margin: clamp(1rem, 8vh, 5rem) auto 0;
+            padding: clamp(0.65rem, 3vw, 1.5rem);
+            background: var(--bank-surface);
+            border: 1px solid var(--bank-border);
+            border-radius: 16px;
+            box-shadow: var(--bank-shadow);
+        }}
+        .st-key-sign_in .banking-brand {{
+            border: 0;
+            padding: 0;
+            margin: 0;
+        }}
+        .st-key-sign_in .banking-brand-title {{
+            color: var(--bank-text);
+        }}
+        .st-key-sign_in h1 {{
+            font-size: 2rem;
+            letter-spacing: -0.035em;
+            padding: 0;
         }}
 
         /* Responsive tablet / narrow viewport rules (768px - 960px) */
@@ -1298,14 +1395,12 @@ def render_page_header(
     sub_html = (
         f'<div class="banking-subtitle">{_esc(subtitle)}</div>' if subtitle else ""
     )
+    eyebrow_html = (
+        f'<div class="banking-eyebrow">{_esc(eyebrow)}</div>' if eyebrow else ""
+    )
     st.markdown(
-        f"""
-        <div class="banking-header">
-            <div class="banking-eyebrow">{_esc(eyebrow)}</div>
-            <div class="banking-title">{_esc(title)}</div>
-            {sub_html}
-        </div>
-        """,
+        f'<div class="banking-header">{eyebrow_html}'
+        f'<h1 class="banking-title">{_esc(title)}</h1>{sub_html}</div>',
         unsafe_allow_html=True,
     )
 
@@ -1352,7 +1447,7 @@ def render_section_heading(title: str, subtitle: str = "") -> None:
         f'<div class="banking-section-sub">{_esc(subtitle)}</div>' if subtitle else ""
     )
     st.markdown(
-        f'<div class="banking-section-title">{_esc(title)}</div>{sub_html}',
+        f'<h2 class="banking-section-title">{_esc(title)}</h2>{sub_html}',
         unsafe_allow_html=True,
     )
 
@@ -1370,7 +1465,7 @@ def render_kpi_row(items: Sequence[Dict[str, Any]]) -> None:
         cards.append(
             f'<div class="banking-kpi-card accent-{_esc(accent)}">'
             f'<div class="banking-kpi-label">{_esc(item.get("label", ""))}</div>'
-            f'<div class="banking-kpi-value">{_esc(item.get("value", "—"))}</div>'
+            f'<div class="banking-kpi-value{" status-value" if item.get("status_value") else ""}">{_esc(item.get("value", "—"))}</div>'
             f"{meta_html}"
             f"</div>"
         )
@@ -1446,7 +1541,7 @@ def render_pipeline_visual(stages: Sequence[Dict[str, Any]]) -> None:
             cnt = int(s.get("count", 0))
             if cnt <= 0:
                 continue
-            pct = max(3.0, (cnt / total) * 100.0)
+            pct = (cnt / total) * 100.0
             color = _esc(s.get("color", "#3730A3"))
             segs.append(
                 f'<div class="banking-pipeline-seg" style="width:{pct:.2f}%;background-color:{color};" '
@@ -1483,6 +1578,8 @@ def render_banking_table(
     rows: Sequence[Sequence[str]],
     pill_columns: Optional[set[int]] = None,
     empty_message: str = "No records match the current selection.",
+    *,
+    scroll_label: Optional[str] = None,
 ) -> None:
     """Render an HTML-escaped, theme-adaptive enterprise data table without canvas dark-mode glare."""
     if not rows:
@@ -1500,9 +1597,13 @@ def render_banking_table(
                 tds.append(f"<td>{_esc(cell)}</td>")
         tr_list.append("<tr>" + "".join(tds) + "</tr>")
 
+    scroll_region = ""
+    if scroll_label:
+        st.caption("Scroll horizontally to see additional columns.")
+        scroll_region = f' role="region" tabindex="0" aria-label="{_esc(scroll_label)}"'
     st.markdown(
         f"""
-        <div class="banking-table-wrap">
+        <div class="banking-table-wrap"{scroll_region}>
             <table class="banking-table">
                 <thead><tr>{th_html}</tr></thead>
                 <tbody>{''.join(tr_list)}</tbody>
@@ -1761,7 +1862,9 @@ def render_human_vs_ai_summary_panel(case_summary: Dict[str, Any]) -> None:
     ai_rec = format_compact_status(
         case_summary.get("ai_recommendation", "NOT_EVALUATED")
     )
-    pipe_st = format_compact_status(case_summary.get("pipeline_status", "NOT_RUN"))
+    pipe_st = case_summary.get("execution_status") or format_compact_status(
+        case_summary.get("pipeline_status", "NOT_STARTED")
+    )
     rev_st = format_compact_status(case_summary.get("human_review_status", "PENDING"))
     hum_dec = case_summary.get("human_decision")
     latest_rev = case_summary.get("latest_review")
@@ -1776,7 +1879,11 @@ def render_human_vs_ai_summary_panel(case_summary: Dict[str, Any]) -> None:
     render_kv_grid(
         [
             ("1. AI Recommendation", ai_rec, "Advisory decision support only"),
-            ("2. Pipeline Execution", pipe_st, "Automated workflow health"),
+            (
+                "2. Pipeline Execution",
+                pipe_st,
+                case_summary.get("execution_detail") or "Automated workflow health",
+            ),
             ("3. Human Review Status", rev_st, "Current queue state"),
             ("4. Final Human Decision", hum_dec_disp, reviewer_note),
         ],

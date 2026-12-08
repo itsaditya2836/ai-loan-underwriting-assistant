@@ -14,6 +14,7 @@ import streamlit as st
 
 from app.auth.permissions import Permission, check_permission
 from app.database.audit import get_applicant_run_history, get_audit_run_by_id
+from app.document_processing.applicant_reference import has_legacy_reference_diagnostics
 from app.document_processing.pdf_reader import PDFReader
 from app.document_processing.security import sanitize_processing_error
 from app.review.service import get_case_review_summary
@@ -42,16 +43,14 @@ from app.ui.components import (
     render_empty_state,
     render_factor_cards,
     render_fraud_assessment_panel,
-    render_hitl_banner,
-    render_human_vs_ai_summary_panel,
     render_kpi_row,
     render_kv_grid,
     render_page_header,
-    render_recommendation_badge,
     render_section_heading,
     render_status_pill,
 )
 from app.ui.services import (
+    dossier_allows_supplementary_upload,
     expected_documents_for_employment,
     format_decision_label,
     get_applicant_record,
@@ -60,23 +59,65 @@ from app.ui.services import (
     load_applicant_catalog,
     mask_extracted_value,
     submit_application_and_underwrite,
+    upload_signature_key,
 )
 from app.ui.state import (
     STATE_DOC_PREVIEW_CACHE,
     STATE_SELECTED_APP_ID,
     STATE_SELECTED_RUN_ID,
     STATE_SELECTED_THREAD_ID,
+    STATE_STAGED_UPLOADS,
     STATE_WORKFLOW_START_IN_PROGRESS,
+    can_role_access_page,
     clear_stale_workflow_context,
     clear_workflow_draft_thread_id,
     get_authenticated_ui_user,
     get_live_result,
     get_or_create_workflow_draft_thread_id,
     navigate_to,
+    navigate_to_case_review,
     queue_existing_applicant_for_intake,
     store_live_result,
     store_workflow_snapshot,
 )
+
+
+def workflow_execution_summary(thread_state: Dict[str, Any]) -> Dict[str, str]:
+    thread = thread_state.get("thread") or {}
+    summary = thread_state.get("state_summary") or {}
+    status = str(
+        thread.get("workflow_status") or summary.get("workflow_status") or ""
+    ).lower()
+    limited = bool(summary.get("documents_missing")) or any(
+        str(value).lower() in {"failed", "partial", "requires_review", "skipped"}
+        for value in (summary.get("agent_statuses") or {}).values()
+    )
+    detail = (
+        "Evaluation completed with limitations" if limited else "Evaluation completed"
+    )
+    if thread.get("reconciliation_pending") or status in {"interrupted", "recoverable"}:
+        label, detail = "Recoverable interruption", "Authorized recovery is required"
+    elif status == "failed":
+        label, detail = "Failed", "See the workflow timeline for the recorded failure"
+    elif status in {"human_reviewed", "approved", "rejected", "corrected"}:
+        label = "Finalized"
+    elif status == "awaiting_human_review":
+        label = "Awaiting human review"
+    elif status in {
+        "escalated",
+        "awaiting_additional_information",
+        "investigation_required",
+    }:
+        label = "Awaiting follow-up"
+    elif status == "partial_complete" or (status == "completed" and limited):
+        label, detail = "Evaluation completed with limitations", ""
+    elif status == "completed" or (summary.get("recommendation") and not status):
+        label, detail = "Evaluation completed", ""
+    elif status and status != "created":
+        label, detail = "Running", "Evaluation is in progress"
+    else:
+        label, detail = "Not started", "No evaluation has started"
+    return {"execution_status": label, "execution_detail": detail}
 
 
 def _context_from_workflow_state(thread_state: Dict[str, Any]) -> Dict[str, Any]:
@@ -165,6 +206,7 @@ def _context_from_workflow_state(thread_state: Dict[str, Any]) -> Dict[str, Any]
         or ReviewStatus.PENDING.value,
         "run_id": thread.get("latest_run_id"),
         "pipeline_status": pipe_status,
+        **workflow_execution_summary(thread_state),
         "duration_ms": 0.0,
         "audit_persisted": bool(thread_state.get("legacy_projection_synced")),
         "audit_error": None,
@@ -194,6 +236,7 @@ def _context_from_workflow_state(thread_state: Dict[str, Any]) -> Dict[str, Any]
         "agent_execution_details": exec_details_raw,
         "document_package": doc_pkg_ctx,
         "eligibility": dict(elig_raw) if isinstance(elig_raw, dict) else None,
+        "financial_dti_ratio": summary.get("financial_dti_ratio"),
         "risk": dict(risk_raw) if isinstance(risk_raw, dict) else None,
         "anomaly": anomaly_ctx,
     }
@@ -265,7 +308,7 @@ def _render_workflow_hybrid_panel(
         top_l, top_r = st.columns([3.0, 1.2], vertical_alignment="center")
         with top_l:
             render_section_heading(
-                "LangGraph Hybrid Workflow State",
+                "Workflow status and history",
                 f"Thread `{thread_id}` · Stage: `{thread.get('current_node') or '—'}`",
             )
         with top_r:
@@ -382,7 +425,7 @@ def _render_workflow_hybrid_panel(
 
         with st.expander(
             "Execution History & LLM Budget Telemetry (Sanitized)",
-            expanded=False,
+            expanded=st.session_state.get("_ui_show_workflow_timeline") == chosen_id,
         ):
             if budget_summary:
                 reservations = budget_summary.get("reservations") or []
@@ -806,10 +849,10 @@ def _render_run_action_header(
         active_role, Permission.UNDERWRITING_INITIATE
     )
     default_idx = app_ids.index(selected_app_id) if selected_app_id in app_ids else 0
-    c1, c2, c3 = st.columns([2.8, 1.1, 1.3], vertical_alignment="bottom")
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
     with c1:
         chosen_id = st.selectbox(
-            "Selected Application",
+            "Application",
             options=app_ids,
             index=default_idx,
             format_func=lambda aid: next(
@@ -825,19 +868,33 @@ def _render_run_action_header(
             st.session_state[STATE_SELECTED_THREAD_ID] = None
             clear_stale_workflow_context(chosen_id)
     with c2:
-        if st.button(
-            "App Workspace",
-            key="results_back_workspace",
-            width="stretch",
+        catalogue_provenance_issue = False
+        record = next(rec for rec in catalog if rec["applicant_id"] == chosen_id)
+        if (
+            api_mode
+            and api_client is not None
+            and can_initiate
+            and record.get("source") == "synthetic"
         ):
-            navigate_to("Application Details", applicant_id=chosen_id)
-            st.rerun()
-    with c3:
-        if can_initiate and st.button(
-            "Run / Re-evaluate",
-            type="primary",
-            key="btn_run_from_results",
-            width="stretch",
+            try:
+                catalogue_provenance_issue = any(
+                    row.get("integrity_status") in {"UNRECOGNIZED", "UNSAFE", "MISSING"}
+                    for row in api_client.list_documents(chosen_id)
+                )
+            except ApiClientError:
+                catalogue_provenance_issue = True
+        if catalogue_provenance_issue:
+            st.caption(
+                "Catalogue evidence requires authorized provenance verification."
+            )
+        if (
+            can_initiate
+            and not catalogue_provenance_issue
+            and st.button(
+                "Run evaluation",
+                key="btn_run_from_results",
+                width="stretch",
+            )
         ):
             if api_mode and api_client is not None:
                 if st.session_state.get(STATE_WORKFLOW_START_IN_PROGRESS, False):
@@ -846,10 +903,7 @@ def _render_run_action_header(
                 try:
                     clear_workflow_draft_thread_id(chosen_id)
                     new_tid = get_or_create_workflow_draft_thread_id(chosen_id)
-                    rec = next(
-                        (r for r in catalog if r["applicant_id"] == chosen_id), {}
-                    )
-                    docs_available = bool(rec.get("uploaded_files"))
+                    docs_available = bool(record.get("uploaded_files"))
                     if not docs_available:
                         try:
                             docs_available = bool(api_client.list_documents(chosen_id))
@@ -875,7 +929,7 @@ def _render_run_action_header(
                                 state_resp = api_client.get_thread_state(tid)
                                 store_workflow_snapshot(chosen_id, tid, state_resp)
                                 st.session_state["_ui_results_workflow_notice"] = (
-                                    f"Refreshed existing workflow `{tid}` instead of starting a duplicate (409 conflict)."
+                                    "Showing the evaluation already in progress."
                                 )
                                 st.rerun()
                         except ApiClientError:
@@ -910,13 +964,8 @@ def _render_run_action_header(
 
 
 def render_underwriting_results_view() -> None:
-    """Render two-level Underwriting Results (Accessible Summary first, Technical Detail expandable)."""
-    render_page_header(
-        "Processing",
-        "Underwriting Results",
-        "Two-level decision report: executive underwriting summary up front and detailed technical telemetry on demand.",
-        breadcrumbs=["Processing", "Underwriting"],
-    )
+    """Show the case outcome and next action above supporting details."""
+    render_page_header("", "Underwriting results")
 
     api_mode = is_api_mode_enabled()
     client = build_ui_api_client() if api_mode else None
@@ -946,6 +995,7 @@ def render_underwriting_results_view() -> None:
 
     auth_user = get_authenticated_ui_user()
     active_role = auth_user.role if auth_user is not None else None
+    active_tid: Optional[str] = None
     thread_state: Optional[Dict[str, Any]] = None
     thread_history: Optional[Dict[str, Any]] = None
     budget_summary: Optional[Dict[str, Any]] = None
@@ -989,18 +1039,21 @@ def render_underwriting_results_view() -> None:
     if hist_runs:
         run_opts = [r["run_id"] for r in hist_runs]
         run_idx = run_opts.index(selected_run_id) if selected_run_id in run_opts else 0
-        chosen_run = st.selectbox(
-            "Recorded Underwriting Run",
-            options=run_opts,
-            index=run_idx,
-            format_func=lambda rid: next(
-                f"{r['run_id']} · {r['timestamp'][:16].replace('T', ' ')} UTC · "
-                f"{format_decision_label(r['recommendation'])} · {format_pipeline_status_display(r)}"
-                for r in hist_runs
-                if r["run_id"] == rid
-            ),
-            key="results_run_selector",
-        )
+        chosen_run = run_opts[run_idx]
+        if len(run_opts) > 1:
+            with st.expander("Evaluation history"):
+                chosen_run = st.selectbox(
+                    "Recorded Underwriting Run",
+                    options=run_opts,
+                    index=run_idx,
+                    format_func=lambda rid: next(
+                        f"{r['run_id']} · {r['timestamp'][:16].replace('T', ' ')} UTC · "
+                        f"{format_decision_label(r['recommendation'])} · {format_pipeline_status_display(r)}"
+                        for r in hist_runs
+                        if r["run_id"] == rid
+                    ),
+                    key="results_run_selector",
+                )
         st.session_state[STATE_SELECTED_RUN_ID] = chosen_run
         selected_run_id = chosen_run
 
@@ -1045,68 +1098,12 @@ def render_underwriting_results_view() -> None:
         )
         return
 
-    render_hitl_banner()
     if ctx["pipeline_status"] == "FAILED":
         render_alert_box(
-            "Pipeline Execution Interrupted",
-            "This automated evaluation failed and never implies a valid approval or numeric zero risk score. Human triage is mandatory.",
+            "Evaluation failed",
+            "Open the case workspace or see the workflow details.",
             variant="danger",
         )
-    if api_mode and thread_state is not None:
-        t_sum_top = thread_state.get("state_summary") or {}
-        uninc_cnt = int(t_sum_top.get("unincorporated_supplementary_count") or 0)
-        reproc_cnt = int(t_sum_top.get("reprocessed_documents_count") or 0)
-        if uninc_cnt > 0 and active_tid:
-            render_alert_box(
-                "Unincorporated Supplementary Evidence Pending",
-                f"{uninc_cnt} supplementary document(s) have been uploaded after the last evaluation and are not yet incorporated into this decision snapshot.",
-                variant="warning",
-            )
-            can_reproc = active_role is not None and (
-                check_permission(active_role, Permission.UNDERWRITING_INITIATE)
-                or check_permission(active_role, Permission.REVIEW_SUBMIT_DECISION)
-            )
-            if can_reproc and st.button(
-                "Reprocess Supplementary Documents",
-                key=f"results_reprocess_{chosen_id}_{active_tid}",
-            ):
-                try:
-                    with st.spinner("Reprocessing supplementary documents..."):
-                        re_out = client.reprocess_thread(
-                            active_tid,
-                            return_to_pending=False,
-                            reason="Reprocessed from Underwriting Results",
-                        )
-                    store_workflow_snapshot(chosen_id, active_tid, re_out)
-                    if re_out.get("run_id"):
-                        st.session_state[STATE_SELECTED_RUN_ID] = re_out["run_id"]
-                    st.session_state["_ui_results_workflow_notice"] = (
-                        f"Supplementary documents reprocessed cleanly in run {re_out.get('run_id')}."
-                    )
-                    st.rerun()
-                except ApiClientError as rep_exc:
-                    render_alert_box(
-                        "Reprocessing Failed", rep_exc.message, variant="danger"
-                    )
-        elif reproc_cnt > 0:
-            doc_ver_cur = str(
-                t_sum_top.get("document_verification_status") or ""
-            ).upper()
-            if doc_ver_cur != "HUMAN_VERIFIED":
-                render_alert_box(
-                    "Supplementary Evidence Reprocessed (Fresh Human Review Required)",
-                    f"{reproc_cnt} supplementary document(s) have been extracted and incorporated. "
-                    "Any prior human verification does not carry forward to newly incorporated evidence.",
-                    variant="info",
-                )
-            else:
-                st.caption(
-                    f"Includes {reproc_cnt} reprocessed supplementary document(s) in the active evaluation."
-                )
-
-    # ------------------------------------------------------------------
-    # LEVEL 1 — EXECUTIVE SUMMARY
-    # ------------------------------------------------------------------
     if api_mode:
         can_view_case_rev = active_role is not None and (
             check_permission(active_role, Permission.REVIEW_VIEW_ASSIGNED)
@@ -1160,123 +1157,247 @@ def render_underwriting_results_view() -> None:
     else:
         case_summary = get_case_review_summary(chosen_id, run_id=ctx.get("run_id"))
         case_record = get_applicant_record(chosen_id) or {}
-    render_case_context_bar(
-        chosen_id,
-        str(case_record.get("name", "N/A")),
-        ai_recommendation=case_summary.get("ai_recommendation"),
-        human_review_status=case_summary.get("human_review_status"),
-        source=str(case_record.get("source", "synthetic")),
+    t_meta = (thread_state or {}).get("thread") or {}
+    t_sum = (thread_state or {}).get("state_summary") or {}
+    active_reference_issue = _has_saved_reference_issue(
+        t_sum.get("consistency_conflicts") or [],
+        t_sum.get("document_package") or {},
     )
-    sep_head, sep_cta = st.columns([3.2, 1.3], vertical_alignment="bottom")
-    with sep_head:
-        render_section_heading(
-            "Summary Level — Recommendation & Human Separation",
-            "Clear separation between advisory AI verdicts and final human underwriter decisions",
+    historical_reference_issue = _has_saved_reference_issue(
+        ctx.get("consistency_conflicts") or [], ctx.get("document_package") or {}
+    )
+
+    unincorporated = int(t_sum.get("unincorporated_supplementary_count") or 0)
+    can_refresh_reference = active_reference_issue and t_meta.get(
+        "workflow_status"
+    ) in {
+        "awaiting_human_review",
+        "escalated",
+        "awaiting_additional_information",
+        "investigation_required",
+    }
+    can_reprocess = (
+        bool(active_tid)
+        and active_role is not None
+        and (
+            check_permission(active_role, Permission.UNDERWRITING_INITIATE)
+            or check_permission(active_role, Permission.REVIEW_SUBMIT_DECISION)
         )
-    with sep_cta:
-        if st.button(
-            "Open Human Review",
-            key=f"results_goto_review_queue_{chosen_id}",
-            width="stretch",
+    )
+    show_update_action = can_reprocess and bool(can_refresh_reference or unincorporated)
+
+    with st.container(border=True, key="underwriting_outcome"):
+        st.subheader("Evaluation summary")
+        st.caption(f"Requested loan {format_inr(case_record.get('loan_amount'))}")
+        human_decision = case_summary.get("human_decision")
+        human_status = case_summary.get("human_review_status")
+        review_label = (
+            "Awaiting human review"
+            if human_status == ReviewStatus.PENDING.value
+            else format_compact_status(human_status)
+        )
+        render_kv_grid(
+            [
+                (
+                    "AI recommendation",
+                    (
+                        "Unavailable"
+                        if ctx["pipeline_status"] == "FAILED"
+                        else format_compact_status(ctx["recommendation"])
+                    ),
+                ),
+                (
+                    "Human decision" if human_decision else "Human review",
+                    (
+                        format_compact_status(human_decision)
+                        if human_decision
+                        else review_label
+                    ),
+                ),
+                (
+                    "Document checks",
+                    (
+                        "Needs refresh"
+                        if historical_reference_issue and can_refresh_reference
+                        else format_compact_status(
+                            ctx.get("document_verification_status")
+                        )
+                    ),
+                ),
+            ],
+            columns=3,
+        )
+        if ctx.get("missing_documents"):
+            missing = ", ".join(
+                name.replace("_", " ") for name in ctx["missing_documents"]
+            )
+            st.write(f"Missing documents include {missing}.")
+        if (
+            ctx.get("document_verification_status") == "CONFLICT"
+            and not historical_reference_issue
         ):
-            navigate_to(
-                "Underwriter Review Queue",
-                applicant_id=chosen_id,
+            st.write("Review the conflicting evidence in Document review.")
+        if ctx.get("document_verification_status") == "CONSISTENT":
+            st.caption(
+                "The information checked agrees across sources. Human verification is pending."
+            )
+        st.caption("The underwriter makes the final decision.")
+        if t_sum.get("reprocessed_documents_count") and ctx.get(
+            "document_verification_status"
+        ) not in {"CONSISTENT", "HUMAN_VERIFIED"}:
+            st.caption(
+                "The underwriter needs to review the newly incorporated documents."
+            )
+        if active_reference_issue:
+            st.caption(
+                "This case was evaluated before the PDF reference check was removed."
+            )
+        elif historical_reference_issue:
+            st.caption("This saved evaluation used the earlier PDF reference rules.")
+        if unincorporated:
+            st.warning(
+                f"{unincorporated} uploaded document(s) are awaiting evaluation."
+            )
+
+        if show_update_action:
+            if st.button(
+                (
+                    "Evaluate uploaded documents"
+                    if unincorporated
+                    else "Refresh using existing documents"
+                ),
+                key=(
+                    f"results_reprocess_{chosen_id}_{active_tid}"
+                    if unincorporated
+                    else f"results_refresh_reference_{chosen_id}"
+                ),
+                type="primary",
+            ):
+                try:
+                    with st.spinner("Updating the evaluation…"):
+                        refreshed = client.reprocess_thread(
+                            active_tid,
+                            reason=(
+                                "Evaluated supplementary documents from Underwriting Results"
+                                if unincorporated
+                                else "Re-evaluated using current document verification rules"
+                            ),
+                        )
+                    store_workflow_snapshot(chosen_id, active_tid, refreshed)
+                    st.session_state["_ui_results_workflow_notice"] = (
+                        "Evaluation refreshed."
+                    )
+                    st.rerun()
+                except ApiClientError as exc:
+                    render_alert_box(
+                        "Reprocessing Failed", exc.message, variant="danger"
+                    )
+
+        opens_queue = can_role_access_page(active_role, "Underwriter Review Queue")
+        if st.button(
+            "Open human review" if opens_queue else "Open case workspace",
+            key=f"results_goto_review_queue_{chosen_id}",
+            type="secondary" if show_update_action else "primary",
+        ):
+            navigate_to_case_review(
+                active_role,
+                chosen_id,
                 run_id=ctx.get("run_id"),
-                thread_id=(thread_state or {}).get("thread", {}).get("thread_id"),
+                thread_id=t_meta.get("thread_id"),
             )
             st.rerun()
 
-    render_human_vs_ai_summary_panel(case_summary)
     if api_mode and thread_state is not None:
-        _render_workflow_hybrid_panel(
-            client=client,
-            chosen_id=chosen_id,
-            thread_state=thread_state,
-            thread_history=thread_history,
-            budget_summary=budget_summary,
-            active_role=active_role,
-        )
+        with st.expander("Workflow and audit"):
+            _render_workflow_hybrid_panel(
+                client=client,
+                chosen_id=chosen_id,
+                thread_state=thread_state,
+                thread_history=thread_history,
+                budget_summary=budget_summary,
+                active_role=active_role,
+            )
 
-    app_rec = case_record
-    render_kv_grid(
-        [
-            ("Applicant ID", chosen_id),
-            ("Applicant Name", str(app_rec.get("name", "N/A"))),
-            ("Requested Loan", format_inr(app_rec.get("loan_amount"))),
-            ("Employment Type", str(app_rec.get("employment_type", "N/A"))),
-        ],
-        columns=4,
+    with st.expander("Evaluation details"):
+        _render_evaluation_details(ctx)
+
+
+def _has_saved_reference_issue(conflicts: list[dict], package: dict) -> bool:
+    return has_legacy_reference_diagnostics(package) or any(
+        conflict.get("conflict_id") == "VER-APPLICANT_ID"
+        or conflict.get("field_id") == "applicant_id"
+        for conflict in conflicts
+        if isinstance(conflict, dict)
     )
 
+
+def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
+    """Render the supporting metrics and recorded reasoning on demand."""
     score_str = format_risk_score_display(ctx.get("risk_score"))
     fraud_disp = format_fraud_status_display(ctx.get("fraud_status"))
     anom_data = ctx.get("anomaly") or {}
     anom_cnt = len(anom_data.get("flags", []))
     miss_cnt = len(ctx.get("missing_documents") or [])
 
-    r_col, d1, d2, d3, d4 = st.columns([1.25, 1, 1.15, 1.1, 1.1])
-    with r_col:
-        render_recommendation_badge(ctx["recommendation"])
-        st.caption(f"Confidence (Heuristic): {ctx['confidence']:.1f}%")
-    with d1:
-        d1.metric("Eligibility Status", ctx["eligibility_status"])
-    with d2:
-        d2.metric(
-            "Risk Assessment",
-            ctx["risk_category"],
-            delta=f"Score: {score_str}",
-            delta_color="off",
-            delta_arrow="off",
-        )
-    with d3:
-        d3.metric(
-            "Fraud / Anomaly",
-            fraud_disp.split(" ")[0],
-            delta=(
-                "Unavailable"
-                if ctx.get("fraud_status") == "UNAVAILABLE"
-                else f"{anom_cnt} flag(s)"
+    profile_only = (ctx.get("eligibility") or {}).get(
+        "assessment_scope"
+    ) == "PROFILE_ONLY"
+    package = ctx.get("document_package") or {}
+    if miss_cnt:
+        coverage = f"{miss_cnt} required categories missing"
+    elif package.get("required_categories_present"):
+        coverage = "Required categories present"
+    else:
+        coverage = "See document evidence"
+    render_kv_grid(
+        [
+            (
+                "Profile eligibility" if profile_only else "Eligibility Status",
+                ctx["eligibility_status"],
+                (
+                    "Provisional until document checks"
+                    if profile_only
+                    else "Policy screen"
+                ),
             ),
-            delta_color=(
-                "inverse"
-                if anom_cnt > 0 or ctx.get("fraud_status") == "UNAVAILABLE"
-                else "off"
+            ("Risk Assessment", ctx["risk_category"], f"Score: {score_str}"),
+            (
+                "Fraud / Anomaly",
+                fraud_disp.split(" ")[0],
+                (
+                    "Unavailable"
+                    if ctx.get("fraud_status") == "UNAVAILABLE"
+                    else f"{anom_cnt} flag(s)"
+                ),
             ),
-            delta_arrow="off",
-        )
-    with d4:
-        d4.metric(
-            "Document Verification",
-            ctx["document_verification_status"],
-            delta=f"{miss_cnt} missing" if miss_cnt > 0 else "Complete package",
-            delta_color="inverse" if miss_cnt > 0 else "normal",
-            delta_arrow="off",
-        )
+            (
+                "Document Verification",
+                ctx["document_verification_status"],
+                coverage,
+            ),
+        ],
+        columns=2,
+    )
 
-    if str(
-        ctx.get("document_verification_status") or ""
-    ).upper() == "CONSISTENT" and not (api_mode and thread_state is not None):
-        render_alert_box(
-            "Verification Semantics Notice (CONSISTENT != HUMAN_VERIFIED)",
-            "Available applicant and document sources are consistent, but independent or authorized human verification has not been completed.",
-            variant="info",
-        )
-
+    document_conflicts = [
+        item
+        for item in ctx.get("consistency_conflicts", [])
+        if isinstance(item, dict) and item.get("conflict_id") == "CONFLICT-ELIG-DOC"
+    ]
+    documentary_messages = {item.get("description") for item in document_conflicts}
     with st.container(border=True):
-        render_section_heading(
-            "Key Findings & Recommendation Rationale",
-            "Non-technical summary of primary decision drivers and human review triggers",
-        )
-        render_alert_box(
-            "Executive Summary",
-            ctx["summary"] or "No summary recorded.",
-            variant="info",
-        )
+        render_section_heading("Recorded findings")
+        if ctx.get("summary") and ctx.get("source_mode") != "langgraph":
+            st.write(ctx["summary"])
 
-        if ctx.get("review_reasons"):
+        review_reasons = [
+            msg
+            for msg in ctx.get("review_reasons") or []
+            if msg not in documentary_messages
+        ]
+        if review_reasons:
             st.markdown("**Why Human Review Is Required**")
-            for msg in ctx["review_reasons"]:
+            for msg in review_reasons:
                 st.warning(msg)
 
         if ctx.get("reasons"):
@@ -1289,7 +1410,11 @@ def render_underwriting_results_view() -> None:
                         str(r.get("category", "")),
                         str(r.get("severity", "")),
                         str(r.get("source_agent", "")),
-                        str(r.get("description", "")),
+                        (
+                            "See documentary safeguard below."
+                            if r.get("description") in documentary_messages
+                            else str(r.get("description", ""))
+                        ),
                     ]
                     for r in ctx["reasons"]
                 ],
@@ -1298,9 +1423,31 @@ def render_underwriting_results_view() -> None:
 
         render_factor_cards(
             positive_factors=ctx.get("positive_factors") or [],
-            negative_factors=ctx.get("negative_factors") or [],
-            blocking_factors=ctx.get("blocking_factors") or [],
+            negative_factors=[
+                msg
+                for msg in ctx.get("negative_factors") or []
+                if msg not in documentary_messages
+            ],
+            blocking_factors=[
+                msg
+                for msg in ctx.get("blocking_factors") or []
+                if msg not in documentary_messages
+            ],
         )
+        for conflict in document_conflicts:
+            render_alert_box(
+                "Documentary safeguard",
+                conflict.get("description") or "",
+                variant="warning",
+            )
+            with st.expander("Documentary safeguard details"):
+                for name, values in (conflict.get("details") or {}).items():
+                    if isinstance(values, list) and values:
+                        st.text(
+                            f"{name.replace('_', ' ').capitalize()}: {', '.join(map(str, values))}"
+                        )
+                    elif values is True:
+                        st.text(name.replace("_", " ").capitalize())
 
     if ctx["audit_persisted"] and ctx.get("run_id"):
         st.caption(
@@ -1329,7 +1476,7 @@ def render_underwriting_results_view() -> None:
     # LEVEL 2 — DETAILED TECHNICAL ANALYSIS
     # ------------------------------------------------------------------
     with st.expander(
-        "Detailed Analysis — Agent Outputs, Feature Explanations, Consistency & Execution Telemetry",
+        "Technical details",
         expanded=False,
     ):
         tab_elig, tab_risk, tab_fraud, tab_cons, tab_agents = st.tabs(
@@ -1355,10 +1502,15 @@ def render_underwriting_results_view() -> None:
                             "Max Permitted Loan",
                             format_inr(elig.get("max_eligible_amount")),
                         ),
-                        ("DTI Ratio", dti_txt),
+                        ("Eligibility DTI (existing obligations)", dti_txt),
                     ],
                     columns=4,
                 )
+                projected_dti = ctx.get("financial_dti_ratio")
+                if projected_dti is not None:
+                    st.caption(
+                        f"Financial analysis DTI is {projected_dti:.1f}% and includes the proposed installment."
+                    )
                 if elig.get("rule_results"):
                     render_banking_table(
                         headers=["Rule", "Status", "Actual", "Expected", "Reason"],
@@ -1533,19 +1685,10 @@ def render_document_review_view() -> None:
             if st.button("App Workspace", key="docs_back_ws", width="stretch"):
                 navigate_to("Application Details", applicant_id=chosen_id)
                 st.rerun()
-        with c_up:
-            if st.button("Upload Docs", key="docs_goto_upload", width="stretch"):
-                rec = (
-                    next((r for r in catalog if r["applicant_id"] == chosen_id), None)
-                    if api_mode
-                    else get_applicant_record(chosen_id)
-                )
-                queue_existing_applicant_for_intake(rec or {"applicant_id": chosen_id})
-                navigate_to("New Application", applicant_id=chosen_id)
-                st.rerun()
 
     auth_user = get_authenticated_ui_user()
     active_role = auth_user.role if auth_user is not None else None
+    case_threads = None
     if api_mode:
         doc_case_record = (
             next((r for r in catalog if r["applicant_id"] == chosen_id), None) or {}
@@ -1642,6 +1785,38 @@ def render_document_review_view() -> None:
         doc_thread_state = None
         doc_inventory = []
 
+    if app_ids:
+        can_upload = can_role_access_page(active_role, "New Application")
+        existing_thread = case_threads[0] if case_threads else None
+        can_supplement = bool(
+            existing_thread and dossier_allows_supplementary_upload(existing_thread)
+        )
+        can_upload_original = not api_mode or (
+            case_threads == [] and doc_case_record.get("source") == "submitted"
+        )
+        with c_up:
+            if can_upload and (can_upload_original or can_supplement):
+                label = "Upload Supplementary PDFs" if can_supplement else "Upload Docs"
+                if st.button(label, key="docs_goto_upload", width="stretch"):
+                    queue_existing_applicant_for_intake(doc_case_record)
+                    navigate_to("New Application", applicant_id=chosen_id)
+                    st.rerun()
+            elif existing_thread:
+                st.caption(
+                    "Read-only dossier. See the case workspace for its next action."
+                )
+            elif api_mode:
+                st.caption(
+                    "Uploads are available for submitted dossiers through intake."
+                )
+    if any(
+        doc.get("integrity_status") in {"UNRECOGNIZED", "UNSAFE", "MISSING"}
+        for doc in doc_inventory
+    ):
+        st.warning(
+            "Some files lack verified manifest evidence. An authorized operator must reconcile the dossier before evaluation."
+        )
+
     render_case_context_bar(
         str(chosen_id or "—"),
         str(doc_case_record.get("name", "N/A")),
@@ -1686,6 +1861,7 @@ def render_document_review_view() -> None:
                 ((doc_thread_state or {}).get("thread") or {}).get("workflow_status")
                 or ""
             ).lower()
+            t_meta_cur = (doc_thread_state or {}).get("thread") or {}
             can_reproc_doc = active_role is not None and (
                 check_permission(active_role, Permission.UNDERWRITING_INITIATE)
                 or check_permission(active_role, Permission.REVIEW_SUBMIT_DECISION)
@@ -1693,6 +1869,9 @@ def render_document_review_view() -> None:
             if (
                 can_reproc_doc
                 and doc_active_tid
+                and not t_meta_cur.get("reconciliation_pending")
+                and t_meta_cur.get("human_review_status")
+                not in {"APPROVED", "REJECTED"}
                 and t_status_cur
                 not in {
                     "human_reviewed",
@@ -1700,6 +1879,8 @@ def render_document_review_view() -> None:
                     "rejected",
                     "corrected",
                     "completed",
+                    "resuming",
+                    "recovering",
                 }
             ):
                 if st.button(
@@ -1772,14 +1953,19 @@ def render_document_review_view() -> None:
                 ],
                 rows=inv_rows,
                 pill_columns={1, 3},
+                scroll_label="Document package inventory",
             )
 
     doc_pkg = ctx.get("document_package") if ctx else None
 
     if doc_pkg is None:
         preview_cache = st.session_state.get(STATE_DOC_PREVIEW_CACHE, {})
-        if preview_cache:
-            latest_pkg: DocumentPackageResult = list(preview_cache.values())[-1]
+        preview_key = (
+            chosen_id,
+            upload_signature_key(st.session_state.get(STATE_STAGED_UPLOADS, [])),
+        )
+        latest_pkg: Optional[DocumentPackageResult] = preview_cache.get(preview_key)
+        if latest_pkg is not None:
             doc_pkg = {
                 "processing_status": latest_pkg.processing_status,
                 "processing_errors": list(latest_pkg.processing_errors),
@@ -1828,7 +2014,7 @@ def render_document_review_view() -> None:
                                 "validation_status": ef.validation_status,
                                 "validation_message": ef.validation_message,
                                 "evidence": mask_extracted_value(
-                                    "evidence", ef.evidence
+                                    fn, ef.evidence, ef.masked_value
                                 ),
                             }
                             for fn, ef in sorted(d.extracted_fields.items())
@@ -1861,6 +2047,7 @@ def render_document_review_view() -> None:
             {
                 "label": "Package Processing",
                 "value": kpi_ver_val,
+                "status_value": True,
                 "accent": kpi_ver_accent,
             },
             {

@@ -63,7 +63,9 @@ class EligibilityEvaluator:
             f"Unsupported target type for eligibility evaluation: {type(target).__name__}"
         )
 
-    def evaluate_applicant(self, applicant: Applicant) -> EligibilityResult:
+    def evaluate_applicant(
+        self, applicant: Applicant, *, profile_only: bool = False
+    ) -> EligibilityResult:
         """Evaluate a structured Applicant model directly."""
         fields_present: Dict[str, Any] = {
             "applicant_id": applicant.applicant_id,
@@ -96,7 +98,7 @@ class EligibilityEvaluator:
             if val is not None
         }
 
-        # For direct applicant profiles, documents are treated as provided/verified
+        # Preserve the profile policy screen independently of documentary checks.
         documents_found = [
             "loan_application",
             "identity_verification",
@@ -109,9 +111,10 @@ class EligibilityEvaluator:
             applicant_id=applicant.applicant_id,
             fields=fields_present,
             field_records=field_records,
-            documents_found=documents_found,
+            documents_found=[] if profile_only else documents_found,
             documents_missing=documents_missing,
             is_complete=is_complete,
+            profile_only=profile_only,
         )
 
     def evaluate_package(self, package: DocumentPackageResult) -> EligibilityResult:
@@ -313,18 +316,21 @@ class EligibilityEvaluator:
         documents_found: List[str],
         documents_missing: List[str],
         is_complete: bool,
+        profile_only: bool = False,
     ) -> EligibilityResult:
         """Execute all deterministic rules and aggregate into an EligibilityResult."""
         rule_results: List[EligibilityRuleResult] = []
 
         # 1. Required Documents Rule
-        r_docs = evaluate_documents_complete(
-            documents_missing=documents_missing,
-            documents_found=documents_found,
-            is_complete=is_complete,
-            policy=self.policy,
-        )
-        rule_results.append(r_docs)
+        if not profile_only:
+            rule_results.append(
+                evaluate_documents_complete(
+                    documents_missing=documents_missing,
+                    documents_found=documents_found,
+                    is_complete=is_complete,
+                    policy=self.policy,
+                )
+            )
 
         # 2. Minimum Age
         r_min_age = evaluate_min_age(
@@ -445,8 +451,11 @@ class EligibilityEvaluator:
         else:
             status = EligibilityStatus.ELIGIBLE
             eligible = True
+            scope = (
+                "profile eligibility" if profile_only else "underwriting eligibility"
+            )
             reasons = [
-                f"Applicant satisfies all {len(rules_passed)} underwriting eligibility criteria under policy {self.policy.policy_version}."
+                f"Applicant satisfies all {len(rules_passed)} {scope} criteria under policy {self.policy.policy_version}."
             ]
 
         # Evidence aggregation
@@ -471,6 +480,7 @@ class EligibilityEvaluator:
 
         return EligibilityResult(
             applicant_id=applicant_id,
+            assessment_scope="PROFILE_ONLY" if profile_only else None,
             status=status,
             eligible=eligible,
             is_eligible=eligible,

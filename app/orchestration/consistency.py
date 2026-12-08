@@ -10,6 +10,7 @@ Defines:
 from __future__ import annotations
 
 import math
+from pathlib import PurePath
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas.anomaly import AnomalyResult, AnomalySeverity
@@ -21,6 +22,7 @@ from app.schemas.applicant import (
     RiskLevel,
     RiskResult,
 )
+from app.schemas.provenance import scrub_sensitive_text
 from app.schemas.underwriting import (
     AgentExecutionStatus,
     AgentStatus,
@@ -269,38 +271,107 @@ def check_cross_agent_consistency(
         (doc_status and doc_status.status == AgentStatus.FAILED)
         or (doc_res and doc_res.processing_status == "failed")
     )
+    has_verification_conflict = analysis.document_verification_status == "CONFLICT"
     if (
         elig_res
         and elig_res.status == EligibilityStatus.ELIGIBLE
-        and (doc_res is None or doc_failed or doc_missing or doc_has_errors)
+        and (
+            doc_res is None
+            or doc_failed
+            or doc_missing
+            or doc_has_errors
+            or has_verification_conflict
+        )
     ):
+        details: Dict[str, Any] = {
+            "eligibility_status": elig_res.status.value,
+            "eligibility_scope": elig_res.assessment_scope,
+            "doc_processing_status": (
+                doc_res.processing_status if doc_res else "UNAVAILABLE"
+            ),
+            "documents_missing": doc_missing,
+            "verification_discrepancies": analysis.verification_discrepancies,
+        }
+        issues: List[str] = []
+        if doc_missing:
+            issues.append("missing required documents: " + ", ".join(doc_missing))
+        if doc_res is None:
+            issues.append("document evidence unavailable")
+        else:
+            critical = doc_res.missing_critical_fields
+            affected = {
+                filename
+                for filename, fields in doc_res.missing_fields.items()
+                if set(fields).intersection(critical)
+            }
+            unclassified = [
+                scrub_sensitive_text(PurePath(file).name)
+                for file in doc_res.unclassified_documents
+            ]
+            details.update(
+                missing_critical_fields=critical,
+                invalid_fields=sorted(doc_res.invalid_fields),
+                ambiguous_fields=sorted(doc_res.ambiguous_fields),
+                field_conflicts=sorted(doc_res.field_conflicts),
+                unclassified_documents=unclassified,
+                processing_failure=doc_failed or bool(doc_res.processing_errors),
+                unmatched_evidence_fields=doc_res.unmatched_evidence_fields,
+                evidence_fields_requiring_review=doc_res.evidence_fields_requiring_review,
+            )
+            affected.update(doc_res.invalid_fields)
+            affected.update(doc_res.ambiguous_fields)
+            for entries in doc_res.field_conflicts.values():
+                affected.update(
+                    str(entry["source_document"])
+                    for entry in entries
+                    if entry.get("source_document")
+                )
+            details["affected_filenames"] = sorted(
+                {scrub_sensitive_text(PurePath(filename).name) for filename in affected}
+            )
+            if critical:
+                issues.append(
+                    "critical fields could not be extracted: " + ", ".join(critical)
+                )
+            if affected and critical:
+                issues[-1] += " (" + ", ".join(details["affected_filenames"]) + ")"
+            if details["processing_failure"]:
+                issues.append("document processing failed or reported errors")
+            if doc_res.invalid_fields or doc_res.ambiguous_fields:
+                issues.append("invalid or ambiguous extracted evidence")
+            if doc_res.field_conflicts or has_verification_conflict:
+                fields = analysis.verification_discrepancies or sorted(
+                    doc_res.field_conflicts
+                )
+                issues.append(
+                    "conflicting documentary evidence"
+                    + (": " + ", ".join(fields) if fields else "")
+                )
+            if unclassified:
+                issues.append("unclassified documents")
+            if doc_res.unmatched_evidence_fields:
+                issues.append("extracted fields lack a matching source document")
+            if doc_res.evidence_fields_requiring_review:
+                issues.append("extracted evidence requires validation")
         conflicts.append(
             {
                 "conflict_id": "CONFLICT-ELIG-DOC",
                 "domain": "document_verification",
                 "severity": "BLOCKING",
                 "authoritative_source": AUTHORITATIVE_SOURCES["document_verification"],
-                "conflicting_sources": ["EligibilityAgent", "DocumentIntakeAgent"],
-                "details": {
-                    "eligibility_status": elig_res.status.value,
-                    "doc_processing_status": (
-                        doc_res.processing_status if doc_res else "UNAVAILABLE"
+                "conflicting_sources": [
+                    "EligibilityAgent",
+                    (
+                        "VerificationAgent"
+                        if has_verification_conflict
+                        else "DocumentIntakeAgent"
                     ),
-                    "documents_missing": doc_missing,
-                    "invalid_fields": (
-                        sorted(doc_res.invalid_fields.keys())
-                        if doc_res and doc_res.invalid_fields
-                        else []
-                    ),
-                    "field_conflicts": (
-                        sorted(doc_res.field_conflicts.keys())
-                        if doc_res and doc_res.field_conflicts
-                        else []
-                    ),
-                },
+                ],
+                "details": details,
                 "description": (
-                    "EligibilityAgent reported ELIGIBLE, but document verification is failed, "
-                    "incomplete, or contains unresolved field conflicts/invalid values."
+                    "The eligibility screen passed. Documentary review is required because "
+                    + ("; ".join(issues) if issues else "the package is incomplete")
+                    + "."
                 ),
             }
         )

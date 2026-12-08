@@ -121,12 +121,11 @@ def _synthetic_dossier(*, income_conflict=False):
         bank_balance=240000,
         number_of_dependents=1,
     )
+    # Omit age from the PDF to exercise the extraction advisory on a required field.
     pages = {
         "loan_application.pdf": [
             "SYNTHETIC LOAN APPLICATION FORM",
-            f"Applicant ID: {APPLICATION_ID}",
             f"Full Name: {NAME}",
-            "Gender / Age: Male / 34 Years",
             "Employment Type: SALARIED",
             f"Employer / Business: {EMPLOYER}",
             "Declared Monthly Income: INR 85,000.00",
@@ -139,7 +138,6 @@ def _synthetic_dossier(*, income_conflict=False):
         "identity_proof.pdf": [
             "SYNTHETIC IDENTITY VERIFICATION RECORD",
             "Synthetic ID Ref: TEST-WORKFLOW-IDENTITY",
-            f"Applicant ID: {APPLICATION_ID}",
             f"Full Legal Name: {NAME}",
         ],
         "salary_slip.pdf": [

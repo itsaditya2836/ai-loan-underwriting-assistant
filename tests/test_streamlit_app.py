@@ -619,8 +619,11 @@ def test_streamlit_apptest_unavailable_risk_and_fraud_rendering():
     assert not at.exception
 
     # Confirm Risk Score shows 'Unavailable' and never '0.0 / 100' or '0.0/100'
-    metric_deltas = [m.delta for m in at.metric]
-    metric_values = [m.value for m in at.metric]
-    assert any("Unavailable" in str(d) for d in metric_deltas)
-    assert "0.0 / 100" not in " ".join(str(v) for v in metric_values + metric_deltas)
-    assert "UNAVAILABLE" in " ".join(str(v) for v in metric_values)
+    result_cards = next(
+        str(node.value)
+        for node in at.markdown
+        if "Document Verification" in str(node.value)
+    )
+    assert "Score: Unavailable" in result_cards
+    assert "0.0 / 100" not in result_cards
+    assert "UNAVAILABLE" in result_cards

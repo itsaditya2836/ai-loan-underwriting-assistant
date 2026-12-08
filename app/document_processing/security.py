@@ -17,7 +17,8 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 import pymupdf
 
-DEFAULT_MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB safeguard
+DEFAULT_MAX_FILE_SIZE_MIB = 25
+DEFAULT_MAX_FILE_SIZE_BYTES = DEFAULT_MAX_FILE_SIZE_MIB * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
 ALLOWED_PDF_EXTENSIONS = {".pdf"}
 

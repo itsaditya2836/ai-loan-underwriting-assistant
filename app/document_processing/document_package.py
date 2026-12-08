@@ -14,6 +14,7 @@ import re
 from dataclasses import replace
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from app.document_processing.applicant_reference import without_reference_diagnostics
 from app.document_processing.extractor import DocumentExtractor
 from app.document_processing.ocr import OCRProcessor
 from app.document_processing.pdf_reader import PageContent, PDFDocumentInfo, PDFReader
@@ -61,7 +62,9 @@ def _safe_field_repr(field_name: str, val: Any) -> Any:
     """Mask sensitive field values before recording conflict/validation telemetry."""
     if val is None:
         return None
-    if field_name in {"account_number", "id_ref"}:
+    if field_name == "applicant_id" and isinstance(val, list):
+        return [mask_identifier(str(value)) for value in val]
+    if field_name in {"account_number", "applicant_id", "id_ref"}:
         return mask_identifier(str(val))
     return val
 
@@ -349,7 +352,8 @@ class DocumentPackageProcessor:
                         "page_number": v.get("page_number"),
                     }
                     for v in field_validations.values()
-                    if v.get("validation_status") == VALIDATION_INVALID
+                    if v.get("field_name") != "applicant_id"
+                    and v.get("validation_status") == VALIDATION_INVALID
                 ]
                 if doc_invalid:
                     invalid_fields[filename] = doc_invalid
@@ -362,7 +366,8 @@ class DocumentPackageProcessor:
                         "page_number": v.get("page_number"),
                     }
                     for v in field_validations.values()
-                    if v.get("validation_status") == VALIDATION_AMBIGUOUS
+                    if v.get("field_name") != "applicant_id"
+                    and v.get("validation_status") == VALIDATION_AMBIGUOUS
                 ]
                 if doc_ambiguous:
                     ambiguous_fields[filename] = doc_ambiguous
@@ -399,6 +404,8 @@ class DocumentPackageProcessor:
 
                 # Conflict-preserving aggregation (never silently overwrite conflicting values)
                 for fn, ef in fields.items():
+                    if ef.field_name == "applicant_id":
+                        continue
                     if fn not in aggregated_fields:
                         aggregated_fields[fn] = ef
                     else:
@@ -614,14 +621,16 @@ class DocumentPackageProcessor:
         field_conflicts: Dict[str, List[Dict[str, Any]]] = {}
         unclassified_docs: List[str] = []
         duplicate_docs: List[Dict[str, Any]] = []
-        missing_fields: Dict[str, List[str]] = dict(
-            existing_val.get("missing_fields") or {}
+        missing_fields = {
+            filename: remaining
+            for filename, fields in (existing_val.get("missing_fields") or {}).items()
+            if (remaining := [field for field in fields if field != "applicant_id"])
+        }
+        invalid_fields = without_reference_diagnostics(
+            existing_val.get("invalid_fields")
         )
-        invalid_fields: Dict[str, List[Dict[str, Any]]] = dict(
-            existing_val.get("invalid_fields") or {}
-        )
-        ambiguous_fields: Dict[str, List[Dict[str, Any]]] = dict(
-            existing_val.get("ambiguous_fields") or {}
+        ambiguous_fields = without_reference_diagnostics(
+            existing_val.get("ambiguous_fields")
         )
         security_warnings: List[str] = []
 
@@ -873,7 +882,8 @@ class DocumentPackageProcessor:
                         "page_number": v.get("page_number"),
                     }
                     for v in field_validations.values()
-                    if v.get("validation_status") == VALIDATION_INVALID
+                    if v.get("field_name") != "applicant_id"
+                    and v.get("validation_status") == VALIDATION_INVALID
                 ]
                 if doc_invalid:
                     invalid_fields[filename] = doc_invalid
@@ -885,7 +895,8 @@ class DocumentPackageProcessor:
                         "page_number": v.get("page_number"),
                     }
                     for v in field_validations.values()
-                    if v.get("validation_status") == VALIDATION_AMBIGUOUS
+                    if v.get("field_name") != "applicant_id"
+                    and v.get("validation_status") == VALIDATION_AMBIGUOUS
                 ]
                 if doc_ambiguous:
                     ambiguous_fields[filename] = doc_ambiguous
@@ -1076,6 +1087,8 @@ def aggregate_fields_with_reconciliation(
             sup_fields = expand_reconciled_fields(list(rule.get("fields") or []))
 
         for fn, ef in fields.items():
+            if ef.field_name == "applicant_id":
+                continue
             canonical_fn = str(getattr(ef, "field_name", None) or fn)
             if fn in sup_fields or canonical_fn in sup_fields:
                 suppressed_entries.setdefault(fn, []).append((ef, doc_name, rule or {}))

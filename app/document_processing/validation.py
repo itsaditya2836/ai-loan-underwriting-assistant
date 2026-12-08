@@ -15,6 +15,8 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.document_processing.applicant_reference import parse_applicant_reference
+
 VALIDATION_VALID = "valid"
 VALIDATION_UNVERIFIED = "unverified"
 VALIDATION_INVALID = "invalid"
@@ -24,7 +26,6 @@ VALIDATION_AMBIGUOUS = "ambiguous"
 # Expected schema fields checked for completeness tracking per classified category.
 EXPECTED_SCHEMA_FIELDS_BY_DOC_TYPE: Dict[str, List[str]] = {
     "loan_application": [
-        "applicant_id",
         "applicant_name",
         "age",
         "employment_type",
@@ -36,7 +37,6 @@ EXPECTED_SCHEMA_FIELDS_BY_DOC_TYPE: Dict[str, List[str]] = {
         "loan_tenure",
     ],
     "identity_proof": [
-        "applicant_id",
         "applicant_name",
         "id_ref",
     ],
@@ -46,14 +46,12 @@ EXPECTED_SCHEMA_FIELDS_BY_DOC_TYPE: Dict[str, List[str]] = {
     ],
     "salary_slip": [
         "employee_name",
-        "applicant_id",
         "employer_name",
         "net_salary",
         "gross_earnings",
     ],
     "income_statement": [
         "applicant_name",
-        "applicant_id",
         "business_name",
         "net_income",
         "gross_earnings",
@@ -184,6 +182,15 @@ def validate_field_value(
     """Validate an extracted candidate value and return (status, sanitized_value, message)."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return VALIDATION_MISSING, None, f"Missing value for '{field_name}'"
+
+    if field_name == "applicant_id":
+        reference = parse_applicant_reference(str(value))
+        if reference is None:
+            return VALIDATION_INVALID, None, "Malformed applicant reference"
+        status = (
+            VALIDATION_VALID if contextual_confidence >= 0.70 else VALIDATION_UNVERIFIED
+        )
+        return status, reference, None
 
     if field_name in STRICTLY_POSITIVE_MONETARY_FIELDS:
         try:

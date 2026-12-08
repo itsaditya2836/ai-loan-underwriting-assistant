@@ -379,7 +379,7 @@ def validate_uploaded_pdf(
             "sha256": sha256,
             "status": "INVALID",
             "validation_error": (
-                f"File size ({size_bytes / (1024 * 1024):.2f} MB) exceeds maximum limit ({limit_mb:.0f} MB)."
+                f"File size ({size_bytes / (1024 * 1024):.2f} MiB) exceeds maximum limit ({limit_mb:.0f} MiB)."
             ),
             "security_warnings": [],
             "content_bytes": b"",
@@ -512,6 +512,16 @@ def upload_signature_key(staged_uploads: List[Dict[str, Any]]) -> str:
         for u in staged_uploads
     ]
     return hashlib.sha256("|".join(sorted(parts)).encode("utf-8")).hexdigest()
+
+
+def dossier_allows_supplementary_upload(thread: Dict[str, Any]) -> bool:
+    """Match the active escalation gate for uploads to an existing workflow."""
+    return not thread.get("reconciliation_pending") and (
+        str(thread.get("workflow_status") or "").lower()
+        in {"escalated", "awaiting_additional_information", "investigation_required"}
+        and str(thread.get("human_review_status") or "").upper()
+        in {"ADDITIONAL_INFO_REQUESTED", "INVESTIGATION_REQUIRED"}
+    )
 
 
 def mask_extracted_value(

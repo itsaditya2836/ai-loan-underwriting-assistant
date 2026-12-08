@@ -27,7 +27,7 @@ from app.ui.views_results import (
 )
 from app.ui.views_review import _workflow_thread_to_queue_item
 from config.settings import get_settings
-from tests.dossier_fixtures import enroll_fixture_dossiers
+from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -473,7 +473,10 @@ def test_p0a_ui_paused_workflow_renders_truthfully_across_all_views(
         assert "LangGraph Checkpoint Active: Thread `wf-f2b-ui-01`" in results_text
         assert "Audit persistence unavailable" not in results_text
         assert "Local session attribution active" not in results_text
-        assert "FastAPI JWT/RBAC session active as `f2b_sup`" in results_text
+        assert "FastAPI JWT/RBAC session active" not in results_text
+        assert {"Workflow and audit", "Evaluation details"} <= {
+            expander.label for expander in at.expander
+        }
         assert (
             "No cross-document anomalies detected among complete available documents"
             in results_text
@@ -1463,19 +1466,13 @@ def test_p1cd_explicit_verified_fields_and_stale_incomplete_precedence(
     app_kw = "APP-F2B-VF-KW"
     app_explicit = "APP-F2B-VF-EXP"
     app_missing = "APP-F2B-VF-MISS"
+    source = PROJECT_ROOT / "data" / "documents" / "APP0001"
     for aid in (app_kw, app_explicit):
-        shutil.copytree(
-            PROJECT_ROOT / "data" / "documents" / "APP0001",
-            docs_dir / aid,
-            dirs_exist_ok=True,
-        )
+        copy_dossier_with_reference(source, docs_dir / aid)
         enroll_fixture_dossiers(docs_dir / aid)
-    shutil.copytree(
-        PROJECT_ROOT / "data" / "documents" / "APP0001",
-        docs_dir / app_missing,
-        dirs_exist_ok=True,
+    copy_dossier_with_reference(
+        source, docs_dir / app_missing, omit=("bank_statement.pdf",)
     )
-    (docs_dir / app_missing / "bank_statement.pdf").unlink()
     enroll_fixture_dossiers(docs_dir / app_missing)
 
     with TestClient(fastapi_app) as tc:
