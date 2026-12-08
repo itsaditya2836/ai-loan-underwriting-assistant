@@ -33,6 +33,7 @@ from app.ui.dashboard import (
 )
 from config.settings import get_settings
 from tests.dossier_fixtures import enroll_catalogue
+from tests.ocr_support import requires_tesseract
 
 
 @pytest.fixture(autouse=True)
@@ -216,6 +217,7 @@ def test_audit_analytics_summary():
 # ==============================================================================
 
 
+@requires_tesseract
 def test_execute_underwriting_pipeline_integration():
     """Test 6: Verify execute_underwriting_pipeline wrapper runs and saves run."""
     analysis, decision, run_id, duration_ms = execute_underwriting_pipeline("APP0004")

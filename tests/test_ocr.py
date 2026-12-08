@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.document_processing.ocr import OCRConfig, OCRProcessingError, OCRProcessor
 from app.document_processing.pdf_reader import PDFReader
+from tests.ocr_support import requires_tesseract
 
 DOCUMENTS_DIR = "data/documents"
 
@@ -24,6 +25,7 @@ def reader() -> PDFReader:
     return PDFReader()
 
 
+@requires_tesseract
 def test_ocr_scanned_salary_slip(ocr: OCRProcessor):
     """Verify OCR text recovery on scanned salary slip APP0004."""
     pdf_path = os.path.join(DOCUMENTS_DIR, "APP0004", "salary_slip.pdf")
@@ -39,6 +41,7 @@ def test_ocr_scanned_salary_slip(ocr: OCRProcessor):
     assert "130,000" in ocr_text or "130000" in ocr_text
 
 
+@requires_tesseract
 def test_ocr_scanned_bank_statement(ocr: OCRProcessor):
     """Verify OCR text recovery on scanned bank statement APP0005."""
     pdf_path = os.path.join(DOCUMENTS_DIR, "APP0005", "bank_statement.pdf")
@@ -53,6 +56,7 @@ def test_ocr_scanned_bank_statement(ocr: OCRProcessor):
     assert "SYN-ACC-9041-APP0005-82" in ocr_text
 
 
+@requires_tesseract
 def test_ocr_process_direct_image(ocr: OCRProcessor, reader: PDFReader):
     """Verify process_image on a PIL Image object."""
     pdf_path = os.path.join(DOCUMENTS_DIR, "APP0009", "salary_slip.pdf")
@@ -73,6 +77,7 @@ def test_ocr_invalid_input(ocr: OCRProcessor):
         ocr.ocr_pdf("data/documents/nonexistent/doc.pdf")
 
 
+@requires_tesseract
 def test_ocr_preprocessing_and_low_resolution_text(ocr: OCRProcessor):
     """Verify grayscale conversion, contrast handling, upscaling, and low-res recovery."""
     # Small low-resolution image (< 1200 px width) triggers upscaling & contrast handling
@@ -93,6 +98,7 @@ def test_ocr_preprocessing_and_low_resolution_text(ocr: OCRProcessor):
     assert "95000" in extracted.replace(",", "")
 
 
+@requires_tesseract
 def test_ocr_orientation_correction_and_empty_image():
     """Verify 90-degree rotated document restoration when OSD detects reliable orientation."""
     ocr = OCRProcessor(config=OCRConfig(min_osd_confidence=2.0))
@@ -113,6 +119,7 @@ def test_ocr_orientation_correction_and_empty_image():
     assert blank_res.text.strip() == ""
 
 
+@requires_tesseract
 def test_ocr_selective_pages_caching_and_failure(tmp_path):
     """Verify selective ocr_pages, in-memory cache reuse, and controlled error handling."""
     ocr = OCRProcessor()
