@@ -553,7 +553,7 @@ def render_new_application_view() -> None:
                 )
             with l3:
                 credit_score = st.number_input(
-                    "Bureau Credit Score (300–900) *",
+                    "Credit Score, self-declared (300–900) *",
                     min_value=300,
                     max_value=900,
                     value=int(draft.get("credit_score", 720)),
@@ -910,7 +910,10 @@ def render_new_application_view() -> None:
                     ("Bank Balance", format_inr(draft.get("bank_balance"))),
                     ("Requested Loan Amount", format_inr(draft.get("loan_amount"))),
                     ("Loan Tenure", f"{draft.get('loan_tenure', '')} months"),
-                    ("Bureau Credit Score", str(draft.get("credit_score", ""))),
+                    (
+                        "Credit Score (self-declared)",
+                        str(draft.get("credit_score", "")),
+                    ),
                     (
                         "Monthly Expenses",
                         format_inr(m_exp) if m_exp is not None else "Not Provided",

@@ -572,6 +572,7 @@ def reconstruct_document_package_from_state(
                 content_sha256=ref.content_sha256,
                 extracted_fields=matched_by_doc.get(ref.document_id, {}),
                 field_validations=dict(ref.field_validations),
+                pdf_forensics=dict(ref.pdf_forensics),
                 is_reconstructed=True,
                 reconstruction_source="LoanCaseState.documents.document_references",
             )

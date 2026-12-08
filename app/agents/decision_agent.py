@@ -12,21 +12,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.base import (
     BaseHybridAgent,
-    collect_suppressed_doc_fields,
     filter_known_evidence_ids,
     merge_unique_evidence,
     reconstruct_document_package_from_state,
     sanitize_untrusted_text,
 )
+from app.agents.documentary_basis import build_documentary_applicant
 from app.decision.decision_agent import (
     DecisionReasoningAgent as CoreDecisionReasoningAgent,
 )
 from app.decision.policy import DecisionPolicy
-from app.document_processing.field_comparator import (
-    age_on,
-    normalize_employment_type,
-    parse_date,
-)
+from app.decision.rules import is_insufficient_information
 from app.document_processing.verification_status import assess_document_verification
 from app.eligibility.evaluator import EligibilityEvaluator
 from app.eligibility.policy import EligibilityPolicy
@@ -50,7 +46,6 @@ from app.schemas.applicant import (
     DocumentPackageResult,
     EligibilityResult,
     EligibilityRuleResult,
-    EligibilityStatus,
     RiskResult,
 )
 from app.schemas.decision import (
@@ -158,6 +153,24 @@ class AIUnderwritingRecommendation(str, Enum):
     RECOMMEND_REJECTION = "RECOMMEND_REJECTION"
     RECOMMEND_MANUAL_REVIEW = "RECOMMEND_MANUAL_REVIEW"
     INSUFFICIENT_INFORMATION = "INSUFFICIENT_INFORMATION"
+
+
+def recommendation_for_outcome(
+    outcome: DecisionOutcome, analysis: UnderwritingAnalysisResult
+) -> "AIUnderwritingRecommendation":
+    """Project the rules-engine outcome onto the advisory vocabulary (F-11).
+
+    REJECT and APPROVE map one-to-one. MANUAL_REVIEW splits into
+    INSUFFICIENT_INFORMATION when core inputs are absent, else
+    RECOMMEND_MANUAL_REVIEW. The engine's outcome is never overridden.
+    """
+    if outcome == DecisionOutcome.REJECT:
+        return AIUnderwritingRecommendation.RECOMMEND_REJECTION
+    if outcome == DecisionOutcome.APPROVE:
+        return AIUnderwritingRecommendation.RECOMMEND_APPROVAL
+    if is_insufficient_information(analysis):
+        return AIUnderwritingRecommendation.INSUFFICIENT_INFORMATION
+    return AIUnderwritingRecommendation.RECOMMEND_MANUAL_REVIEW
 
 
 class UnderwritingDecisionPayload(BaseModel):
@@ -472,6 +485,16 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             )
         )
 
+        # Safeguards & positive/negative synthesis
+        missing_ev = sorted(set(doc_state.documents_missing))
+        if applicant is None and "applicant_profile" not in missing_ev:
+            missing_ev.append("applicant_profile")
+        fraud_concerns = list(fraud_state.unresolved_concerns)
+        if "fraud_investigation" in failed_specialists:
+            fraud_concerns.append(
+                f"Fraud investigation execution failed ({exec_errors.get('fraud_investigation') or 'outage'}); cannot assume clean screening."
+            )
+
         analysis = UnderwritingAnalysisResult(
             application_id=application_id,
             applicant_id=applicant_id,
@@ -501,13 +524,13 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
                 else fraud_state.anomaly_result
             ),
             agent_statuses=agent_status_map,
+            missing_evidence=missing_ev,
+            failed_specialists=sorted(failed_specialists),
+            incomplete_specialists=list(incomplete_specialists),
+            fraud_concerns=fraud_concerns,
+            orphan_fields=[r["field_name"] for r in orphan_field_records],
         )
         decision_res = self.core_decision_agent.decide(analysis)
-
-        # Safeguards & positive/negative synthesis
-        missing_ev = sorted(set(doc_state.documents_missing))
-        if applicant is None and "applicant_profile" not in missing_ev:
-            missing_ev.append("applicant_profile")
 
         financial_concerns: List[str] = []
         if "financial_analysis" in failed_specialists:
@@ -538,11 +561,6 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
                     stress_msg = f"Documentary salary reliability alert ({stressed.get('status')}): requires human review."
                 financial_concerns.append(stress_msg)
 
-        fraud_concerns = list(fraud_state.unresolved_concerns)
-        if "fraud_investigation" in failed_specialists:
-            fraud_concerns.append(
-                f"Fraud investigation execution failed ({exec_errors.get('fraud_investigation') or 'outage'}); cannot assume clean screening."
-            )
         positive_findings = list(decision_res.positive_factors)
         negative_findings = list(decision_res.negative_factors)
 
@@ -584,43 +602,9 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             if msg not in review_reqs:
                 review_reqs.append(msg)
 
-        # Map deterministically into guarded AIUnderwritingRecommendation
-        ineligible = (
-            eligibility_result is not None
-            and eligibility_result.status == EligibilityStatus.INELIGIBLE
-        )
-        # A REJECTION is advised only when the rules engine itself rejected.
-        # An INELIGIBLE result resting on conflicting or unevidenced inputs is
-        # escalated to manual review by the engine (F-10) and stays there.
-        if decision_res.recommendation == DecisionOutcome.REJECT and (
-            ineligible or "financial_analysis" not in failed_specialists
-        ):
-            ai_rec = AIUnderwritingRecommendation.RECOMMEND_REJECTION
-        elif (
-            applicant is None
-            or eligibility_result is None
-            or risk_state.ml_risk_result is None
-            or bool(failed_specialists)
-            or bool(missing_ev)
-        ):
-            ai_rec = AIUnderwritingRecommendation.INSUFFICIENT_INFORMATION
-        elif (
-            decision_res.recommendation == DecisionOutcome.MANUAL_REVIEW
-            or bool(financial_blocking)
-            or (
-                documentary_eligibility is not None
-                and documentary_eligibility.status != EligibilityStatus.ELIGIBLE
-            )
-            or bool(ver_state.discrepancies)
-            or bool(fraud_concerns)
-            or bool(incomplete_specialists)
-            or bool(orphan_field_records)
-        ):
-            ai_rec = AIUnderwritingRecommendation.RECOMMEND_MANUAL_REVIEW
-        elif decision_res.recommendation == DecisionOutcome.APPROVE:
-            ai_rec = AIUnderwritingRecommendation.RECOMMEND_APPROVAL
-        else:
-            ai_rec = AIUnderwritingRecommendation.RECOMMEND_MANUAL_REVIEW
+        # One engine, one outcome (F-11): the advisory label is a pure
+        # projection of the rules engine's outcome, never a second opinion.
+        ai_rec = recommendation_for_outcome(decision_res.recommendation, analysis)
 
         conditions = [
             "Human underwriter approval is mandatory prior to any credit commitment.",
@@ -673,112 +657,17 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
         )
         return payload, [policy_ref]
 
-    # Documentary sources considered independent of the applicant's own
-    # declarations for each eligibility input (F-09).
-    _DOCUMENTARY_SOURCES: Dict[str, Tuple[str, ...]] = {
-        "monthly_income": ("net_salary", "net_income", "salary_credit"),
-        "existing_emi": ("emi_debit",),
-        "age": ("age",),
-        "dob": ("dob", "date_of_birth"),
-        "employment_type": ("employment_type",),
-        "loan_amount": ("loan_amount",),
-        "loan_tenure": ("loan_tenure",),
-    }
-
     def _evaluate_documentary_eligibility(
         self, applicant: Applicant, doc_state: Any
     ) -> Optional[EligibilityResult]:
         """Re-run eligibility with documentary values substituted where available.
 
-        Conservative choices: the lowest documentary income, the higher of
-        declared and documented EMI. Credit score has no independent source
-        until a bureau adapter exists, so it stays self-declared. The declared
-        result is never overwritten.
+        See ``app.agents.documentary_basis`` for the conservative substitution
+        rules. The declared result is never overwritten.
         """
-        from app.agents.verification_agent import VerificationAgent
-
-        suppressed = collect_suppressed_doc_fields(doc_state)
-        extracted = dict(getattr(doc_state, "extracted_fields", {}) or {})
-
-        def values(field: str, *, exclude_application: bool) -> List[Tuple[Any, str]]:
-            out: List[Tuple[Any, str]] = []
-            for _, ef in VerificationAgent._collect_candidate_fields(
-                doc_state,
-                extracted,
-                self._DOCUMENTARY_SOURCES[field],
-                suppressed_by_doc=suppressed,
-            ):
-                src = str(ef.source_document or "")
-                if exclude_application and "loan_application" in src.lower():
-                    continue
-                if ef.value is None or getattr(ef, "validation_status", "valid") in (
-                    "invalid",
-                    "missing",
-                ):
-                    continue
-                out.append((ef.value, src))
-            return out
-
-        def as_number(v: Any) -> Optional[float]:
-            try:
-                return float(str(v).replace(",", "").strip())
-            except (TypeError, ValueError):
-                return None
-
-        overrides: Dict[str, Any] = {}
-        sources: Dict[str, str] = {}
-
-        incomes = [
-            (n, src)
-            for v, src in values("monthly_income", exclude_application=True)
-            if (n := as_number(v)) is not None and n > 0
-        ]
-        if incomes:
-            low, src = min(incomes, key=lambda item: item[0])
-            overrides["monthly_income"], sources["monthly_income"] = low, src
-
-        emis = [
-            (n, src)
-            for v, src in values("existing_emi", exclude_application=True)
-            if (n := as_number(v)) is not None
-        ]
-        if emis:
-            high, src = max(emis, key=lambda item: item[0])
-            if high > float(applicant.existing_emi):
-                overrides["existing_emi"], sources["existing_emi"] = high, src
-
-        ages = [
-            (int(n), src)
-            for v, src in values("age", exclude_application=True)
-            if (n := as_number(v)) is not None
-        ]
-        ages += [
-            (age_on(d), src)
-            for v, src in values("dob", exclude_application=True)
-            if (d := parse_date(v)) is not None
-        ]
-        if ages:
-            overrides["age"], sources["age"] = ages[0]
-
-        emp = [
-            (normalize_employment_type(v), src)
-            for v, src in values("employment_type", exclude_application=True)
-        ]
-        if emp:
-            overrides["employment_type"], sources["employment_type"] = emp[0]
-
-        for field in ("loan_amount", "loan_tenure"):
-            found = [
-                (n, src)
-                for v, src in values(field, exclude_application=False)
-                if (n := as_number(v)) is not None and n > 0
-            ]
-            if found:
-                n, src = found[0]
-                overrides[field] = int(n) if field == "loan_tenure" else n
-                sources[field] = src
-
-        documentary_applicant = applicant.model_copy(update=overrides)
+        documentary_applicant, sources = build_documentary_applicant(
+            applicant, doc_state
+        )
         result = self.eligibility_evaluator.evaluate_applicant(
             documentary_applicant,
             profile_only=True,

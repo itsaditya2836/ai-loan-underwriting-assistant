@@ -1232,7 +1232,9 @@ def test_f3ca04_scenario_b_auditable_historical_conflict_reconciliation(
         open_sqlite_connection,
         reserve_llm_budget,
     )
-    from app.orchestration import langgraph_workflow
+
+    # Reconciliation persistence calls live in the reconciliation mixin (F-22).
+    from app.orchestration import langgraph_reconciliation as langgraph_workflow
 
     url = f"/api/v1/workflows/threads/{thread_id}"
     return_to_pending = fault != "retain_escalation"
@@ -1591,7 +1593,7 @@ def test_f3ca04_scenario_b_auditable_historical_conflict_reconciliation(
 import os
 import sys
 from app.api.dependencies import get_auth_service, get_workflow_service
-from app.orchestration import langgraph_workflow
+from app.orchestration import langgraph_reconciliation as langgraph_workflow
 def stop(*args, **kwargs):
     os._exit(71)
 langgraph_workflow.complete_reconciliation = stop

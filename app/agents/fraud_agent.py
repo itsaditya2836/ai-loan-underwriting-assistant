@@ -19,6 +19,8 @@ from app.agents.base import (
     sanitize_untrusted_text,
 )
 from app.fraud.anomaly_detection import AnomalyDetector
+from app.fraud.integrity import check_document_integrity
+from app.fraud.scoring import AnomalyScorer
 from app.schemas import (
     AgentIdentifier,
     AgentInputContract,
@@ -102,6 +104,10 @@ class FraudInvestigationPayload(BaseModel):
     llm_investigation_summary: Optional[str] = None
     proof_of_fraud_claimed: bool = False
     human_review_required: bool = False
+    integrity_checks_not_run: List[str] = Field(
+        default_factory=list,
+        description="Integrity checks that could not run, so the gap stays visible (F-14)",
+    )
 
 
 class LLMFraudInterpretationItem(BaseModel):
@@ -209,6 +215,23 @@ class FraudInvestigationAgent(BaseHybridAgent):
         anomaly_result: AnomalyResult = self.detector.evaluate(
             target=pkg_target, applicant_profile=applicant
         )
+        # Fraud-owned integrity signals (F-14): PDF history, statement
+        # arithmetic and profile plausibility, merged into one scored result.
+        integrity_flags, integrity_not_checked = check_document_integrity(
+            doc_state, applicant
+        )
+        if integrity_flags:
+            all_flags = [*anomaly_result.flags, *integrity_flags]
+            score, severity = AnomalyScorer().calculate_score(all_flags)
+            anomaly_result = anomaly_result.model_copy(
+                update={
+                    "flags": all_flags,
+                    "anomaly_score": score,
+                    "severity": severity,
+                    "has_anomalies": True,
+                    "anomalies_detected": [f.description for f in all_flags],
+                }
+            )
 
         findings: List[FraudInvestigationFinding] = []
         unresolved: List[str] = []
@@ -351,6 +374,7 @@ class FraudInvestigationAgent(BaseHybridAgent):
             llm_investigation_summary=llm_summary,
             proof_of_fraud_claimed=False,
             human_review_required=needs_review,
+            integrity_checks_not_run=list(integrity_not_checked),
         )
 
         evidence_out = merge_unique_evidence([], evidence_out)

@@ -7,7 +7,7 @@ Implements rule evaluations for loan underwriting criteria:
 - Employment category eligibility
 - Loan amount within policy limits
 - Loan tenure within policy limits
-- Bureau credit score threshold
+- Credit score threshold (self-declared until a bureau adapter is connected)
 - Existing-obligation debt-to-income (DTI) ratio
 - Post-loan FOIR including the proposed EMI
 - Requested amount within repayment capacity
@@ -510,7 +510,11 @@ def evaluate_min_credit_score(
     field_record: Optional[ExtractedField],
     policy: EligibilityPolicy,
 ) -> EligibilityRuleResult:
-    """Evaluate bureau credit score against configured baseline eligibility threshold."""
+    """Evaluate the self-declared credit score against the configured threshold.
+
+    No bureau adapter supplies an independent score yet, so the value is the
+    applicant's own declaration (audit F-30).
+    """
     rule_id = "MIN_CREDIT_SCORE"
     rule_name = "Minimum Credit Score Threshold"
     expected = f">= {policy.min_credit_score}"
@@ -558,7 +562,7 @@ def evaluate_min_credit_score(
             passed=False,
             severity="MANDATORY",
             reason=(
-                f"Applicant credit score ({credit_score}) is below "
+                f"Applicant credit score ({credit_score}, self-declared) is below "
                 f"the configured eligibility threshold of {policy.min_credit_score}."
             ),
             **prov,
@@ -573,7 +577,7 @@ def evaluate_min_credit_score(
         passed=True,
         severity="MANDATORY",
         reason=(
-            f"Applicant credit score ({credit_score}) satisfies "
+            f"Applicant credit score ({credit_score}, self-declared) satisfies "
             f"configured eligibility threshold of {policy.min_credit_score}."
         ),
         **prov,

@@ -71,7 +71,7 @@ def init_audit_table(*, db_path: Optional[str] = None) -> None:
     """Initialize underwriting_runs table, migrate new columns safely, and create indexes."""
     create_table_sql = """
     CREATE TABLE IF NOT EXISTS underwriting_runs (
-        run_id TEXT PRIMARY KEY,
+        run_id TEXT PRIMARY KEY NOT NULL,
         application_id TEXT NOT NULL,
         timestamp TEXT NOT NULL,
         pipeline_version TEXT NOT NULL,

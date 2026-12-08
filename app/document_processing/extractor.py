@@ -262,6 +262,7 @@ _FILENAME_TYPE_HINTS = {
 
 
 _LABELLED_AMOUNT = r"([^\r\n]+)"
+_SUMMARY_AMOUNT = r"(?:INR|Rs\.?|\u20b9)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)"
 _CURRENCY_AMOUNT = re.compile(
     r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]+)?"
 )
@@ -1582,12 +1583,12 @@ class DocumentExtractor:
 
         # Summary balances explicitly labeled on statement footer/header
         for fname, pat in [
-            (
-                "opening_balance",
-                r"Opening Balance[:\s]+" + _LABELLED_AMOUNT,
-            ),
-            ("total_credits", r"Total Credits[:\s]+" + _LABELLED_AMOUNT),
-            ("total_debits", r"Total Debits[:\s]+" + _LABELLED_AMOUNT),
+            # The currency label may sit on its own line ("INR\n153,199.00"),
+            # so allow a line break between the label and the amount (F-14
+            # statement arithmetic needs all four values).
+            ("opening_balance", r"Opening Balance[:\s]+" + _SUMMARY_AMOUNT),
+            ("total_credits", r"Total Credits[:\s]+" + _SUMMARY_AMOUNT),
+            ("total_debits", r"Total Debits[:\s]+" + _SUMMARY_AMOUNT),
         ]:
             m_sum = re.search(pat, text, re.IGNORECASE)
             if m_sum:

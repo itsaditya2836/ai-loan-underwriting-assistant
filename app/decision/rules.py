@@ -582,6 +582,25 @@ class DecisionRulesEngine:
                 confidence,
             )
 
+        # Priority 7b — Evidence and specialist gaps -> MANUAL_REVIEW (F-11).
+        # These inputs used to act only on a separate overlay in the decision
+        # agent, so the engine could say APPROVE while the advisory said
+        # MANUAL_REVIEW. They are now rules here, so one ordered rule list
+        # yields one outcome.
+        gap_reasons = self._evidence_gap_reasons(analysis)
+        if gap_reasons:
+            reasons.extend(gap_reasons)
+            confidence = self._compute_confidence(analysis, conflicts=conflicts)
+            return (
+                DecisionOutcome.MANUAL_REVIEW,
+                reasons,
+                positive_factors,
+                negative_factors,
+                blocking_factors,
+                supporting_evidence,
+                confidence,
+            )
+
         # Priority 8 — Strict Verified Approval Safeguard -> APPROVE
         confidence = self._compute_confidence(analysis, conflicts=conflicts)
         can_approve = (
@@ -662,6 +681,98 @@ class DecisionRulesEngine:
     # -----------------------------------------------------------------------
     # Helper Extraction & Safety Check Methods
     # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _evidence_gap_reasons(
+        analysis: UnderwritingAnalysisResult,
+    ) -> List[DecisionReason]:
+        """Blocking reasons for gaps that forbid approval (F-11)."""
+        out: List[DecisionReason] = []
+        if analysis.missing_evidence or analysis.failed_specialists:
+            parts: List[str] = []
+            if analysis.missing_evidence:
+                parts.append(
+                    "missing evidence: " + ", ".join(analysis.missing_evidence)
+                )
+            if analysis.failed_specialists:
+                parts.append(
+                    "failed specialist stages: "
+                    + ", ".join(analysis.failed_specialists)
+                )
+            out.append(
+                DecisionReason(
+                    code="DEC-INFO-001",
+                    category="SYSTEM",
+                    severity="BLOCKING",
+                    description=(
+                        "Insufficient information for an approval ("
+                        + "; ".join(parts)
+                        + ")."
+                    ),
+                    evidence="; ".join(parts),
+                    source_agent="DecisionReasoningAgent",
+                )
+            )
+        if analysis.incomplete_specialists:
+            out.append(
+                DecisionReason(
+                    code="DEC-SYS-003",
+                    category="SYSTEM",
+                    severity="BLOCKING",
+                    description=(
+                        "Specialist stages require completion or review: "
+                        + ", ".join(analysis.incomplete_specialists)
+                        + "."
+                    ),
+                    evidence=", ".join(analysis.incomplete_specialists),
+                    source_agent="UnderwritingOrchestrator",
+                )
+            )
+        if analysis.verification_discrepancies:
+            out.append(
+                DecisionReason(
+                    code="DEC-VER-001",
+                    category="VERIFICATION",
+                    severity="BLOCKING",
+                    description=(
+                        "Declared values disagree with the documents for: "
+                        + ", ".join(analysis.verification_discrepancies)
+                        + ". Human verification required."
+                    ),
+                    evidence=", ".join(analysis.verification_discrepancies),
+                    source_agent="VerificationAgent",
+                )
+            )
+        if analysis.fraud_concerns:
+            out.append(
+                DecisionReason(
+                    code="DEC-FRAUD-002",
+                    category="ANOMALY",
+                    severity="BLOCKING",
+                    description=(
+                        "Anomaly indicators require human investigation "
+                        "(indicators are not proof of fraud)."
+                    ),
+                    evidence="; ".join(analysis.fraud_concerns),
+                    source_agent="FraudInvestigationAgent",
+                )
+            )
+        if analysis.orphan_fields:
+            out.append(
+                DecisionReason(
+                    code="DEC-DOC-002",
+                    category="DOCUMENT",
+                    severity="BLOCKING",
+                    description=(
+                        "Extracted field(s) lack a matching document reference: "
+                        + ", ".join(analysis.orphan_fields)
+                        + ". Human verification required."
+                    ),
+                    evidence=", ".join(analysis.orphan_fields),
+                    source_agent="DocumentIntakeAgent",
+                )
+            )
+        return out
 
     @staticmethod
     def _format_risk_evidence(risk_res: RiskResult) -> str:
@@ -1091,3 +1202,17 @@ class DecisionRulesEngine:
 
 
 __all__ = ["DecisionRulesEngine"]
+
+
+def is_insufficient_information(analysis: UnderwritingAnalysisResult) -> bool:
+    """True when core inputs are absent, so a non-final outcome means "cannot decide".
+
+    Used to label a MANUAL_REVIEW outcome as INSUFFICIENT_INFORMATION in the
+    advisory vocabulary. It never changes the engine's outcome (F-11).
+    """
+    return bool(
+        analysis.missing_evidence
+        or analysis.failed_specialists
+        or analysis.eligibility_result is None
+        or analysis.risk_result is None
+    )

@@ -59,5 +59,8 @@ jobs:
           print("risk_model.joblib SHA-256 OK:", actual)
           PY
 
+      - name: Alembic vs runtime schema parity
+        run: python scripts/check_schema_parity.py
+
       - name: Pytest (offline)
         run: python -m pytest -q -rs -p no:cacheprovider

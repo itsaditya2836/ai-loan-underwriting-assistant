@@ -283,7 +283,7 @@ def validate_field_value(
             return (
                 VALIDATION_INVALID,
                 None,
-                f"Credit score {score_val} outside valid bureau range [300, 900]",
+                f"Credit score {score_val} outside the valid credit score range [300, 900]",
             )
         return VALIDATION_VALID, score_val, None
 

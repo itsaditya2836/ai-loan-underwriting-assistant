@@ -1074,7 +1074,7 @@ def test_p3a_14_document_review_and_results_ui_show_supplementary_and_reprocess(
     """14. Document Verification UI renders ORIGINAL & SUPPLEMENTARY docs and triggers reprocessing."""
     from sqlite3 import OperationalError
 
-    from app.orchestration import langgraph_workflow
+    from app.orchestration import langgraph_reconciliation
 
     app = create_app()
     tc = TestClient(app)
@@ -1154,8 +1154,9 @@ def test_p3a_14_document_review_and_results_ui_show_supplementary_and_reprocess(
         raise OperationalError("Synthetic application database claim unavailable")
 
     with monkeypatch.context() as failure:
+        # Supplementary reprocessing lives in the reconciliation mixin (F-22).
         failure.setattr(
-            langgraph_workflow, "claim_workflow_thread_for_resume", unavailable
+            langgraph_reconciliation, "claim_workflow_thread_for_resume", unavailable
         )
         reproc_btn.click().run(timeout=25)
     assert not at.exception
@@ -1709,7 +1710,8 @@ def test_checkpoint_write_failure_during_supplementary_intake_recovers(
 
     from langgraph.checkpoint.sqlite import SqliteSaver
 
-    from app.orchestration import langgraph_workflow
+    # Manifest sync lives in the document-intake mixin (F-22).
+    from app.orchestration import langgraph_intake
 
     application_id, thread = "APP-P5-SUPP-RECOVERY", "p5-supp-recovery"
     thread_path = f"/api/v1/workflows/threads/{thread}"
@@ -1740,7 +1742,7 @@ def test_checkpoint_write_failure_during_supplementary_intake_recovers(
         )
 
         manifest_updated, failed_checkpoint = Event(), Event()
-        original_sync = langgraph_workflow.mark_application_documents_processed
+        original_sync = langgraph_intake.mark_application_documents_processed
         original_put = SqliteSaver.put
 
         def mark_then_interrupt(app_id, updates, **kwargs):
@@ -1759,7 +1761,7 @@ def test_checkpoint_write_failure_during_supplementary_intake_recovers(
 
         with monkeypatch.context() as patch:
             patch.setattr(
-                langgraph_workflow,
+                langgraph_intake,
                 "mark_application_documents_processed",
                 mark_then_interrupt,
             )
