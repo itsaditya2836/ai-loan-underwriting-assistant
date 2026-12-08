@@ -336,8 +336,15 @@ class DecisionRulesEngine:
                         )
                     )
                 confidence = self._compute_confidence(analysis, conflicts=conflicts)
+                outcome = DecisionOutcome.MANUAL_REVIEW
+                decline = self._contradicted_documentary_ineligibility(
+                    analysis, blocking_flags
+                )
+                if decline is not None:
+                    reasons.insert(0, decline)
+                    outcome = DecisionOutcome.REJECT
                 return (
-                    DecisionOutcome.MANUAL_REVIEW,
+                    outcome,
                     reasons,
                     positive_factors,
                     negative_factors,
@@ -681,6 +688,56 @@ class DecisionRulesEngine:
     # -----------------------------------------------------------------------
     # Helper Extraction & Safety Check Methods
     # -----------------------------------------------------------------------
+
+    def _contradicted_documentary_ineligibility(
+        self, analysis: UnderwritingAnalysisResult, blocking_flags: List[Any]
+    ) -> Optional[DecisionReason]:
+        """Priority 4a: HIGH identity/income contradiction + documentary ineligibility.
+
+        Anomalies alone are not proof, so they normally route to manual review. When
+        the documents both contradict the declared identity or income and show the
+        application failing policy on its own documented figures, a decline is the
+        recommendation. A human must still confirm it.
+        """
+        if not self.policy.decline_on_contradicted_documentary_ineligibility:
+            return None
+        doc_elig = analysis.documentary_eligibility_result
+        if doc_elig is None or doc_elig.status != EligibilityStatus.INELIGIBLE:
+            return None
+        prefixes = tuple(self.policy.contradiction_anomaly_rule_prefixes)
+        contradictions = [
+            flag
+            for flag in blocking_flags
+            if flag.severity == AnomalySeverity.HIGH
+            and str(flag.rule_id).startswith(prefixes)
+        ]
+        if not contradictions:
+            return None
+        failed = doc_elig.rules_failed or []
+        return DecisionReason(
+            code="DEC-ANOM-004",
+            category="ANOMALY",
+            severity="BLOCKING",
+            description=(
+                "Documents contradict the declared "
+                + " and ".join(
+                    sorted(
+                        {
+                            "identity" if f.rule_id.startswith("ANOM-ID-") else "income"
+                            for f in contradictions
+                        }
+                    )
+                )
+                + " and the application fails policy on its documented figures"
+                + (f" ({', '.join(failed)})" if failed else "")
+                + ". Decline recommended; a human underwriter must confirm."
+            ),
+            evidence="; ".join(
+                f"{f.rule_id}: expected {f.expected_value}, observed {f.observed_value}"
+                for f in contradictions
+            ),
+            source_agent="FraudAnomalyAgent",
+        )
 
     @staticmethod
     def _evidence_gap_reasons(

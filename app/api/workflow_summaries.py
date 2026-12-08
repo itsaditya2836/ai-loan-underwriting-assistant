@@ -717,6 +717,15 @@ def build_safe_state_summary(
                 or r.rule_id != "DOCUMENTS_COMPLETE"
             ],
         )
+        doc_outcome = dec_state.documentary_eligibility_outcome
+        if doc_outcome is not None:
+            safe_elig.documentary_status = doc_outcome.status.value
+            safe_elig.documentary_dti_ratio = doc_outcome.dti_ratio
+            safe_elig.documentary_rules_failed = list(doc_outcome.rules_failed or [])
+        if dec_state.eligibility_basis:
+            safe_elig.basis_statement = scrub_and_mask_sensitive_text(
+                dec_state.eligibility_basis
+            )
 
     risk_exec = statuses.get("credit_risk")
     risk_failed = case_state.credit_risk.status in (

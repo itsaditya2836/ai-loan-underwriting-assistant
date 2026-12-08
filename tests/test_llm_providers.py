@@ -316,6 +316,7 @@ def _build_mock_manager(
     max_output_tokens: int = 1000,
     max_calls_per_case: int = 10,
     max_estimated_cost_per_case: float | None = None,
+    fallback_on_rate_limit: bool = True,
     registry: ModelRegistry | None = None,
     gemini_client: MagicMock | None = None,
     groq_client: MagicMock | None = None,
@@ -339,6 +340,7 @@ def _build_mock_manager(
         llm_max_output_tokens=max_output_tokens,
         llm_max_calls_per_case=max_calls_per_case,
         llm_max_estimated_cost_per_case=max_estimated_cost_per_case,
+        llm_fallback_on_rate_limit=fallback_on_rate_limit,
     )
     factories = {}
     if gemini_client is not None:
@@ -431,8 +433,23 @@ def test_fallback_disabled_vs_enabled_and_fallback_failure() -> None:
     assert g_client.models.generate_content.call_count == 3
     assert x_client.chat.completions.create.call_count == 0
 
-    # 2. Fallback enabled -> switches cleanly and attributes output to lightweight Groq
+    # 2. Quota isolation stays available when rate-limit fallback is switched off
     g_client.models.generate_content.reset_mock()
+    mgr_iso, _ = _build_mock_manager(
+        fallback_enabled=True,
+        fallback_provider="groq",
+        fallback_model="openai/gpt-oss-20b",
+        max_retries=1,
+        fallback_on_rate_limit=False,
+        gemini_client=g_client,
+        groq_client=x_client,
+    )
+    quota_result = mgr_iso.generate_text("test quota isolation")
+    assert quota_result.error_code == LLMErrorCode.RATE_LIMIT.value
+    assert quota_result.fallback_used is False
+    x_client.chat.completions.create.assert_not_called()
+
+    # 3. By default an exhausted Gemini quota falls back to Groq
     mgr_fb, _ = _build_mock_manager(
         fallback_enabled=True,
         fallback_provider="groq",
@@ -441,10 +458,10 @@ def test_fallback_disabled_vs_enabled_and_fallback_failure() -> None:
         gemini_client=g_client,
         groq_client=x_client,
     )
-    quota_result = mgr_fb.generate_text("test quota isolation")
-    assert quota_result.error_code == LLMErrorCode.RATE_LIMIT.value
-    assert quota_result.fallback_used is False
-    x_client.chat.completions.create.assert_not_called()
+    quota_fb = mgr_fb.generate_text("test quota fallback")
+    assert quota_fb.success is True and quota_fb.provider == "groq"
+    assert "RATE_LIMIT" in (quota_fb.fallback_reason or "")
+    x_client.chat.completions.create.reset_mock()
     g_client.models.generate_content.side_effect = genai_errors.APIError(
         code=503, response_json={"error": {"message": "Temporary outage"}}
     )

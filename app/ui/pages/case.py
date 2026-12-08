@@ -30,6 +30,7 @@ from app.ui.components import (
     _esc,
     checks_html,
     chip,
+    documentary_divergence,
     format_compact_status,
     format_pipeline_status_display,
     format_risk_score_display,
@@ -506,6 +507,9 @@ def _render_summary_tab(
 ) -> None:
     elig = (ctx or {}).get("eligibility") or {}
     dti = elig.get("dti_ratio")
+    divergence = documentary_divergence(ctx)
+    if divergence:
+        render_alert_box(divergence["title"], divergence["text"], variant="warning")
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1, st.container(border=True):
         facts = [
@@ -531,6 +535,14 @@ def _render_summary_tab(
         sub = (
             f"{failed} of {total} rules failed" if total else "No rule results recorded"
         )
+        if divergence and divergence["doc_status"]:
+            head = chip(format_compact_status(divergence["doc_status"]))
+            doc_dti = divergence["doc_dti"]
+            sub = (
+                "On documents"
+                + (f", DTI {doc_dti:.1f}%" if isinstance(doc_dti, (int, float)) else "")
+                + f". Declared figures: {format_compact_status(status)}, {sub.lower()}."
+            )
         checks = policy_checks(ctx, limit=5)
         st.markdown(
             f'<div class="bank-card-title">Policy eligibility {head}</div>'
@@ -548,9 +560,19 @@ def _render_summary_tab(
             if factors
             else '<div class="bank-sub">No risk factors recorded.</div>'
         )
+        declared_note = ""
+        if divergence and divergence["doc_risk_category"]:
+            declared_note = (
+                '<div class="bank-sub">On documents. Declared figures: '
+                f"{_esc(format_compact_status(tier))} "
+                f"{_esc(format_risk_score_display(score))}</div>"
+            )
+            tier = str(divergence["doc_risk_category"])
+            score = divergence["doc_risk_score"]
         st.markdown(
             f'<div class="bank-card-title">Credit risk {chip(format_compact_status(tier))}</div>'
             f'<div class="bank-fact-val">{_esc(format_risk_score_display(score))}</div>'
+            f"{declared_note}"
             f"{risk_meter_html(score)}"
             f'<div class="bank-label" style="margin-top:12px">Main risk factors</div>{factor_html}',
             unsafe_allow_html=True,

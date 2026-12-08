@@ -178,6 +178,8 @@ class LLMGenerationResponse(LLMUsageMetadata):
     latency_ms: float = Field(default=0.0, ge=0.0)
     fallback_used: bool = False
     fallback_reason: Optional[str] = None
+    credential_slot: Optional[str] = None
+    key_rotations: int = 0
     request_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     error_code: Optional[str] = None
     error_message: Optional[str] = None
@@ -199,7 +201,7 @@ class WorkflowProviderRouting(BaseModel):
 
     profile: Optional[LLMProviderProfile] = None
     specialists: dict[str, SpecialistProviderRoute]
-    gemini_credential_slot: Optional[Literal["1", "2", "3"]] = None
+    gemini_credential_slot: Optional[Literal["1", "2", "3", "4"]] = None
     groq_reasoning_effort: Optional[GroqReasoningEffort] = None
     fallback: Optional[SpecialistProviderRoute] = None
 
