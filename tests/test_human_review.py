@@ -52,6 +52,7 @@ from app.schemas.underwriting import (
 from app.ui.services import load_applicant_catalog
 from config.settings import get_settings
 from tests.dossier_fixtures import enroll_catalogue
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -622,9 +623,7 @@ def test_streamlit_apptest_human_review_queue_and_audit_separation():
     assert not at.exception
 
     # Open Underwriter Review Queue page
-    at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriter Review Queue").run(
-        timeout=20
-    )
+    nav_to(at, "Underwriter Review Queue").run(timeout=20)
     assert not at.exception
 
     # Select Approve and submit valid human review decision
@@ -662,7 +661,7 @@ def test_streamlit_apptest_human_review_queue_and_audit_separation():
 
     # Navigate to Underwriting Results & Application Details & Audit History cleanly
     for page in ("Underwriting Results", "Application Details", "Audit History"):
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(page).run(timeout=20)
+        nav_to(at, page).run(timeout=20)
         assert not at.exception, f"Page '{page}' crashed: {at.exception}"
 
     # Verify Audit History displays human review events cleanly without edits/deletions

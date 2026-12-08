@@ -8,1120 +8,17 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import streamlit as st
 
 from app.schemas.applicant import EligibilityResult
-from app.ui.state import STATE_UI_THEME
-
-THEME_PALETTES: Dict[str, Dict[str, str]] = {
-    "light": {
-        "bg": "#F4F6F2",
-        "surface": "#FFFFFF",
-        "surface_alt": "#F7F9F6",
-        "surface_hover": "#EDF3EF",
-        "border": "#DEE6DF",
-        "border_strong": "#B8C8BC",
-        "text": "#182922",
-        "text_secondary": "#3C5146",
-        "muted": "#50655A",
-        "primary": "#16654C",
-        "primary_hover": "#104E3A",
-        "primary_soft": "#E2F1E8",
-        "primary_text": "#15533F",
-        "teal": "#24798C",
-        "teal_soft": "#E1F3F6",
-        "amber": "#D97706",
-        "coral": "#E11D48",
-        "purple": "#7C3AED",
-        "success_bg": "#ECFDF5",
-        "success_border": "#A7F3D0",
-        "success_fg": "#065F46",
-        "warning_bg": "#FFFBEB",
-        "warning_border": "#FDE68A",
-        "warning_fg": "#92400E",
-        "danger_bg": "#FEF2F2",
-        "danger_border": "#FECACA",
-        "danger_fg": "#991B1B",
-        "info_bg": "#E2F1E8",
-        "info_border": "#AFD1BF",
-        "info_fg": "#15533F",
-        "purple_bg": "#F5F3FF",
-        "purple_border": "#DDD6FE",
-        "purple_fg": "#5B21B6",
-        "teal_bg": "#F0FDFA",
-        "teal_border": "#99F6E4",
-        "teal_fg": "#115E59",
-        "neutral_bg": "#EDF2EE",
-        "neutral_border": "#CAD8CE",
-        "neutral_fg": "#3C5146",
-        "shadow": "0 1px 2px rgba(15, 23, 42, 0.05)",
-        "input_bg": "#FFFFFF",
-        "color_scheme": "light",
-    },
-    "dark": {
-        "bg": "#111C17",
-        "surface": "#192721",
-        "surface_alt": "#20332A",
-        "surface_hover": "#283D32",
-        "border": "#344B3E",
-        "border_strong": "#556F60",
-        "text": "#EDF5EF",
-        "text_secondary": "#CFDED4",
-        "muted": "#A8C0B0",
-        "primary": "#227859",
-        "primary_hover": "#1A684C",
-        "primary_soft": "#243D31",
-        "primary_text": "#A1E6BE",
-        "teal": "#82CCDA",
-        "teal_soft": "#244148",
-        "amber": "#FBBF24",
-        "coral": "#FB7185",
-        "purple": "#A78BFA",
-        "success_bg": "rgba(16, 185, 129, 0.15)",
-        "success_border": "rgba(16, 185, 129, 0.35)",
-        "success_fg": "#6EE7B7",
-        "warning_bg": "rgba(245, 158, 11, 0.15)",
-        "warning_border": "rgba(245, 158, 11, 0.35)",
-        "warning_fg": "#FCD34D",
-        "danger_bg": "rgba(244, 63, 94, 0.16)",
-        "danger_border": "rgba(244, 63, 94, 0.38)",
-        "danger_fg": "#FDA4AF",
-        "info_bg": "#243D31",
-        "info_border": "#46745F",
-        "info_fg": "#ADE8C7",
-        "purple_bg": "rgba(167, 139, 250, 0.16)",
-        "purple_border": "rgba(167, 139, 250, 0.36)",
-        "purple_fg": "#DDD6FE",
-        "teal_bg": "rgba(45, 212, 191, 0.15)",
-        "teal_border": "rgba(45, 212, 191, 0.36)",
-        "teal_fg": "#5EEAD4",
-        "neutral_bg": "#24352D",
-        "neutral_border": "#516C5C",
-        "neutral_fg": "#D0E4D9",
-        "shadow": "0 2px 6px rgba(2, 6, 23, 0.45)",
-        "input_bg": "#16251D",
-        "color_scheme": "dark",
-    },
-}
+from app.ui.theme import (  # noqa: F401  (re-exported for existing imports)
+    THEME_PALETTES,
+    apply_fintech_styles,
+    get_theme_tokens,
+    get_ui_theme,
+)
 
 
 def _esc(val: Any) -> str:
     """Safely HTML-escape any dynamic text rendered inside custom markup."""
     return html.escape("" if val is None else str(val), quote=True)
-
-
-def get_ui_theme() -> str:
-    """Return active normalized UI theme ('light' or 'dark')."""
-    raw = str(st.session_state.get(STATE_UI_THEME, "light")).strip().lower()
-    return "dark" if raw == "dark" else "light"
-
-
-def get_theme_tokens(theme: Optional[str] = None) -> Dict[str, str]:
-    """Return active CSS token dictionary for Light or Dark mode."""
-    resolved = theme if theme in THEME_PALETTES else get_ui_theme()
-    return THEME_PALETTES[resolved]
-
-
-def apply_fintech_styles(theme: Optional[str] = None) -> None:
-    """Inject dual-theme CSS variables, native widget overrides, and reusable design primitives."""
-    t = get_theme_tokens(theme)
-    st.markdown(
-        f"""
-        <style>
-        :root {{
-            --bank-bg: {t["bg"]};
-            --bank-surface: {t["surface"]};
-            --bank-surface-alt: {t["surface_alt"]};
-            --bank-surface-hover: {t["surface_hover"]};
-            --bank-border: {t["border"]};
-            --bank-border-strong: {t["border_strong"]};
-            --bank-text: {t["text"]};
-            --bank-text-secondary: {t["text_secondary"]};
-            --bank-muted: {t["muted"]};
-            --bank-primary: {t["primary"]};
-            --bank-primary-hover: {t["primary_hover"]};
-            --bank-primary-soft: {t["primary_soft"]};
-            --bank-primary-text: {t["primary_text"]};
-            --bank-teal: {t["teal"]};
-            --bank-amber: {t["amber"]};
-            --bank-coral: {t["coral"]};
-            --bank-purple: {t["purple"]};
-            --bank-success-bg: {t["success_bg"]};
-            --bank-success-border: {t["success_border"]};
-            --bank-success-fg: {t["success_fg"]};
-            --bank-warning-bg: {t["warning_bg"]};
-            --bank-warning-border: {t["warning_border"]};
-            --bank-warning-fg: {t["warning_fg"]};
-            --bank-danger-bg: {t["danger_bg"]};
-            --bank-danger-border: {t["danger_border"]};
-            --bank-danger-fg: {t["danger_fg"]};
-            --bank-info-bg: {t["info_bg"]};
-            --bank-info-border: {t["info_border"]};
-            --bank-info-fg: {t["info_fg"]};
-            --bank-purple-bg: {t["purple_bg"]};
-            --bank-purple-border: {t["purple_border"]};
-            --bank-purple-fg: {t["purple_fg"]};
-            --bank-teal-bg: {t["teal_bg"]};
-            --bank-teal-border: {t["teal_border"]};
-            --bank-teal-fg: {t["teal_fg"]};
-            --bank-neutral-bg: {t["neutral_bg"]};
-            --bank-neutral-border: {t["neutral_border"]};
-            --bank-neutral-fg: {t["neutral_fg"]};
-            --bank-shadow: {t["shadow"]};
-            --bank-input-bg: {t["input_bg"]};
-            color-scheme: {t["color_scheme"]};
-        }}
-
-        /* App canvas, header & sidebar */
-        .stApp,
-        [data-testid="stAppViewContainer"],
-        [data-testid="stMain"] {{
-            background-color: var(--bank-bg) !important;
-            color: var(--bank-text) !important;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        }}
-        [data-testid="stHeader"] {{
-            background-color: var(--bank-bg) !important;
-        }}
-        [data-testid="stExpandSidebarButton"] span {{
-            color: var(--bank-text) !important;
-        }}
-        [data-testid="stExpandSidebarButton"]:hover {{
-            background: var(--bank-surface-hover);
-        }}
-        [data-testid="stSidebar"] {{
-            background-color: #142923 !important;
-            border-right: 1px solid rgba(148, 163, 184, 0.18);
-            color: #E7F3EB !important;
-        }}
-        [data-testid="stSidebar"] > div:first-child {{
-            background-color: #142923 !important;
-        }}
-        .block-container {{
-            max-width: 1320px;
-            padding-top: 3.5rem;
-            padding-bottom: 2.5rem;
-        }}
-
-        /* Typography & Markdown consistency across both themes */
-        .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
-            color: var(--bank-text);
-        }}
-        [data-testid="stCaptionContainer"],
-        [data-testid="stCaptionContainer"] p {{
-            color: var(--bank-muted) !important;
-        }}
-        .stApp code {{
-            background-color: var(--bank-surface-alt);
-            color: var(--bank-primary-text);
-            border: 1px solid var(--bank-border);
-            border-radius: 4px;
-            padding: 0.08rem 0.32rem;
-        }}
-        hr {{
-            border-color: var(--bank-border) !important;
-        }}
-
-        /* Native bordered containers & metrics */
-        [data-testid="stVerticalBlockBorderWrapper"] {{
-            background-color: var(--bank-surface);
-            border-color: var(--bank-border) !important;
-            border-radius: 10px !important;
-            box-shadow: var(--bank-shadow);
-        }}
-        [data-testid="stMetric"] {{
-            background-color: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-radius: 8px;
-            padding: 0.75rem 0.9rem;
-            box-shadow: var(--bank-shadow);
-        }}
-        [data-testid="stMetricLabel"] p {{
-            font-size: 0.78rem !important;
-            color: var(--bank-muted) !important;
-            font-weight: 600 !important;
-        }}
-        [data-testid="stMetricValue"] {{
-            font-size: 1.3rem !important;
-            color: var(--bank-text) !important;
-            font-weight: 700 !important;
-        }}
-
-        /* Inputs, Selectboxes, Textareas, Expanders & File Uploader */
-        .stTextInput input,
-        .stNumberInput input,
-        .stTextArea textarea,
-        .stDateInput input,
-        [data-testid="stTextInputRootElement"],
-        [data-testid="stTextInputRootElement"] > div,
-        [data-testid="stTextInputRootElement"] button,
-        [data-baseweb="input"],
-        [data-baseweb="input"] > div,
-        [data-baseweb="base-input"],
-        [data-baseweb="base-input"] > div,
-        [data-baseweb="textarea"],
-        [data-baseweb="textarea"] > div {{
-            background-color: var(--bank-input-bg) !important;
-            color: var(--bank-text) !important;
-            border-color: var(--bank-border-strong) !important;
-            border-radius: 7px !important;
-        }}
-        .stTextInput input::placeholder,
-        .stNumberInput input::placeholder,
-        .stTextArea textarea::placeholder {{
-            color: var(--bank-muted) !important;
-            opacity: 1 !important;
-        }}
-        [data-baseweb="select"],
-        [data-baseweb="select"] div,
-        [data-testid="stSelectbox"] .react-aria-ComboBox [role="group"],
-        [data-testid="stSelectbox"] .react-aria-ComboBox input,
-        [data-testid="stSelectbox"] .react-aria-ComboBox button {{
-            background-color: var(--bank-input-bg) !important;
-            color: var(--bank-text) !important;
-            border-color: var(--bank-border-strong) !important;
-        }}
-        [data-baseweb="select"] > div,
-        [data-testid="stSelectbox"] .react-aria-ComboBox [role="group"] {{
-            border-radius: 7px !important;
-        }}
-        [data-baseweb="select"] span,
-        [data-baseweb="select"] input,
-        [data-baseweb="select"] svg,
-        [data-testid="stSelectbox"] .react-aria-ComboBox svg,
-        [data-testid="stTextInputRootElement"] svg {{
-            color: var(--bank-text) !important;
-            fill: var(--bank-text) !important;
-        }}
-        [data-testid="stNumberInputContainer"],
-        [data-testid="stNumberInputContainer"] > div {{
-            background-color: var(--bank-input-bg) !important;
-            border-color: var(--bank-border-strong) !important;
-            border-radius: 7px !important;
-        }}
-        [data-baseweb="popover"],
-        [data-baseweb="menu"],
-        [data-testid="stSelectboxVirtualDropdown"],
-        [role="listbox"] {{
-            background-color: var(--bank-surface) !important;
-            color: var(--bank-text) !important;
-            border: 1px solid var(--bank-border-strong) !important;
-            border-radius: 8px !important;
-        }}
-        [data-baseweb="menu"] li,
-        [data-baseweb="menu"] [role="option"],
-        [role="listbox"] [role="option"] {{
-            background-color: var(--bank-surface) !important;
-            color: var(--bank-text) !important;
-        }}
-        [data-baseweb="menu"] [role="option"]:hover,
-        [role="listbox"] [role="option"]:hover,
-        [role="listbox"] [role="option"][aria-selected="true"] {{
-            background-color: var(--bank-surface-hover) !important;
-        }}
-        .stNumberInput button,
-        [data-testid="stNumberInputStepDown"],
-        [data-testid="stNumberInputStepUp"] {{
-            background-color: var(--bank-surface-alt) !important;
-            color: var(--bank-text) !important;
-            border-color: var(--bank-border) !important;
-        }}
-        [data-testid="stNumberInputStepDown"] svg,
-        [data-testid="stNumberInputStepUp"] svg,
-        [data-testid="stTooltipHoverTarget"] svg {{
-            color: var(--bank-muted) !important;
-            fill: var(--bank-muted) !important;
-        }}
-        [data-baseweb="radio"] > div:first-child {{
-            background-color: var(--bank-surface-alt) !important;
-            border: 2px solid var(--bank-border-strong) !important;
-        }}
-        [data-baseweb="radio"][aria-checked="true"] > div:first-child {{
-            border-color: var(--bank-primary) !important;
-            background-color: var(--bank-primary) !important;
-        }}
-        [data-testid="stFileUploader"] section {{
-            background-color: var(--bank-surface-alt) !important;
-            border: 1px dashed var(--bank-border-strong) !important;
-            color: var(--bank-text) !important;
-            border-radius: 8px !important;
-        }}
-        .st-key-intake_pdf_dropzone [data-testid="stFileUploaderDropzoneInstructions"] {{
-            display: none;
-        }}
-        [data-testid="stExpander"] {{
-            background-color: var(--bank-surface) !important;
-            border: 1px solid var(--bank-border) !important;
-            border-radius: 8px !important;
-        }}
-        [data-testid="stExpander"] summary,
-        [data-testid="stExpander"] summary p {{
-            color: var(--bank-text) !important;
-        }}
-
-        /* Tabs */
-        button[role="tab"],
-        [role="tab"] {{
-            color: var(--bank-muted) !important;
-            font-weight: 500 !important;
-        }}
-        button[role="tab"][aria-selected="true"],
-        [role="tab"][aria-selected="true"] {{
-            color: var(--bank-primary-text) !important;
-            font-weight: 600 !important;
-            border-bottom-color: var(--bank-primary) !important;
-        }}
-
-        /* Buttons */
-        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) {{
-            background-color: var(--bank-primary) !important;
-            border-color: var(--bank-primary) !important;
-            color: #FFFFFF !important;
-            border-radius: 7px !important;
-            font-weight: 600 !important;
-        }}
-        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) p,
-        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) span {{
-            color: #FFFFFF !important;
-        }}
-        :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]):hover {{
-            background-color: var(--bank-primary-hover) !important;
-            border-color: var(--bank-primary-hover) !important;
-        }}
-        .stButton button[kind="secondary"] {{
-            background-color: var(--bank-surface) !important;
-            border: 1px solid var(--bank-border-strong) !important;
-            color: var(--bank-text) !important;
-            border-radius: 7px !important;
-            font-weight: 500 !important;
-        }}
-        .stButton button[kind="secondary"]:hover {{
-            background-color: var(--bank-surface-hover) !important;
-            border-color: var(--bank-primary) !important;
-        }}
-
-        /* Alerts & Interactive Controls in both themes */
-        [data-testid="stAlert"] {{
-            background-color: var(--bank-surface-alt) !important;
-            border: 1px solid var(--bank-border-strong) !important;
-            color: var(--bank-text) !important;
-            border-radius: 8px !important;
-        }}
-        [data-testid="stAlert"] p,
-        [data-testid="stAlert"] span,
-        [data-testid="stAlert"] li {{
-            color: var(--bank-text) !important;
-        }}
-        [data-testid="stCheckbox"] label p,
-        [data-testid="stRadio"] label p,
-        [data-baseweb="tag"] {{
-            color: var(--bank-text) !important;
-        }}
-        [data-baseweb="tag"] {{
-            background-color: var(--bank-primary-soft) !important;
-            border: 1px solid var(--bank-border-strong) !important;
-        }}
-
-        /* ---------------- Custom Reusable Banking Primitives ---------------- */
-        .banking-brand {{
-            display: flex;
-            align-items: center;
-            gap: 0.6rem;
-            padding-bottom: 0.8rem;
-            margin-bottom: 0.75rem;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-        }}
-        .banking-brand-mark {{
-            width: 38px;
-            height: 38px;
-            border-radius: 10px;
-            background-color: #227859;
-            color: #FFFFFF;
-            font-weight: 700;
-            font-size: 0.85rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            letter-spacing: 0.03em;
-        }}
-        .banking-brand-title {{
-            font-size: 0.98rem;
-            font-weight: 700;
-            color: #F8FAFC;
-            line-height: 1.2;
-        }}
-        .banking-sidebar-section {{
-            font-size: 0.68rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.07em;
-            color: #A6C0B3;
-            margin: 0.45rem 0 0.35rem 0;
-        }}
-        .banking-session-card {{
-            background-color: rgba(255, 255, 255, 0.055);
-            border: 1px solid rgba(148, 163, 184, 0.16);
-            border-radius: 8px;
-            padding: 0.6rem 0.75rem;
-            margin-bottom: 0.45rem;
-        }}
-        .banking-session-name {{
-            font-size: 0.85rem;
-            font-weight: 600;
-            color: #F8FAFC;
-            overflow-wrap: anywhere;
-        }}
-        .banking-session-role {{
-            font-size: 0.74rem;
-            color: #A6C0B3;
-            margin-top: 0.15rem;
-            overflow-wrap: anywhere;
-        }}
-        [data-testid="stSidebar"] :is(.stButton button[kind="primary"], .stFormSubmitButton button[kind="primaryFormSubmit"]) {{
-            background-color: #227859 !important;
-            border-color: #227859 !important;
-        }}
-        [data-testid="stSidebar"] .stButton button[kind="secondary"] {{
-            background-color: rgba(255, 255, 255, 0.055) !important;
-            border-color: rgba(148, 163, 184, 0.24) !important;
-            color: #E7F3EB !important;
-        }}
-        [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
-            color: #DDECE2 !important;
-            font-size: 0.82rem;
-        }}
-        [data-testid="stSidebar"] [data-baseweb="radio"] > div:first-child {{
-            background-color: transparent !important;
-            border-color: #668578 !important;
-        }}
-        [data-testid="stSidebar"] [data-baseweb="radio"][aria-checked="true"] > div:first-child {{
-            background-color: #58BF91 !important;
-            border-color: #58BF91 !important;
-        }}
-
-        /* Page Header & Breadcrumbs */
-        .banking-breadcrumbs {{
-            font-size: 0.76rem;
-            font-weight: 500;
-            color: var(--bank-muted);
-            margin-bottom: 0.25rem;
-        }}
-        .banking-header {{
-            margin-bottom: 1rem;
-            padding-bottom: 0.75rem;
-            border-bottom: 1px solid var(--bank-border);
-        }}
-        .banking-eyebrow {{
-            font-size: 0.71rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--bank-primary-text);
-            margin-bottom: 0.18rem;
-        }}
-        .stApp h1.banking-title {{
-            font-size: clamp(1.9rem, 3vw, 2.5rem);
-            font-weight: 700;
-            color: var(--bank-text);
-            letter-spacing: -0.04em;
-            line-height: 1.12;
-            margin: 0;
-            padding: 0;
-            overflow-wrap: anywhere;
-        }}
-        .banking-subtitle {{
-            font-size: 0.9rem;
-            color: var(--bank-text-secondary);
-            margin-top: 0.25rem;
-            overflow-wrap: anywhere;
-        }}
-        .banking-case-context {{
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.5rem;
-            background: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-left: 3px solid var(--bank-primary);
-            border-radius: 8px;
-            padding: 0.7rem 0.85rem;
-            margin: 0 0 1rem 0;
-            box-shadow: var(--bank-shadow);
-        }}
-        .banking-case-id {{
-            font-size: 0.78rem;
-            color: var(--bank-primary-text);
-            font-weight: 700;
-            letter-spacing: 0.03em;
-            overflow-wrap: anywhere;
-        }}
-        .banking-case-name {{
-            font-size: 0.9rem;
-            color: var(--bank-text);
-            font-weight: 650;
-            margin-right: 0.2rem;
-            overflow-wrap: anywhere;
-        }}
-        .banking-case-meta {{
-            color: var(--bank-muted);
-            font-size: 0.76rem;
-        }}
-        .stApp h2.banking-section-title {{
-            font-size: 1.12rem;
-            padding: 0;
-            font-weight: 600;
-            color: var(--bank-text);
-            margin: 0.1rem 0 0.12rem 0;
-        }}
-        .banking-section-sub {{
-            font-size: 0.8rem;
-            color: var(--bank-muted);
-            margin-bottom: 0.65rem;
-        }}
-
-        /* KPI Row */
-        .banking-kpi-grid {{
-            display: grid;
-            gap: 0.8rem;
-            margin-bottom: 1rem;
-        }}
-        .banking-kpi-card {{
-            background-color: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-radius: 10px;
-            padding: 0.85rem 1rem;
-            box-shadow: var(--bank-shadow);
-            border-left: 3px solid var(--bank-border-strong);
-        }}
-        .banking-kpi-card.accent-indigo {{ border-left-color: var(--bank-primary); }}
-        .banking-kpi-card.accent-teal {{ border-left-color: var(--bank-teal); }}
-        .banking-kpi-card.accent-amber {{ border-left-color: var(--bank-amber); }}
-        .banking-kpi-card.accent-coral {{ border-left-color: var(--bank-coral); }}
-        .banking-kpi-label {{
-            font-size: 0.85rem;
-            font-weight: 600;
-            color: var(--bank-text-secondary);
-        }}
-        .banking-kpi-value {{
-            font-size: clamp(1.8rem, 3vw, 2.25rem);
-            font-weight: 700;
-            color: var(--bank-text);
-            font-variant-numeric: tabular-nums;
-            margin: 0.25rem 0 0.15rem 0;
-            line-height: 1.15;
-        }}
-        .banking-kpi-value.status-value {{
-            font-size: clamp(1.06rem, 2vw, 1.4rem);
-            overflow-wrap: normal;
-        }}
-        .banking-kpi-meta {{
-            font-size: 0.76rem;
-            color: var(--bank-text-secondary);
-        }}
-
-        /* Key-Value Definition Grid */
-        .banking-kv-grid {{
-            display: grid;
-            gap: 0.75rem 1rem;
-            background-color: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-radius: 9px;
-            padding: 0.9rem 1rem;
-            margin-bottom: 0.85rem;
-            box-shadow: var(--bank-shadow);
-        }}
-        .banking-kv-item {{ min-width: 0; }}
-        .banking-kv-label {{
-            font-size: 0.73rem;
-            font-weight: 600;
-            color: var(--bank-muted);
-            margin-bottom: 0.18rem;
-        }}
-        .banking-kv-val {{
-            font-size: 0.94rem;
-            font-weight: 600;
-            color: var(--bank-text);
-            line-height: 1.35;
-            word-break: break-word;
-            font-variant-numeric: tabular-nums;
-        }}
-        .banking-kv-sub {{
-            font-size: 0.73rem;
-            color: var(--bank-muted);
-            margin-top: 0.14rem;
-        }}
-
-        /* Badges / Pills */
-        .banking-pill {{
-            display: inline-block;
-            padding: 0.16rem 0.55rem;
-            border-radius: 5px;
-            font-size: 0.73rem;
-            font-weight: 600;
-            line-height: 1.35;
-            border: 1px solid transparent;
-            white-space: nowrap;
-        }}
-        .pill-success {{
-            background-color: var(--bank-success-bg);
-            border-color: var(--bank-success-border);
-            color: var(--bank-success-fg);
-        }}
-        .pill-warning {{
-            background-color: var(--bank-warning-bg);
-            border-color: var(--bank-warning-border);
-            color: var(--bank-warning-fg);
-        }}
-        .pill-danger {{
-            background-color: var(--bank-danger-bg);
-            border-color: var(--bank-danger-border);
-            color: var(--bank-danger-fg);
-        }}
-        .pill-info {{
-            background-color: var(--bank-info-bg);
-            border-color: var(--bank-info-border);
-            color: var(--bank-info-fg);
-        }}
-        .pill-teal {{
-            background-color: var(--bank-teal-bg);
-            border-color: var(--bank-teal-border);
-            color: var(--bank-teal-fg);
-        }}
-        .pill-purple {{
-            background-color: var(--bank-purple-bg);
-            border-color: var(--bank-purple-border);
-            color: var(--bank-purple-fg);
-        }}
-        .pill-neutral {{
-            background-color: var(--bank-neutral-bg);
-            border-color: var(--bank-neutral-border);
-            color: var(--bank-neutral-fg);
-        }}
-
-        /* Pipeline Visual Track */
-        .banking-pipeline-bar {{
-            display: flex;
-            width: 100%;
-            height: 12px;
-            border-radius: 6px;
-            overflow: hidden;
-            background-color: var(--bank-surface-alt);
-            border: 1px solid var(--bank-border);
-            margin: 0.5rem 0 0.85rem 0;
-        }}
-        .banking-pipeline-seg {{
-            height: 100%;
-            min-width: 4px;
-        }}
-        .banking-pipeline-grid {{
-            display: grid;
-            gap: 0.55rem;
-        }}
-        .banking-pipeline-stage {{
-            background-color: var(--bank-surface-alt);
-            border: 1px solid var(--bank-border);
-            border-radius: 8px;
-            padding: 0.55rem 0.7rem;
-        }}
-        .banking-pipeline-stage-top {{
-            display: flex;
-            align-items: center;
-            gap: 0.35rem;
-            font-size: 0.72rem;
-            color: var(--bank-text-secondary);
-            font-weight: 600;
-        }}
-        .banking-dot {{
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            display: inline-block;
-            flex-shrink: 0;
-        }}
-        .banking-pipeline-count {{
-            font-size: 1.25rem;
-            font-weight: 700;
-            color: var(--bank-text);
-            font-variant-numeric: tabular-nums;
-            margin-top: 0.2rem;
-        }}
-
-        /* Wizard Progress Stepper */
-        .banking-stepper {{
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 0.65rem;
-            margin-bottom: 1rem;
-        }}
-        .banking-step {{
-            background-color: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-radius: 8px;
-            padding: 0.6rem 0.75rem;
-        }}
-        .banking-step.is-active {{
-            border-color: var(--bank-primary);
-            background-color: var(--bank-primary-soft);
-        }}
-        .banking-step.is-done {{
-            border-color: var(--bank-success-border);
-            background-color: var(--bank-success-bg);
-        }}
-        .banking-step-num {{
-            font-size: 0.68rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            color: var(--bank-muted);
-        }}
-        .banking-step.is-active .banking-step-num {{ color: var(--bank-primary-text); }}
-        .banking-step.is-done .banking-step-num {{ color: var(--bank-success-fg); }}
-        .banking-step-title {{
-            font-size: 0.84rem;
-            font-weight: 600;
-            color: var(--bank-text);
-            margin-top: 0.12rem;
-        }}
-
-        /* Responsive Themed Banking Data Table */
-        .banking-table-wrap {{
-            width: 100%;
-            overflow-x: auto;
-            border: 1px solid var(--bank-border);
-            border-radius: 8px;
-            background-color: var(--bank-surface);
-        }}
-        .banking-table {{
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.83rem;
-            color: var(--bank-text);
-        }}
-        .banking-table th {{
-            text-align: left;
-            padding: 0.58rem 0.75rem;
-            font-size: 0.72rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: var(--bank-muted);
-            background-color: var(--bank-surface-alt);
-            border-bottom: 1px solid var(--bank-border);
-            white-space: nowrap;
-        }}
-        .banking-table td {{
-            padding: 0.58rem 0.75rem;
-            border-bottom: 1px solid var(--bank-border);
-            color: var(--bank-text);
-            vertical-align: middle;
-            font-variant-numeric: tabular-nums;
-            overflow-wrap: break-word;
-            word-break: normal;
-        }}
-        .banking-table-wrap[aria-label="Document package inventory"] .banking-table {{
-            min-width: 640px;
-        }}
-        .banking-table-wrap[aria-label="Document package inventory"] th {{
-            white-space: normal;
-        }}
-        .banking-table-wrap[aria-label="Document package inventory"] th,
-        .banking-table-wrap[aria-label="Document package inventory"] td {{
-            padding-inline: 0.55rem;
-        }}
-        .banking-table th:first-child,
-        .banking-table td:first-child {{
-            min-width: 112px;
-        }}
-        .banking-table tbody tr:last-child td {{
-            border-bottom: none;
-        }}
-        .banking-table tbody tr:hover {{
-            background-color: var(--bank-surface-hover);
-        }}
-
-        /* Recommendation & Advisory Cards */
-        .banking-rec-card {{
-            border-radius: 8px;
-            padding: 0.75rem 0.9rem;
-            border: 1px solid var(--bank-border);
-            background-color: var(--bank-surface);
-        }}
-        .banking-rec-label {{
-            font-size: 0.7rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            opacity: 0.85;
-            margin-bottom: 0.18rem;
-        }}
-        .banking-rec-value {{
-            font-size: 1.15rem;
-            font-weight: 700;
-            line-height: 1.25;
-        }}
-        .rec-approve {{
-            background-color: var(--bank-success-bg);
-            border-color: var(--bank-success-border);
-            color: var(--bank-success-fg);
-        }}
-        .rec-reject {{
-            background-color: var(--bank-danger-bg);
-            border-color: var(--bank-danger-border);
-            color: var(--bank-danger-fg);
-        }}
-        .rec-manual {{
-            background-color: var(--bank-warning-bg);
-            border-color: var(--bank-warning-border);
-            color: var(--bank-warning-fg);
-        }}
-        .banking-banner {{
-            border-radius: 8px;
-            padding: 0.65rem 0.9rem;
-            margin-bottom: 0.9rem;
-            font-size: 0.84rem;
-            line-height: 1.45;
-            border: 1px solid var(--bank-border);
-            background-color: var(--bank-surface);
-        }}
-        .banner-info {{
-            background-color: var(--bank-info-bg);
-            border-color: var(--bank-info-border);
-            color: var(--bank-info-fg);
-        }}
-        .banner-warning {{
-            background-color: var(--bank-warning-bg);
-            border-color: var(--bank-warning-border);
-            color: var(--bank-warning-fg);
-        }}
-        .banner-danger {{
-            background-color: var(--bank-danger-bg);
-            border-color: var(--bank-danger-border);
-            color: var(--bank-danger-fg);
-        }}
-        .banking-factor {{
-            background-color: var(--bank-surface-alt);
-            border: 1px solid var(--bank-border);
-            border-left-width: 3px;
-            border-radius: 6px;
-            padding: 0.5rem 0.75rem;
-            margin-bottom: 0.45rem;
-            font-size: 0.83rem;
-            color: var(--bank-text);
-            line-height: 1.4;
-        }}
-        .factor-positive {{ border-left-color: #10B981; }}
-        .factor-negative {{ border-left-color: var(--bank-amber); }}
-        .factor-blocking {{
-            border-left-color: var(--bank-coral);
-            background-color: var(--bank-danger-bg);
-        }}
-        .banking-empty {{
-            background-color: var(--bank-surface-alt);
-            border: 1px dashed var(--bank-border-strong);
-            border-radius: 10px;
-            padding: 1.35rem 1.25rem;
-            text-align: center;
-            color: var(--bank-text-secondary);
-        }}
-        .banking-empty-title {{
-            font-size: 0.96rem;
-            font-weight: 600;
-            color: var(--bank-text);
-            margin-bottom: 0.25rem;
-        }}
-        .banking-empty-sub {{
-            font-size: 0.82rem;
-            color: var(--bank-muted);
-        }}
-
-        /* Dark sidebar overrides (placed after global rules) */
-        [data-testid="stSidebar"] p,
-        [data-testid="stSidebar"] span,
-        [data-testid="stSidebar"] label,
-        [data-testid="stSidebar"] small,
-        [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
-        [data-testid="stSidebar"] [data-testid="stCheckbox"] label p,
-        [data-testid="stSidebar"] [data-testid="stRadio"] label,
-        [data-testid="stSidebar"] [data-testid="stRadio"] label p,
-        [data-testid="stSidebar"] [data-testid="stRadio"] div[data-testid="stMarkdownContainer"] p,
-        [data-testid="stSidebar"] [data-baseweb="radio"] + div {{
-            color: #E7F3EB !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
-        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
-            color: #B7CDC0 !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stExpander"],
-        [data-testid="stSidebar"] [data-testid="stExpander"] details {{
-            background-color: #1A332B !important;
-            border: 1px solid rgba(148, 163, 184, 0.28) !important;
-            border-radius: 8px !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stExpander"] details > summary,
-        [data-testid="stSidebar"] [data-testid="stExpander"] summary {{
-            background-color: #1F3A31 !important;
-            color: #F8FAFC !important;
-            border-radius: 7px !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stExpander"] details > summary:hover,
-        [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {{
-            background-color: #2A483D !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stExpander"] summary p,
-        [data-testid="stSidebar"] [data-testid="stExpander"] summary span {{
-            color: #F8FAFC !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stExpander"] svg,
-        [data-testid="stSidebar"] [data-baseweb="select"] svg,
-        [data-testid="stSidebar"] .react-aria-ComboBox svg,
-        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] svg,
-        [data-testid="stSidebar"] .stTextInput button svg {{
-            color: #D2E7D9 !important;
-            fill: #D2E7D9 !important;
-        }}
-        [data-testid="stSidebar"] .stTextInput input,
-        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
-        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] > div,
-        [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] button,
-        [data-testid="stSidebar"] [data-baseweb="input"],
-        [data-testid="stSidebar"] [data-baseweb="input"] > div,
-        [data-testid="stSidebar"] [data-baseweb="base-input"],
-        [data-testid="stSidebar"] [data-baseweb="base-input"] > div,
-        [data-testid="stSidebar"] .stTextInput button,
-        [data-testid="stSidebar"] [data-baseweb="select"],
-        [data-testid="stSidebar"] [data-baseweb="select"] > div,
-        [data-testid="stSidebar"] [data-baseweb="select"] div,
-        [data-testid="stSidebar"] .react-aria-ComboBox,
-        [data-testid="stSidebar"] .react-aria-ComboBox [role="group"],
-        [data-testid="stSidebar"] .react-aria-ComboBox input,
-        [data-testid="stSidebar"] .react-aria-ComboBox button {{
-            background-color: #203A31 !important;
-            color: #F8FAFC !important;
-            border-color: rgba(148, 163, 184, 0.34) !important;
-        }}
-        [data-testid="stSidebar"] [data-baseweb="select"] span,
-        [data-testid="stSidebar"] [data-baseweb="select"] input,
-        [data-testid="stSidebar"] .react-aria-ComboBox input {{
-            color: #F8FAFC !important;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadio"] > div {{
-            gap: 0.22rem !important;
-        }}
-
-        /* Workspace shell */
-        [data-testid="stSidebar"] [role="radiogroup"] {{
-            align-items: stretch;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {{
-            display: none;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadioOption"] {{
-            width: 100%;
-            border-radius: 8px;
-            margin: 0;
-            padding: 0.42rem 0.6rem;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {{
-            background: #203B31;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) {{
-            background: #2B4B3E;
-            box-shadow: inset 3px 0 #71C9A1;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:focus-visible) {{
-            outline: 2px solid #A1E6BE;
-            outline-offset: -2px;
-        }}
-        [data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stMarkdownContainer"] p {{
-            font-size: 0.86rem;
-        }}
-        .st-key-case_search {{
-            max-width: 36rem;
-        }}
-        .st-key-overview_header .banking-header {{
-            border: 0;
-            padding: 0;
-            margin: 0;
-        }}
-        .st-key-overview_header {{
-            padding: 0.75rem 0 0.75rem;
-        }}
-        :is(.st-key-priority_tasks, .st-key-application_pipeline, .st-key-recent_applications) {{
-            background: var(--bank-surface);
-            border-color: var(--bank-border);
-            border-radius: 12px;
-        }}
-        .st-key-priority_tasks [class*="st-key-priority_task_"] {{
-            border-top: 1px solid var(--bank-border);
-            padding: 0.75rem 0 0.25rem;
-        }}
-        .banking-task-title {{
-            font-size: 0.95rem;
-            font-weight: 650;
-            margin-bottom: 0.25rem;
-            overflow-wrap: anywhere;
-        }}
-        .banking-task-title span {{
-            display: inline-block;
-            color: var(--bank-muted);
-            font-size: 0.76rem;
-            font-weight: 500;
-            margin-inline-start: 0.55rem;
-        }}
-        .banking-task-reason {{
-            color: var(--bank-muted);
-            font-size: 0.8rem;
-            overflow-wrap: anywhere;
-        }}
-
-        /* Sign-in */
-        .st-key-sign_in {{
-            width: min(100%, 30rem);
-            margin: clamp(1rem, 8vh, 5rem) auto 0;
-            padding: clamp(0.65rem, 3vw, 1.5rem);
-            background: var(--bank-surface);
-            border: 1px solid var(--bank-border);
-            border-radius: 16px;
-            box-shadow: var(--bank-shadow);
-        }}
-        .st-key-sign_in .banking-brand {{
-            border: 0;
-            padding: 0;
-            margin: 0;
-        }}
-        .st-key-sign_in .banking-brand-title {{
-            color: var(--bank-text);
-        }}
-        .st-key-sign_in h1 {{
-            font-size: 2rem;
-            letter-spacing: -0.035em;
-            padding: 0;
-        }}
-
-        /* Responsive tablet / narrow viewport rules (768px - 960px) */
-        @media (max-width: 960px) {{
-            .block-container {{
-                padding-top: 2.9rem;
-                padding-left: 1rem;
-                padding-right: 1rem;
-            }}
-            .banking-kpi-grid,
-            .banking-kv-grid,
-            .banking-stepper,
-            .banking-pipeline-grid {{
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            }}
-        }}
-        @media (max-width: 640px) {{
-            .banking-kpi-grid,
-            .banking-kv-grid,
-            .banking-stepper,
-            .banking-pipeline-grid {{
-                grid-template-columns: minmax(0, 1fr) !important;
-            }}
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 def format_inr(val: Optional[float]) -> str:
@@ -1907,16 +804,115 @@ def render_human_vs_ai_summary_panel(case_summary: Dict[str, Any]) -> None:
         except Exception:
             api_mode = False
             auth_user = None
-        if api_mode and auth_user is not None:
+        # Describe the session that is actually active. A signed-in user is
+        # attributed by account in both local and API mode; only an anonymous
+        # local session (auth disabled) falls back to typed reviewer IDs.
+        if auth_user is not None:
+            mode = "API session" if api_mode else "Signed in"
             st.caption(
-                f"FastAPI JWT/RBAC session active as `{auth_user.username}` "
-                f"(ID `{auth_user.user_id}`, Role `{auth_user.role.value}`)."
+                f"{mode}: `{auth_user.username}` ({auth_user.role.value.replace('_', ' ').title()}). "
+                "Review actions are attributed to this account."
             )
         elif api_mode:
-            st.caption(
-                "FastAPI backend mode active. Sign in via the sidebar for verified JWT/RBAC reviewer attribution."
-            )
+            st.caption("Sign in to record reviewer-attributed actions.")
         else:
             st.caption(
-                "Local session attribution active. Sign in via the sidebar or use the FastAPI `/api/v1` backend for verified JWT/RBAC attribution."
+                "Authentication is disabled for this local session, so reviewer IDs are typed in."
             )
+
+
+# ---------------------------------------------------------------------------
+# Workbench components (case header, stage path, decision summary pieces)
+# ---------------------------------------------------------------------------
+
+
+def render_page_title(
+    title: str, subtitle: str = "", crumbs: Sequence[str] = ()
+) -> None:
+    """Render a page title with optional breadcrumb trail and one-line subtitle."""
+    crumb_html = ""
+    if crumbs:
+        parts = [_esc(c) for c in crumbs]
+        parts[-1] = f"<b>{parts[-1]}</b>"
+        crumb_html = f'<div class="bank-crumbs">{" / ".join(parts)}</div>'
+    sub_html = f'<div class="bank-page-sub">{_esc(subtitle)}</div>' if subtitle else ""
+    st.markdown(
+        f'{crumb_html}<div class="bank-page-title" role="heading" aria-level="1">'
+        f"{_esc(title)}</div>{sub_html}",
+        unsafe_allow_html=True,
+    )
+
+
+def chip(label: str, variant: Optional[str] = None) -> str:
+    """Return HTML for a labelled status chip (never colour alone)."""
+    return render_status_pill(label, variant)
+
+
+def render_stage_path(steps: Sequence[Tuple[str, str]]) -> None:
+    """Render the case lifecycle path. Each step is (label, state) with state
+    one of ``done``, ``current``, ``blocked`` or ``todo``."""
+    cells: List[str] = []
+    for idx, (label, state) in enumerate(steps, 1):
+        mark = (
+            "&#10003;" if state == "done" else ("!" if state == "blocked" else str(idx))
+        )
+        cls = state if state in {"done", "current", "blocked"} else ""
+        cells.append(
+            f'<div class="bank-path-step {cls}" title="{_esc(label)}">'
+            f'<span class="bank-path-mark">{mark}</span>{_esc(label)}</div>'
+        )
+    st.markdown(
+        '<div class="bank-path" role="list" aria-label="Case progress">'
+        + "".join(cells)
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def outcome_html(label: str, variant: str) -> str:
+    """Return HTML for a large outcome badge (Approve, Reject, Manual review)."""
+    tone = (
+        variant
+        if variant in {"success", "danger", "warning", "info", "neutral"}
+        else "neutral"
+    )
+    return f'<span class="bank-outcome {tone}">{_esc(label)}</span>'
+
+
+def reasons_html(rows: Sequence[Tuple[str, str]]) -> str:
+    """Return HTML for a compact code + sentence reason list."""
+    if not rows:
+        return (
+            '<div class="bank-sub">No reason codes recorded for this evaluation.</div>'
+        )
+    items = "".join(
+        f"<li><code>{_esc(code)}</code><span>{_esc(text)}</span></li>"
+        for code, text in rows
+    )
+    return f'<ul class="bank-reasons">{items}</ul>'
+
+
+def risk_meter_html(score: Optional[float]) -> str:
+    """Return HTML for a 0–100 risk meter with low / medium / high zones."""
+    if score is None:
+        return '<div class="bank-sub">Risk score unavailable.</div>'
+    pos = max(0.0, min(100.0, float(score)))
+    return (
+        '<div class="bank-meter" role="img" '
+        f'aria-label="Risk score {pos:.1f} out of 100">'
+        f'<div class="bank-meter-track"><span class="bank-meter-pin" style="left:{pos:.1f}%"></span></div>'
+        '<div class="bank-meter-scale"><span>0 Low</span><span>Medium</span><span>High 100</span></div>'
+        "</div>"
+    )
+
+
+def checks_html(rows: Sequence[Tuple[str, str]]) -> str:
+    """Return HTML for a pass/fail checklist. Each row is (state, text) with
+    state one of ``pass``, ``fail``, ``warn`` or ``na``."""
+    symbols = {"pass": "&#10003;", "fail": "&#10005;", "warn": "!", "na": "&ndash;"}
+    items = "".join(
+        f'<li><span class="bank-check-icon {s if s in symbols else "na"}">'
+        f'{symbols.get(s, "&ndash;")}</span><span>{_esc(text)}</span></li>'
+        for s, text in rows
+    )
+    return f'<ul class="bank-checks">{items}</ul>'

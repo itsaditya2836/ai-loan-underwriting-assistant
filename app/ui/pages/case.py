@@ -1,0 +1,881 @@
+"""Case page: one screen per application.
+
+Layout (progressive disclosure):
+1. Case header: ID, applicant, request facts, status chips, one primary
+   action and a short "More" menu.
+2. Stage path: Application, Documents, Evaluation, Human review, Decision.
+3. Decision summary: AI recommendation and the human decision side by side
+   (never merged), the top reasons and a one-line flag summary.
+4. Tabs: Summary, Documents, Analysis, Review, Activity. Technical detail
+   sits inside closed expanders within those tabs.
+
+All statuses come from ``app.ui.viewmodels``; data loading and actions reuse
+the existing services and API client, so backend rules (maker-checker, human
+review, fail-closed API mode) are unchanged.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+import streamlit as st
+
+from app.auth.permissions import Permission, check_permission
+from app.database.audit import get_applicant_run_history
+from app.review.service import get_case_review_summary, record_additional_info_return
+from app.schemas.applicant import Applicant
+from app.schemas.review import ReviewStatus
+from app.ui.api_client import ApiClientError, build_ui_api_client, is_api_mode_enabled
+from app.ui.components import (
+    _esc,
+    checks_html,
+    chip,
+    format_compact_status,
+    format_pipeline_status_display,
+    format_risk_score_display,
+    outcome_html,
+    reasons_html,
+    render_alert_box,
+    render_banking_table,
+    render_empty_state,
+    render_factor_cards,
+    render_human_vs_ai_summary_panel,
+    render_stage_path,
+    risk_meter_html,
+)
+from app.ui.services import (
+    get_applicant_record,
+    has_physical_document_package,
+    load_applicant_catalog,
+    submit_application_and_underwrite,
+)
+from app.ui.state import (
+    CASE_TABS,
+    STATE_SELECTED_APP_ID,
+    STATE_SELECTED_RUN_ID,
+    STATE_SELECTED_THREAD_ID,
+    STATE_WORKFLOW_START_IN_PROGRESS,
+    can_role_access_page,
+    clear_stale_workflow_context,
+    clear_workflow_draft_thread_id,
+    get_authenticated_ui_user,
+    get_or_create_workflow_draft_thread_id,
+    navigate_to,
+    queue_existing_applicant_for_intake,
+    store_live_result,
+    store_workflow_snapshot,
+)
+from app.ui.viewmodels import (
+    CaseView,
+    Permissions,
+    build_case_view,
+    count_rules,
+    first_items,
+    format_amount,
+    policy_checks,
+)
+from app.ui.views_results import (
+    _context_from_db_record,
+    _context_from_workflow_state,
+    _normalize_view_context,
+    render_document_review_view,
+    render_underwriting_results_view,
+    workflow_execution_summary,
+)
+
+_CASE_TAB_KEY = "_ui_case_default_tab"
+
+
+# ---------------------------------------------------------------------------
+# Data loading
+# ---------------------------------------------------------------------------
+
+
+# Shared with the Underwriting Results view, which used the same notice.
+_NOTICE_KEY = "_ui_results_workflow_notice"
+
+
+def _merge_thread_summary(
+    case_summary: Dict[str, Any],
+    thread_state: Optional[Dict[str, Any]],
+    application_id: str,
+    fallback_run: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Fill gaps in the API review summary from the live workflow thread."""
+    if case_summary and not (
+        thread_state is not None
+        and case_summary.get("ai_recommendation") in {None, "", "NOT_EVALUATED"}
+    ):
+        return case_summary
+    t_sum = (thread_state or {}).get("state_summary") or {}
+    t_meta = (thread_state or {}).get("thread") or {}
+    existing = case_summary or {}
+    return {
+        "application_id": application_id,
+        "source_run_id": existing.get("source_run_id")
+        or (fallback_run or {}).get("run_id")
+        or t_meta.get("latest_run_id"),
+        "ai_recommendation": t_sum.get("recommendation")
+        or (fallback_run or {}).get("recommendation")
+        or "NOT_EVALUATED",
+        "human_review_status": (
+            existing.get("human_review_status")
+            if existing.get("human_review_status") not in {None, "", "PENDING"}
+            else (t_meta.get("human_review_status") or ReviewStatus.PENDING.value)
+        ),
+        "human_decision": existing.get("human_decision"),
+        "latest_review": existing.get("latest_review"),
+        "application_review_history": list(
+            existing.get("application_review_history") or []
+        ),
+    }
+
+
+def _load_case(
+    chosen_id: str, client: Any, record: Dict[str, Any], role: Any
+) -> Dict[str, Any]:
+    """Load everything the case page needs, in local or API mode."""
+    api_mode = client is not None
+    selected_run_id = st.session_state.get(STATE_SELECTED_RUN_ID)
+    thread_state: Optional[Dict[str, Any]] = None
+    active_tid: Optional[str] = None
+    provenance_issue = False
+
+    if api_mode:
+        threads = client.list_threads(application_id=chosen_id, limit=25).get(
+            "threads", []
+        )
+        preferred = st.session_state.get(STATE_SELECTED_THREAD_ID)
+        matched = next(
+            (t for t in threads if t.get("thread_id") == preferred),
+            threads[0] if threads else None,
+        )
+        if matched is not None:
+            active_tid = matched["thread_id"]
+            st.session_state[STATE_SELECTED_THREAD_ID] = active_tid
+            try:
+                thread_state = client.get_thread_state(active_tid)
+                store_workflow_snapshot(chosen_id, active_tid, thread_state)
+            except ApiClientError:
+                thread_state = None
+        else:
+            st.session_state[STATE_SELECTED_THREAD_ID] = None
+        history = client.list_audit_runs(application_id=chosen_id, limit=50)
+
+        ctx: Optional[Dict[str, Any]] = None
+        run_ids = [r.get("run_id") for r in history if r.get("run_id")]
+        target = (
+            selected_run_id
+            if selected_run_id in run_ids
+            else (run_ids[0] if run_ids else None)
+        )
+        if target:
+            try:
+                ctx = _context_from_db_record(client.get_audit_run(target))
+            except ApiClientError:
+                ctx = None
+        if thread_state is not None:
+            t_meta = thread_state.get("thread") or {}
+            t_sum = thread_state.get("state_summary") or {}
+            newer_in_thread = bool(
+                int(t_sum.get("reprocessed_documents_count") or 0)
+                or int(t_sum.get("unincorporated_supplementary_count") or 0)
+                or (
+                    t_meta.get("latest_run_id")
+                    and target != t_meta.get("latest_run_id")
+                )
+            )
+            if ctx is None or (
+                newer_in_thread and target == (run_ids[0] if run_ids else None)
+            ):
+                ctx = _context_from_workflow_state(thread_state)
+
+        can_view_rev = role is not None and (
+            check_permission(role, Permission.REVIEW_VIEW_ASSIGNED)
+            or check_permission(role, Permission.REVIEW_VIEW_ALL)
+            or check_permission(role, Permission.AUDIT_VIEW_ALL)
+        )
+        case_summary: Dict[str, Any] = {}
+        if can_view_rev:
+            try:
+                case_summary = client.get_case_review_summary(
+                    chosen_id, run_id=(ctx or {}).get("run_id")
+                )
+            except ApiClientError:
+                case_summary = {}
+        case_summary = _merge_thread_summary(
+            case_summary, thread_state, chosen_id, history[0] if history else None
+        )
+        if record.get("source") == "synthetic" and not history:
+            try:
+                provenance_issue = any(
+                    row.get("integrity_status") in {"UNRECOGNIZED", "UNSAFE", "MISSING"}
+                    for row in client.list_documents(chosen_id)
+                )
+            except ApiClientError:
+                provenance_issue = True
+    else:
+        history = get_applicant_run_history(chosen_id)
+        ctx = _normalize_view_context(chosen_id, selected_run_id)
+        case_summary = get_case_review_summary(
+            chosen_id, run_id=(ctx or {}).get("run_id")
+        )
+
+    execution_status = None
+    if thread_state is not None:
+        case_summary.update(workflow_execution_summary(thread_state))
+        execution_status = case_summary.get("execution_status")
+    live_review = None
+    if thread_state is not None:
+        live_review = (thread_state.get("thread") or {}).get("human_review_status")
+
+    return {
+        "history": history,
+        "ctx": ctx,
+        "case_summary": case_summary,
+        "thread_state": thread_state,
+        "thread_id": active_tid,
+        "provenance_issue": provenance_issue,
+        "execution_status": execution_status,
+        "live_review_status": live_review,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Actions
+# ---------------------------------------------------------------------------
+
+
+def _run_evaluation(client: Any, chosen_id: str, record: Dict[str, Any]) -> None:
+    """Start an evaluation through the API or the local pipeline."""
+    if client is not None:
+        if st.session_state.get(STATE_WORKFLOW_START_IN_PROGRESS, False):
+            return
+        st.session_state[STATE_WORKFLOW_START_IN_PROGRESS] = True
+        try:
+            clear_workflow_draft_thread_id(chosen_id)
+            new_tid = get_or_create_workflow_draft_thread_id(chosen_id)
+            docs = bool(record.get("uploaded_files"))
+            if not docs:
+                try:
+                    docs = bool(client.list_documents(chosen_id))
+                except ApiClientError:
+                    docs = False
+            with st.spinner(f"Running underwriting for {chosen_id}…"):
+                resp = client.start_workflow(
+                    chosen_id, thread_id=new_tid, use_existing_documents=docs
+                )
+            clear_workflow_draft_thread_id(chosen_id)
+            store_workflow_snapshot(chosen_id, resp["thread_id"], resp)
+            st.rerun()
+        except ApiClientError as exc:
+            if exc.kind != "conflict":
+                render_alert_box(
+                    "Evaluation could not start", exc.message, variant="danger"
+                )
+                return
+            # 409: an evaluation is already running for this case. Show it
+            # instead of starting a duplicate.
+            try:
+                rows = client.list_threads(application_id=chosen_id, limit=5).get(
+                    "threads", []
+                )
+                if rows:
+                    tid = rows[0]["thread_id"]
+                    store_workflow_snapshot(
+                        chosen_id, tid, client.get_thread_state(tid)
+                    )
+                    st.session_state[_NOTICE_KEY] = (
+                        "Showing the evaluation already in progress."
+                    )
+                    st.rerun()
+            except ApiClientError:
+                pass
+            st.warning(exc.message)
+        finally:
+            st.session_state[STATE_WORKFLOW_START_IN_PROGRESS] = False
+        return
+    auth_user = get_authenticated_ui_user()
+    try:
+        with st.spinner(f"Running underwriting for {chosen_id}…"):
+            out = submit_application_and_underwrite(
+                applicant=Applicant.model_validate(record),
+                staged_uploads=[],
+                use_existing_package_if_empty=has_physical_document_package(chosen_id),
+                allow_duplicate=True,
+                submitted_by_user_id=auth_user.user_id if auth_user else None,
+                submitted_by_username=auth_user.username if auth_user else None,
+                submitted_by_role=auth_user.role.value if auth_user else None,
+            )
+        store_live_result(chosen_id, out)
+        st.session_state[STATE_SELECTED_RUN_ID] = None
+        st.rerun()
+    except Exception as exc:  # surfaced to the user, pipeline fails closed
+        st.error(f"Underwriting run failed safely: {exc}")
+
+
+def _open_tab(chosen_id: str, tab: str) -> None:
+    st.session_state[_CASE_TAB_KEY] = (chosen_id, tab)
+    st.rerun()
+
+
+def _do_next_action(
+    view: CaseView, client: Any, record: Dict[str, Any], loaded: Dict[str, Any]
+) -> None:
+    kind = view.next_action.kind
+    chosen_id = view.application_id
+    if kind == "RUN":
+        _run_evaluation(client, chosen_id, record)
+    elif kind == "GOTO_DOCS":
+        _open_tab(chosen_id, "Documents")
+    elif kind == "GOTO_REVIEW_TAB":
+        _open_tab(chosen_id, "Review")
+    elif kind == "OPEN_WORKBENCH":
+        navigate_to(
+            "Underwriter Review Queue",
+            applicant_id=chosen_id,
+            run_id=(loaded["ctx"] or {}).get("run_id"),
+            thread_id=loaded["thread_id"],
+        )
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Header and decision summary
+# ---------------------------------------------------------------------------
+
+
+def _render_header(
+    view: CaseView,
+    client: Any,
+    record: Dict[str, Any],
+    loaded: Dict[str, Any],
+    role: Any,
+) -> None:
+    if st.button(
+        "Applications",
+        key="case_back_to_list",
+        type="tertiary",
+        icon=":material/arrow_back:",
+    ):
+        navigate_to("Applications")
+        st.rerun()
+
+    left, right = st.columns([3.2, 1.4], vertical_alignment="bottom")
+    with left:
+        meta = "".join(f"<span>{_esc(k)} <b>{_esc(v)}</b></span>" for k, v in view.meta)
+        chips = chip(view.progress_label, view.progress_variant) + chip(
+            view.review_label, view.review_variant
+        )
+        st.markdown(
+            f'<div class="bank-case-head"><div>'
+            f'<div class="bank-case-title" role="heading" aria-level="1">'
+            f"{_esc(view.applicant_name)} "
+            f'<span class="bank-id">{_esc(view.application_id)}</span></div>'
+            f'<div class="bank-case-meta">{meta}</div></div>'
+            f'<div class="bank-chips">{chips}</div></div>',
+            unsafe_allow_html=True,
+        )
+    with right:
+        perms = Permissions.for_role(role)
+        b1, b2 = st.columns([2.2, 1.0])
+        with b1:
+            action = view.next_action
+            if action.kind != "NONE":
+                if st.button(
+                    action.label,
+                    key="case_next_action",
+                    type="primary",
+                    width="stretch",
+                ):
+                    _do_next_action(view, client, record, loaded)
+            else:
+                st.markdown(
+                    f'<div class="bank-sub" style="text-align:right">{_esc(action.note)}</div>',
+                    unsafe_allow_html=True,
+                )
+        with b2:
+            with st.popover("More", width="stretch"):
+                ran_any = False
+                if (
+                    perms.can_initiate
+                    and view.evaluated
+                    and view.next_action.kind != "RUN"
+                    and not loaded["provenance_issue"]
+                ):
+                    ran_any = True
+                    if st.button(
+                        "Re-run evaluation",
+                        key="case_menu_rerun",
+                        width="stretch",
+                        icon=":material/refresh:",
+                    ):
+                        _run_evaluation(client, view.application_id, record)
+                if can_role_access_page(role, "New Application") and client is None:
+                    ran_any = True
+                    if st.button(
+                        "Upload documents",
+                        key="case_menu_upload",
+                        width="stretch",
+                        icon=":material/upload_file:",
+                    ):
+                        queue_existing_applicant_for_intake(record)
+                        navigate_to("New Application", applicant_id=view.application_id)
+                        st.rerun()
+                if can_role_access_page(role, "Underwriter Review Queue"):
+                    ran_any = True
+                    if st.button(
+                        "Open in review queue",
+                        key="case_menu_queue",
+                        width="stretch",
+                        icon=":material/inbox:",
+                    ):
+                        navigate_to(
+                            "Underwriter Review Queue",
+                            applicant_id=view.application_id,
+                            run_id=(loaded["ctx"] or {}).get("run_id"),
+                            thread_id=loaded["thread_id"],
+                        )
+                        st.rerun()
+                if can_role_access_page(role, "Audit History"):
+                    ran_any = True
+                    if st.button(
+                        "Audit trail",
+                        key="case_menu_audit",
+                        width="stretch",
+                        icon=":material/history:",
+                    ):
+                        navigate_to("Audit History", applicant_id=view.application_id)
+                        st.rerun()
+                if not ran_any:
+                    st.caption("No other actions for your role.")
+        if action.kind != "NONE" and action.note:
+            st.caption(action.note)
+
+    render_stage_path(view.stages)
+
+
+def _render_decision_summary(view: CaseView) -> None:
+    with st.container(border=True, key="case_decision_summary"):
+        c_ai, c_human, c_reasons = st.columns([1.05, 1.05, 2.6], gap="medium")
+        with c_ai:
+            conf = (
+                f'<div class="bank-sub">Confidence {view.ai_confidence:.0f}% (heuristic)</div>'
+                if view.ai_confidence is not None
+                else ""
+            )
+            st.markdown(
+                f'<div class="bank-label">AI recommendation · advisory</div>'
+                f"{outcome_html(view.ai_label, view.ai_variant)}{conf}",
+                unsafe_allow_html=True,
+            )
+        with c_human:
+            st.markdown(
+                f'<div class="bank-label">Final human decision</div>'
+                f"{outcome_html(view.human_label, view.human_variant)}"
+                f'<div class="bank-sub">{_esc(view.human_note)}</div>',
+                unsafe_allow_html=True,
+            )
+        with c_reasons:
+            text, tone = view.flag_summary
+            icon = {"ok": "&#10003;", "warn": "!", "bad": "&#9888;"}.get(tone, "")
+            st.markdown(
+                f'<div class="bank-label">Top reasons</div>{reasons_html(view.top_reasons)}'
+                f'<div class="bank-flagline {tone}"><span>{icon}</span><span>{_esc(text)}</span></div>',
+                unsafe_allow_html=True,
+            )
+        st.markdown(
+            '<div class="bank-notice">The AI recommendation is advisory. '
+            "An authorised underwriter makes and records the final credit decision.</div>",
+            unsafe_allow_html=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Tabs
+# ---------------------------------------------------------------------------
+
+
+def _fact(label: str, value: str) -> str:
+    return f'<div><div class="bank-label">{_esc(label)}</div><div class="bank-fact-val">{_esc(value)}</div></div>'
+
+
+def _render_summary_tab(
+    view: CaseView, record: Dict[str, Any], ctx: Optional[Dict[str, Any]]
+) -> None:
+    elig = (ctx or {}).get("eligibility") or {}
+    dti = elig.get("dti_ratio")
+    c1, c2, c3 = st.columns(3, gap="medium")
+    with c1, st.container(border=True):
+        facts = [
+            ("Monthly income", format_amount(record.get("monthly_income"))),
+            ("Existing EMI", format_amount(record.get("existing_emi"))),
+            ("Credit score", str(record.get("credit_score") or "—")),
+            ("Debt-to-income", f"{dti:.1f}%" if isinstance(dti, (int, float)) else "—"),
+            (
+                "Employment",
+                f"{record.get('employment_years', '—')} yrs · {record.get('employment_type', '—')}",
+            ),
+            ("Bank balance", format_amount(record.get("bank_balance"))),
+        ]
+        st.markdown(
+            '<div class="bank-card-title">Applicant and request</div>'
+            f'<div class="bank-facts">{"".join(_fact(k, v) for k, v in facts)}</div>',
+            unsafe_allow_html=True,
+        )
+    with c2, st.container(border=True):
+        failed, total = count_rules(ctx)
+        status = str((ctx or {}).get("eligibility_status") or "UNAVAILABLE")
+        head = chip(format_compact_status(status))
+        sub = (
+            f"{failed} of {total} rules failed" if total else "No rule results recorded"
+        )
+        checks = policy_checks(ctx, limit=5)
+        st.markdown(
+            f'<div class="bank-card-title">Policy eligibility {head}</div>'
+            f'<div class="bank-sub" style="margin:0 0 6px">{_esc(sub)}</div>'
+            + (checks_html(checks) if checks else ""),
+            unsafe_allow_html=True,
+        )
+    with c3, st.container(border=True):
+        tier = str((ctx or {}).get("risk_category") or "UNAVAILABLE")
+        score = (ctx or {}).get("risk_score")
+        risk = (ctx or {}).get("risk") or {}
+        factors = first_items(risk.get("risk_factors") or [], 3)
+        factor_html = (
+            checks_html([("warn", f) for f in factors])
+            if factors
+            else '<div class="bank-sub">No risk factors recorded.</div>'
+        )
+        st.markdown(
+            f'<div class="bank-card-title">Credit risk {chip(format_compact_status(tier))}</div>'
+            f'<div class="bank-fact-val">{_esc(format_risk_score_display(score))}</div>'
+            f"{risk_meter_html(score)}"
+            f'<div class="bank-label" style="margin-top:12px">Main risk factors</div>{factor_html}',
+            unsafe_allow_html=True,
+        )
+
+    if ctx:
+        narrative = str(ctx.get("summary") or "").strip()
+        if narrative and ctx.get("source_mode") != "langgraph":
+            with st.expander("AI narrative"):
+                st.write(narrative)
+        pos = ctx.get("positive_factors") or []
+        neg = ctx.get("negative_factors") or []
+        blk = ctx.get("blocking_factors") or []
+        with st.expander(
+            f"All factors ({len(pos)} supporting, {len(neg)} adverse, {len(blk)} blocking)"
+        ):
+            render_factor_cards(
+                positive_factors=pos, negative_factors=neg, blocking_factors=blk
+            )
+
+
+def _render_review_tab(
+    chosen_id: str,
+    record: Dict[str, Any],
+    loaded: Dict[str, Any],
+    client: Any,
+    role: Any,
+) -> None:
+    case_summary = loaded["case_summary"]
+    render_human_vs_ai_summary_panel(case_summary)
+    status = str(
+        loaded.get("live_review_status")
+        or case_summary.get("human_review_status")
+        or "PENDING"
+    )
+    latest = case_summary.get("latest_review") or {}
+
+    if status in {
+        ReviewStatus.ADDITIONAL_INFO_REQUESTED.value,
+        ReviewStatus.INVESTIGATION_REQUIRED.value,
+    }:
+        request = latest.get("additional_info_request") or latest.get(
+            "investigation_instructions"
+        )
+        render_alert_box(
+            format_compact_status(status),
+            f"Requested by {latest.get('reviewer_id', 'the reviewer')}: {request or 'Follow-up required.'}",
+            variant="warning",
+        )
+        if case_summary.get("source_run_id"):
+            with st.container(border=True):
+                st.markdown("**Record the follow-up and return the case for review**")
+                handler = st.text_input(
+                    "Handler",
+                    value="intake_staff_01",
+                    key=f"details_ret_handler_{chosen_id}",
+                )
+                notes = st.text_input(
+                    "Information recorded",
+                    value="",
+                    key=f"details_ret_notes_{chosen_id}",
+                )
+                b1, b2 = st.columns(2)
+                with b1:
+                    if st.button(
+                        "Return to review queue",
+                        key=f"details_btn_return_pending_{chosen_id}",
+                        type="primary",
+                        width="stretch",
+                    ):
+                        _return_to_pending(
+                            client, chosen_id, case_summary, status, handler, notes
+                        )
+                with b2:
+                    if can_role_access_page(role, "New Application") and st.button(
+                        "Upload updated documents",
+                        key=f"details_btn_upload_new_docs_{chosen_id}",
+                        width="stretch",
+                    ):
+                        queue_existing_applicant_for_intake(record)
+                        navigate_to("New Application", applicant_id=chosen_id)
+                        st.rerun()
+
+    if can_role_access_page(role, "Underwriter Review Queue"):
+        if st.button(
+            "Open decision workbench", key="details_goto_review_queue", type="primary"
+        ):
+            navigate_to(
+                "Underwriter Review Queue",
+                applicant_id=chosen_id,
+                run_id=(loaded["ctx"] or {}).get("run_id"),
+                thread_id=loaded["thread_id"],
+            )
+            st.rerun()
+
+    history = case_summary.get("application_review_history") or []
+    with st.expander(f"Review history ({len(history)})", expanded=bool(history)):
+        render_banking_table(
+            headers=[
+                "When (UTC)",
+                "AI",
+                "Transition",
+                "Decision",
+                "Reviewer",
+                "Reason",
+            ],
+            rows=[
+                [
+                    str(ev.get("review_timestamp") or "")[:16].replace("T", " "),
+                    format_compact_status(ev.get("original_ai_recommendation")),
+                    f"{format_compact_status(ev.get('previous_review_status'))} → {format_compact_status(ev.get('new_review_status'))}",
+                    (
+                        format_compact_status(ev.get("human_decision"))
+                        if ev.get("human_decision")
+                        else "—"
+                    ),
+                    str(ev.get("reviewer_username") or ev.get("reviewer_id") or "—"),
+                    str(ev.get("decision_reason") or ""),
+                ]
+                for ev in history
+            ],
+            pill_columns={1, 3},
+            empty_message="No review events recorded for this case yet.",
+        )
+
+
+def _return_to_pending(
+    client: Any,
+    chosen_id: str,
+    case_summary: Dict[str, Any],
+    status: str,
+    handler: str,
+    notes: str,
+) -> None:
+    if client is not None:
+        try:
+            reason = (
+                f"Follow-up info recorded by {handler}: {notes}"
+                if notes.strip()
+                else f"Follow-up info recorded by {handler}"
+            )
+            client.submit_review(
+                {
+                    "source_run_id": case_summary["source_run_id"],
+                    "application_id": chosen_id,
+                    "action": "RETURN_TO_PENDING",
+                    "decision_reason": reason[:450],
+                    "additional_info_response": notes.strip() or None,
+                    "expected_previous_status": status,
+                    "confirmed": True,
+                }
+            )
+            st.success("Case returned to the review queue.")
+            st.rerun()
+        except ApiClientError as exc:
+            st.error(exc.message)
+        return
+    result = record_additional_info_return(
+        source_run_id=case_summary["source_run_id"],
+        application_id=chosen_id,
+        reviewer_id=handler,
+        info_response=notes,
+    )
+    if result["saved"]:
+        st.success("Case returned to the review queue. AI history is preserved.")
+        st.rerun()
+    else:
+        st.error(result["error"])
+
+
+def _render_activity_tab(chosen_id: str, loaded: Dict[str, Any], role: Any) -> None:
+    history: List[Dict[str, Any]] = loaded["history"]
+    if not history:
+        render_empty_state(
+            "No evaluation runs recorded",
+            "Runs appear here once underwriting has been run for this case.",
+        )
+        return
+    render_banking_table(
+        headers=[
+            "Run",
+            "When (UTC)",
+            "AI recommendation",
+            "Human",
+            "Pipeline",
+            "Risk",
+            "Latency",
+        ],
+        rows=[
+            [
+                str(r.get("run_id")),
+                str(r.get("timestamp") or "")[:16].replace("T", " "),
+                format_compact_status(r.get("recommendation")),
+                format_compact_status(
+                    r.get("latest_human_decision")
+                    or r.get("human_review_status")
+                    or "PENDING"
+                ),
+                format_pipeline_status_display(r),
+                (
+                    f"{format_compact_status(r.get('risk_category'))} ({format_risk_score_display(r.get('risk_score'))})"
+                    if r.get("risk_score") is not None
+                    else format_compact_status(r.get("risk_category"))
+                ),
+                f"{float(r.get('execution_time_ms') or 0.0):.0f} ms",
+            ]
+            for r in history
+        ],
+        pill_columns={2, 3, 4},
+    )
+    run_ids = [r["run_id"] for r in history if r.get("run_id")]
+    current = st.session_state.get(STATE_SELECTED_RUN_ID)
+    sel_col, btn_col = st.columns([3, 1.2], vertical_alignment="bottom")
+    with sel_col:
+        picked = st.selectbox(
+            "Show this run in the case view",
+            options=run_ids,
+            index=run_ids.index(current) if current in run_ids else 0,
+            key="details_hist_run_select",
+        )
+    with btn_col:
+        if st.button("Show run", key="details_goto_results", width="stretch"):
+            st.session_state[STATE_SELECTED_RUN_ID] = picked
+            _open_tab(chosen_id, "Analysis")
+    if can_role_access_page(role, "Audit History") and st.button(
+        "Open in audit trail", key="details_goto_audit", type="tertiary"
+    ):
+        navigate_to("Audit History", applicant_id=chosen_id, run_id=picked)
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
+
+
+def render_case_page(default_tab: Optional[str] = None) -> None:
+    """Render the Case page for the selected application."""
+    api_mode = is_api_mode_enabled()
+    client = build_ui_api_client() if api_mode else None
+    if api_mode and client is None:
+        render_alert_box(
+            "Backend API client unavailable",
+            "API_BASE_URL is set, but there is no valid API session. Sign in again.",
+            variant="danger",
+        )
+        return
+    try:
+        catalog = (
+            client.list_applicants(limit=500) if api_mode else load_applicant_catalog()
+        )
+    except ApiClientError as exc:
+        render_alert_box("Backend API error", exc.message, variant="danger")
+        return
+    if not catalog:
+        render_empty_state(
+            "No applications yet", "Create an application to start underwriting."
+        )
+        return
+
+    ids = [r["applicant_id"] for r in catalog]
+    chosen_id = st.session_state.get(STATE_SELECTED_APP_ID)
+    if chosen_id not in ids:
+        chosen_id = ids[0]
+        st.session_state[STATE_SELECTED_APP_ID] = chosen_id
+        clear_stale_workflow_context(chosen_id)
+
+    if api_mode:
+        record = (
+            next((r for r in catalog if r["applicant_id"] == chosen_id), None) or {}
+        )
+        if not record:
+            try:
+                record = client.get_applicant(chosen_id)
+            except ApiClientError as exc:
+                render_alert_box("Backend API error", exc.message, variant="danger")
+                return
+    else:
+        record = get_applicant_record(chosen_id) or {}
+
+    auth_user = get_authenticated_ui_user()
+    role = auth_user.role if auth_user is not None else None
+    try:
+        loaded = _load_case(chosen_id, client, record, role)
+    except ApiClientError as exc:
+        render_alert_box("Backend API error", exc.message, variant="danger")
+        return
+
+    view = build_case_view(
+        application_id=chosen_id,
+        record=record,
+        ctx=loaded["ctx"],
+        case_summary=loaded["case_summary"],
+        perms=Permissions.for_role(role),
+        execution_status=loaded["execution_status"],
+        provenance_issue=loaded["provenance_issue"],
+        live_review_status=loaded["live_review_status"],
+    )
+
+    if _NOTICE_KEY in st.session_state:
+        st.info(st.session_state.pop(_NOTICE_KEY))
+    _render_header(view, client, record, loaded, role)
+    thread_state = loaded["thread_state"]
+    if thread_state and thread_state.get("legacy_sync_recoverable"):
+        render_alert_box(
+            "Audit sync recovery pending",
+            f"The workflow checkpoint is saved, but audit sync reports {thread_state.get('legacy_sync_status')}. Open the Analysis tab to recover it.",
+            variant="warning",
+        )
+    _render_decision_summary(view)
+
+    requested = st.session_state.pop(_CASE_TAB_KEY, None)
+    tab = default_tab or "Summary"
+    if requested and requested[0] == chosen_id and requested[1] in CASE_TABS:
+        tab = requested[1]
+    t_sum, t_docs, t_an, t_rev, t_act = st.tabs(list(CASE_TABS), default=tab)
+    with t_sum:
+        _render_summary_tab(view, record, loaded["ctx"])
+    with t_docs:
+        render_document_review_view(embedded=True)
+    with t_an:
+        render_underwriting_results_view(embedded=True)
+    with t_rev:
+        _render_review_tab(chosen_id, record, loaded, client, role)
+    with t_act:
+        _render_activity_tab(chosen_id, loaded, role)
+
+
+__all__ = ["render_case_page"]

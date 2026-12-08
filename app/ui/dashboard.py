@@ -37,6 +37,11 @@ from app.ui.components import (
     get_ui_theme,
     render_alert_box,
 )
+from app.ui.pages.case import render_case_page
+from app.ui.pages.oversight import render_oversight_view
+from app.ui.pages.search import (
+    render_case_search as _render_global_case_search,  # noqa: F401
+)
 from app.ui.services import (
     APPLICANTS_DATA_PATH,
     DOCUMENTS_BASE_DIR,
@@ -47,34 +52,28 @@ from app.ui.services import (
     load_synthetic_applicants_raw,
 )
 from app.ui.state import (
+    CASE_PAGES,
+    CASE_TAB_FOR_PAGE,
     NAV_PAGES,
     STATE_API_CURRENT_USER,
     STATE_AUTH_ACCESS_TOKEN,
     STATE_AUTH_REFRESH_TOKEN,
     STATE_CURRENT_PAGE,
-    STATE_SELECTED_APP_ID,
-    STATE_SELECTED_THREAD_ID,
     STATE_UI_THEME,
     apply_pending_state_transitions,
-    clear_stale_workflow_context,
+    can_role_access_page,
     format_sidebar_nav_option,
     get_authenticated_ui_user,
     init_session_state,
     logout_ui_session,
-    navigate_to,
+    nav_parent,
+    sidebar_pages_for_role,
 )
 from app.ui.views_intake import render_new_application_view
 from app.ui.views_portfolio import (
-    render_application_details_view,
     render_applications_directory_view,
-    render_audit_history_view,
     render_controls_administration_view,
     render_dashboard_overview,
-    render_portfolio_view,
-)
-from app.ui.views_results import (
-    render_document_review_view,
-    render_underwriting_results_view,
 )
 from app.ui.views_review import render_underwriter_review_queue_view
 from config.settings import get_settings
@@ -123,27 +122,18 @@ def execute_underwriting_pipeline(
     return analysis, decision, run_id, duration_ms
 
 
-def _on_sidebar_app_change() -> None:
-    """Propagate sidebar application change cleanly to downstream page selectors."""
-    chosen = st.session_state.get("sidebar_app_selector")
-    if chosen:
-        st.session_state[STATE_SELECTED_APP_ID] = chosen
-        for wk in (
-            "results_app_selector",
-            "details_app_selector",
-            "doc_review_app_selector",
-            "rq_selected_case_id",
-        ):
-            st.session_state.pop(wk, None)
-        st.session_state["ui_selected_run_id"] = None
-        st.session_state[STATE_SELECTED_THREAD_ID] = None
-        clear_stale_workflow_context(chosen)
-
-
 def _on_theme_toggle() -> None:
     """Persist Light/Dark theme choice cleanly across reruns."""
     is_dark = bool(st.session_state.get("ui_theme_dark_toggle", False))
     st.session_state[STATE_UI_THEME] = "dark" if is_dark else "light"
+
+
+def _on_nav_change() -> None:
+    """Open the sidebar destination the user clicked."""
+    page = st.session_state.get("sidebar_nav_radio")
+    if page:
+        st.session_state[STATE_CURRENT_PAGE] = page
+        st.session_state["_ui_nav_synced_page"] = page
 
 
 def configure_page() -> None:
@@ -156,13 +146,14 @@ def configure_page() -> None:
 
 
 def _render_brand() -> None:
-    """Render compact banking brand mark in the workspace and sign-in card."""
+    """Render the product mark used in the sidebar and on the sign-in card."""
     st.markdown(
         """
-        <div class="banking-brand">
-            <div class="banking-brand-mark" aria-hidden="true">LU</div>
+        <div class="bank-brand">
+            <div class="bank-brand-mark" aria-hidden="true">LU</div>
             <div>
-                <div class="banking-brand-title">Loan Underwriting</div>
+                <div class="bank-brand-name">Loan Underwriting</div>
+                <div class="bank-brand-sub">Decision-support workbench</div>
             </div>
         </div>
         """,
@@ -171,7 +162,7 @@ def _render_brand() -> None:
 
 
 def _render_sidebar_theme_toggle() -> None:
-    """Render Light/Dark theme switch cleanly inside sidebar preferences."""
+    """Render the light/dark theme switch."""
     current = get_ui_theme()
     st.toggle(
         "Dark theme",
@@ -240,97 +231,56 @@ def _render_sign_in_fields() -> None:
 
 
 def _render_sidebar_session(auth_user: Optional[Any]) -> None:
-    with st.expander("Account", expanded=False):
-        if auth_user is None:
+    """Render the signed-in account block (or sign-in when auth is optional)."""
+    if auth_user is None:
+        with st.expander("Sign in", expanded=False):
             _render_sign_in_fields()
-            return
-
-        display_name = _esc(auth_user.full_name or auth_user.username)
-        role = auth_user.role.value.replace("_", " ").title()
-        st.markdown(
-            f"""
-            <div class="banking-session-card">
-                <div class="banking-session-name">{display_name}</div>
-                <div class="banking-session-role">{_esc(role)}</div>
+        return
+    name = auth_user.full_name or auth_user.username
+    initials = "".join(part[0] for part in str(name).split()[:2]).upper() or "U"
+    role = auth_user.role.value.replace("_", " ").title()
+    st.markdown(
+        f"""
+        <div class="bank-account" style="display:flex;gap:10px;align-items:center">
+            <span class="bank-avatar">{_esc(initials)}</span>
+            <div>
+                <div class="bank-account-name">{_esc(name)}</div>
+                <div class="bank-account-role">{_esc(role)}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        if st.button(
-            "Sign Out",
-            key="ui_btn_sign_out",
-            icon=":material/logout:",
-            width="stretch",
-        ):
-            logout_ui_session()
-            st.rerun()
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button(
+        "Sign out",
+        key="ui_btn_sign_out",
+        icon=":material/logout:",
+        type="tertiary",
+    ):
+        logout_ui_session()
+        st.rerun()
 
 
 def _render_unauthenticated_landing() -> None:
     """Put required sign-in on the main canvas, including on narrow screens."""
     with st.container(key="sign_in", border=True):
         _render_brand()
-        st.title("Sign in")
-        if is_api_mode_enabled():
-            st.info(
-                "Connected FastAPI Backend Mode is active. Use your workspace credentials."
-            )
-        else:
-            st.info(
-                "Authentication is required by default. Use your workspace credentials."
-            )
+        st.markdown(
+            '<div class="bank-page-title" role="heading" aria-level="1">Sign in</div>',
+            unsafe_allow_html=True,
+        )
+        st.info(
+            (
+                "Connected FastAPI Backend Mode is active. Use your workspace account."
+                if is_api_mode_enabled()
+                else "Authentication is required by default. Use your workspace account."
+            ),
+            icon=":material/lock:",
+        )
         _render_sign_in_fields()
-        _render_sidebar_theme_toggle()
-
-
-def _render_global_case_search(catalog: List[Dict[str, Any]]) -> None:
-    """Render an in-session global case search without widening data access."""
-    query = (
-        st.text_input(
-            "Search applications",
-            placeholder="Search by application ID or applicant name",
-            key="ui_global_case_search",
-            label_visibility="collapsed",
-            icon=":material/search:",
+        st.caption(
+            "AI output in this workbench is advisory. Credit decisions are made by authorised underwriters."
         )
-        .strip()
-        .lower()
-    )
-
-    if not query:
-        return
-    matches = [
-        rec
-        for rec in catalog
-        if query in str(rec.get("applicant_id", "")).lower()
-        or query in str(rec.get("name", "")).lower()
-    ][:20]
-    if not matches:
-        st.caption("No matching application or applicant found.")
-        return
-    labels = {
-        f"{rec['applicant_id']} — {rec.get('name', 'N/A')}": rec for rec in matches
-    }
-    pick_col, open_col = st.columns([3.1, 1.0], vertical_alignment="bottom")
-    with pick_col:
-        selected_label = st.selectbox(
-            "Search result",
-            options=list(labels),
-            key="ui_global_case_search_result",
-            label_visibility="collapsed",
-        )
-    with open_col:
-        if st.button(
-            "Open case",
-            key="ui_global_case_search_open",
-            icon=":material/arrow_forward:",
-            width="stretch",
-        ):
-            navigate_to(
-                "Application Details",
-                applicant_id=labels[selected_label]["applicant_id"],
-            )
-            st.rerun()
 
 
 def render_dashboard() -> None:
@@ -356,9 +306,34 @@ def render_dashboard() -> None:
         _render_unauthenticated_landing()
         return
 
+    active_role = auth_user.role if auth_user is not None else None
+    allowed_pages = sidebar_pages_for_role(active_role)
+
     with st.sidebar:
         _render_brand()
-        sidebar_workspace = st.container()
+        current_page = st.session_state.get(STATE_CURRENT_PAGE, "Dashboard")
+        parent = nav_parent(current_page)
+        # Keep the highlighted destination in step with programmatic
+        # navigation (navigate_to); user clicks are handled in the callback.
+        # A sub-page (a case, or an Oversight tab opened directly) leaves no
+        # destination selected, so clicking its parent still navigates back.
+        if st.session_state.get("_ui_nav_synced_page") != current_page:
+            st.session_state["_ui_nav_synced_page"] = current_page
+            if current_page in allowed_pages:
+                st.session_state["sidebar_nav_radio"] = current_page
+            elif parent in allowed_pages:
+                st.session_state["sidebar_nav_radio"] = None
+        selected = st.session_state.get("sidebar_nav_radio")
+        if selected is not None and selected not in allowed_pages:
+            st.session_state["sidebar_nav_radio"] = allowed_pages[0]
+        st.radio(
+            "Navigation",
+            options=allowed_pages,
+            format_func=lambda p: format_sidebar_nav_option(p, active_role),
+            key="sidebar_nav_radio",
+            on_change=_on_nav_change,
+            label_visibility="collapsed",
+        )
         _render_sidebar_session(auth_user)
         _render_sidebar_theme_toggle()
 
@@ -386,96 +361,38 @@ def render_dashboard() -> None:
     app_ids = [rec["applicant_id"] for rec in catalog]
     apply_pending_state_transitions(app_ids)
 
-    active_role = auth_user.role if auth_user is not None else None
-
-    with sidebar_workspace:
-        st.markdown(
-            '<div class="banking-sidebar-section">Workspace</div>',
-            unsafe_allow_html=True,
-        )
-        current_page = st.session_state.get(STATE_CURRENT_PAGE, "Dashboard")
-        page_idx = NAV_PAGES.index(current_page) if current_page in NAV_PAGES else 0
-        selected_page = st.radio(
-            "Workspace",
-            options=list(NAV_PAGES),
-            index=page_idx,
-            format_func=lambda p: format_sidebar_nav_option(p, active_role),
-            key="sidebar_nav_radio",
-            label_visibility="collapsed",
-        )
-        if selected_page != current_page:
-            st.session_state[STATE_CURRENT_PAGE] = selected_page
-
-        if selected_page != "Underwriting Results":
-            st.markdown(
-                '<div class="banking-sidebar-section">Active Case</div>',
-                unsafe_allow_html=True,
-            )
-            if app_ids:
-                active_id = st.session_state.get(STATE_SELECTED_APP_ID)
-                if active_id not in app_ids:
-                    active_id = app_ids[0]
-                    st.session_state[STATE_SELECTED_APP_ID] = active_id
-                sel_idx = app_ids.index(active_id)
-                chosen_id = st.selectbox(
-                    "Active Application",
-                    options=app_ids,
-                    index=sel_idx,
-                    format_func=lambda aid: next(
-                        f"{r['applicant_id']} — {r.get('name', 'N/A')}"
-                        for r in catalog
-                        if r["applicant_id"] == aid
-                    ),
-                    key="sidebar_app_selector",
-                    on_change=_on_sidebar_app_change,
-                    label_visibility="collapsed",
-                )
-                if chosen_id != st.session_state.get(STATE_SELECTED_APP_ID):
-                    st.session_state[STATE_SELECTED_APP_ID] = chosen_id
-                    clear_stale_workflow_context(chosen_id)
-
-                sel_rec = (
-                    next((r for r in catalog if r["applicant_id"] == chosen_id), None)
-                    if api_mode
-                    else get_applicant_record(chosen_id)
-                )
-                if sel_rec:
-                    st.caption(
-                        f"{sel_rec.get('source', 'synthetic').title()} · "
-                        f"Loan {format_inr(sel_rec.get('loan_amount'))}"
-                    )
-            else:
-                st.caption("No applications loaded.")
-
     active_page = st.session_state.get(STATE_CURRENT_PAGE, "Dashboard")
-    active_app_id = st.session_state.get(STATE_SELECTED_APP_ID)
-    if api_mode:
-        active_app_rec = next(
-            (r for r in catalog if r["applicant_id"] == active_app_id), None
+    if active_page not in NAV_PAGES:
+        active_page = "Dashboard"
+    # The intake view applies its own read-only restriction, so a reviewer
+    # following a supplementary-upload request can still see the case there.
+    if active_page != "New Application" and not can_role_access_page(
+        active_role, active_page
+    ):
+        role_label = (
+            active_role.value.replace("_", " ").title() if active_role else "unknown"
         )
-    else:
-        active_app_rec = get_applicant_record(active_app_id)
+        st.error(
+            f"Access denied: your role ({role_label}) cannot open this page. "
+            "Choose a page from the sidebar.",
+            icon=":material/block:",
+        )
+        return
 
     if active_page == "Dashboard":
-        render_dashboard_overview()
-        with st.expander("Find an application"):
-            _render_global_case_search(catalog)
+        render_dashboard_overview(catalog=catalog)
     elif active_page == "New Application":
         render_new_application_view()
     elif active_page == "Applications":
         render_applications_directory_view()
-    elif active_page == "Application Details":
-        render_application_details_view(active_app_id, active_app_rec)
-    elif active_page == "Document Review":
-        render_document_review_view()
-    elif active_page == "Underwriting Results":
-        render_underwriting_results_view()
+    elif active_page in CASE_PAGES:
+        render_case_page(CASE_TAB_FOR_PAGE.get(active_page))
     elif active_page == "Underwriter Review Queue":
         render_underwriter_review_queue_view()
-    elif active_page == "Portfolio":
-        render_portfolio_view()
-    elif active_page == "Audit History":
-        render_audit_history_view()
+    elif active_page in {"Oversight", "Portfolio", "Audit History"}:
+        render_oversight_view(
+            "Audit trail" if active_page == "Audit History" else "Portfolio"
+        )
     elif active_page == "Controls & Administration":
         render_controls_administration_view()
 

@@ -71,6 +71,7 @@ from app.ui.services import (
 from app.ui.views_results import _normalize_view_context
 from config.settings import get_settings
 from tests.dossier_fixtures import enroll_catalogue
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -497,9 +498,7 @@ def test_streamlit_apptest_full_intake_submission_and_navigation():
     assert not at.exception
 
     # Navigate to New Application
-    at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-        timeout=20
-    )
+    nav_to(at, "New Application").run(timeout=20)
     assert not at.exception
 
     # Step 1 — Applicant Details
@@ -562,7 +561,7 @@ def test_streamlit_apptest_full_intake_submission_and_navigation():
         "Dashboard",
         "Audit History",
     ):
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(page).run(timeout=20)
+        nav_to(at, page).run(timeout=20)
         assert not at.exception, f"Page '{page}' raised exception: {at.exception}"
 
     # Verify Audit History queries the persisted run cleanly

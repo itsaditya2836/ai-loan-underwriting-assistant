@@ -42,6 +42,7 @@ from app.auth.service import (
     reset_engine,
 )
 from config.settings import get_settings
+from tests.ui_nav import nav_to
 
 
 @pytest.fixture(autouse=True)
@@ -1178,9 +1179,7 @@ class TestDatabaseArchitectureAndMigrations:
             assert not at.exception
 
             # Loan officer cannot view Underwriter Review Queue
-            at.sidebar.radio(key="sidebar_nav_radio").set_value(
-                "Underwriter Review Queue"
-            ).run(timeout=20)
+            nav_to(at, "Underwriter Review Queue").run(timeout=20)
             assert not at.exception
             assert any("Access denied" in str(e.value) for e in at.error)
         finally:

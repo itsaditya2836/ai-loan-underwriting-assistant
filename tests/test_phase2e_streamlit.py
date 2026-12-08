@@ -22,6 +22,7 @@ from app.ui import api_client as ui_api_client
 from app.ui.api_client import ApiClientError, UnderwritingApiClient
 from config.settings import get_settings
 from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
+from tests.ui_nav import nav_to, open_case
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -294,9 +295,7 @@ def test_api_mode_intake_workflow_start_results_and_409_conflict(
         assert not at.exception
 
         # Navigate to New Application wizard
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=20
-        )
+        nav_to(at, "New Application").run(timeout=20)
         at.text_input(key="intake_field_applicant_id").set_value("APP-API-UI-101")
         at.text_input(key="intake_field_name").set_value("Rohan Kulkarni")
         at.button(key="wizard_next_1").click().run(timeout=20)
@@ -320,14 +319,10 @@ def test_api_mode_intake_workflow_start_results_and_409_conflict(
         assert len(threads_for_app) == 1
 
         # Navigate across Applications, Application Details, and Underwriting Results
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Applications").run(
-            timeout=20
-        )
+        nav_to(at, "Applications").run(timeout=20)
         assert not at.exception
 
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=25
-        )
+        nav_to(at, "Underwriting Results").run(timeout=25)
         assert not at.exception
         all_markdown = " ".join(str(m.value) for m in at.markdown)
         assert thread_id in all_markdown
@@ -349,7 +344,8 @@ def test_api_mode_intake_workflow_start_results_and_409_conflict(
             )
 
         monkeypatch.setattr(UnderwritingApiClient, "start_workflow", _conflict_start)
-        at.button(key="btn_run_from_results").click().run(timeout=20)
+        # The case page offers "Re-run evaluation" in its More menu.
+        at.button(key="case_menu_rerun").click().run(timeout=20)
         assert not at.exception
         assert len(svc.list_threads(application_id="APP-API-UI-101")) == 1
         assert any(
@@ -359,7 +355,7 @@ def test_api_mode_intake_workflow_start_results_and_409_conflict(
         monkeypatch.setattr(UnderwritingApiClient, "start_workflow", original_start)
 
         # Switching selected application must clear stale thread context
-        at.selectbox(key="results_app_selector").set_value("APP0001").run(timeout=20)
+        open_case(at, "APP0001").run(timeout=20)
         assert not at.exception
         assert at.session_state["ui_selected_app_id"] == "APP0001"
         assert at.session_state["ui_selected_thread_id"] is None
@@ -458,12 +454,8 @@ def test_api_mode_unified_review_conflict_and_sync_recovery(
         assert not at.exception
 
         # Open APP-API-SYNC-02 in Underwriting Results -> verify PENDING_RETRY alert & recover via UI button
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=25
-        )
-        at.selectbox(key="results_app_selector").set_value("APP-API-SYNC-02").run(
-            timeout=25
-        )
+        nav_to(at, "Underwriting Results").run(timeout=25)
+        open_case(at, "APP-API-SYNC-02").run(timeout=25)
         assert not at.exception
         at.button(key="results_recover_sync_wf-sync-recover-02").click().run(timeout=25)
         assert not at.exception
@@ -483,9 +475,7 @@ def test_api_mode_unified_review_conflict_and_sync_recovery(
             )
 
         orig_submit = UnderwritingApiClient.submit_review
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         assert not at.exception
         at.selectbox(key="rq_selected_case_id").set_value("APP-API-REV-01").run(
             timeout=20
@@ -625,9 +615,7 @@ def test_api_mode_displays_additional_info_escalation_notice(
         at.text_input(key="ui_login_username").set_value("b3_sup")
         at.text_input(key="ui_login_password").set_value("StrongPassword!1")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         at.selectbox(key="rq_selected_case_id").set_value("APP-UI-ESC-01").run(
             timeout=20
         )
@@ -713,9 +701,7 @@ def test_c2d_ui_displays_consistent_semantics_notices_in_results_and_review(
         at.session_state["ui_selected_thread_id"] = "wf-c2d-ui-01"
 
         # 1. Underwriting Results view renders CONSISTENT != HUMAN_VERIFIED notice
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=25
-        )
+        nav_to(at, "Underwriting Results").run(timeout=25)
         assert not at.exception
         results_text = " ".join(
             str(x.value) for x in [*at.markdown, *at.info, *at.warning]
@@ -726,9 +712,7 @@ def test_c2d_ui_displays_consistent_semantics_notices_in_results_and_review(
         )
 
         # 2. Underwriter Review Queue view renders CONSISTENT != HUMAN_VERIFIED notice
-        at.sidebar.radio(key="sidebar_nav_radio").set_value(
-            "Underwriter Review Queue"
-        ).run(timeout=25)
+        nav_to(at, "Underwriter Review Queue").run(timeout=25)
         at.selectbox(key="rq_selected_case_id").set_value(app_id).run(timeout=20)
         assert not at.exception
         review_text = " ".join(
@@ -994,17 +978,14 @@ def test_connected_administration_portfolio_and_filtered_review_client(
             ),
         ):
             events.clear()
-            at.sidebar.radio(key="sidebar_nav_radio").set_value(page).run(timeout=20)
+            nav_to(at, page).run(timeout=20)
             assert not at.exception
             assert expected_calls.issubset(
                 {path for method, path in events if method == "GET"}
             )
         text = "\n".join(str(item.value) for item in at.markdown)
         assert "b3_officer" in text and "b3_uw" in text
-        assert (
-            "Controls &amp; Administration" in text
-            or "Controls & Administration" in text
-        )
+        assert "Administration" in text
 
 
 def test_session_helpers_scope_workflow_cache_and_staging():

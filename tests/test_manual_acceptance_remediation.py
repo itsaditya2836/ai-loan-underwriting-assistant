@@ -37,6 +37,7 @@ from tests.test_phase3c_remediation import (
     _seed_users_and_login,
 )
 from tests.test_phase3c_remediation import _isolate_phase3c as _isolate_phase3c
+from tests.ui_nav import current_page, nav_to, open_case
 
 ROOT = Path(__file__).resolve().parents[1]
 ARJUN_ID = "APP-20261208-9059"
@@ -365,9 +366,7 @@ def test_wizard_accepts_pdfs_with_a_different_reference(
         at.text_input(key="ui_login_username").set_value("lo1")
         at.text_input(key="ui_login_password").set_value("lo1_pass!123")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-            timeout=20
-        )
+        nav_to(at, "New Application").run(timeout=20)
         at.session_state[STATE_INTAKE_DRAFT] = profile | {
             "applicant_id": draft_reference
         }
@@ -435,10 +434,8 @@ def test_pending_case_can_refresh_old_reference_conflict_with_the_same_pdfs(
         at.text_input(key="ui_login_username").set_value("lo1")
         at.text_input(key="ui_login_password").set_value("lo1_pass!123")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=20
-        )
-        at.selectbox(key="results_app_selector").select(ARJUN_ID).run(timeout=20)
+        nav_to(at, "Underwriting Results").run(timeout=20)
+        open_case(at, ARJUN_ID).run(timeout=20)
         refresh_key = f"results_refresh_reference_{ARJUN_ID}"
         at.button(key=refresh_key).click().run(timeout=20)
         assert not at.exception
@@ -506,29 +503,27 @@ def test_connected_role_aware_review_navigation(
         at.text_input(key="ui_login_username").set_value(username)
         at.text_input(key="ui_login_password").set_value(f"{username}_pass!123")
         at.button(key="ui_btn_sign_in").click().run(timeout=20)
-        at.sidebar.radio(key="sidebar_nav_radio").set_value("Underwriting Results").run(
-            timeout=20
-        )
-        at.selectbox(key="results_app_selector").select(ARJUN_ID).run(timeout=20)
+        nav_to(at, "Underwriting Results").run(timeout=20)
+        open_case(at, ARJUN_ID).run(timeout=20)
         assert not at.exception
         markup = "\n".join(str(node.value) for node in at.markdown)
         assert "Awaiting human review" in markup
         assert "Not Run" not in markup
-        at.button(key=f"results_goto_review_queue_{ARJUN_ID}").click().run(timeout=20)
-        assert not at.exception
-        expected = (
-            "Application Details" if username == "lo1" else "Underwriter Review Queue"
-        )
-        assert at.sidebar.radio(key="sidebar_nav_radio").value == expected
+        button_keys = {button.key for button in at.button}
         if username == "lo1":
-            at.sidebar.radio(key="sidebar_nav_radio").set_value("Document Review").run(
-                timeout=20
-            )
+            # A loan officer gets no route into the decision workbench.
+            assert "case_menu_queue" not in button_keys
+            assert current_page(at) == "Underwriting Results"
+        else:
+            # Reviewers get "Record decision", which opens the review queue.
+            at.button(key="case_next_action").click().run(timeout=20)
+            assert not at.exception
+            assert current_page(at) == "Underwriter Review Queue"
+        if username == "lo1":
+            nav_to(at, "Document Review").run(timeout=20)
             assert "docs_goto_upload" not in {button.key for button in at.button}
             assert not at.exception
-            at.sidebar.radio(key="sidebar_nav_radio").set_value("New Application").run(
-                timeout=20
-            )
+            nav_to(at, "New Application").run(timeout=20)
             at.session_state[STATE_INTAKE_WIZARD_STEP] = 3
             at.run(timeout=20)
             upload = at.get("file_uploader")[0].proto

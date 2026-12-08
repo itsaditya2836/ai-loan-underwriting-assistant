@@ -37,6 +37,7 @@ from app.orchestration.service import UnderwritingWorkflowService
 from app.schemas.applicant import Applicant
 from config.settings import Settings, get_settings
 from tests.dossier_fixtures import copy_dossier_with_reference, enroll_fixture_dossiers
+from tests.ui_nav import nav_to
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -2448,9 +2449,7 @@ def test_populated_review_queue_filters_merge_and_paginate(tmp_path, monkeypatch
             view.text_input(key="ui_login_username").set_value("uw1")
             view.text_input(key="ui_login_password").set_value("Uw1Pass!1234")
             view.button(key="ui_btn_sign_in").click().run(timeout=20)
-            view.sidebar.radio(key="sidebar_nav_radio").set_value(
-                "Underwriter Review Queue"
-            ).run(timeout=20)
+            nav_to(view, "Underwriter Review Queue").run(timeout=20)
             view.text_input(key="rq_filter_app").set_value("cedar")
             view.selectbox(key="rq_filter_rev_status").set_value("PENDING").run(
                 timeout=20
