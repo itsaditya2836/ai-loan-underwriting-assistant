@@ -110,8 +110,27 @@ class UnderwritingAnalysisResult(BaseModel):
     )
     document_verification_status: Optional[str] = None
     verification_discrepancies: List[str] = Field(default_factory=list)
+    unverifiable_fields: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Fields for which Verification found no documentary evidence (UNAVAILABLE)"
+        ),
+    )
     eligibility_result: Optional[EligibilityResult] = Field(
         default=None, description="Stage 4 Underwriting Eligibility policy outcomes"
+    )
+    documentary_eligibility_result: Optional[EligibilityResult] = Field(
+        default=None,
+        description=(
+            "Eligibility re-evaluated with documentary values substituted for declared "
+            "ones where available (scope DOCUMENTARY); never overwrites the declared result"
+        ),
+    )
+    financial_blocking_concerns: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Severe affordability concerns from Financial Analysis that block approval"
+        ),
     )
     risk_result: Optional[RiskResult] = Field(
         default=None, description="Stage 5 Financial and credit risk assessment"

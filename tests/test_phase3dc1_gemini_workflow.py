@@ -1457,7 +1457,10 @@ def test_groq_workflow_mocked(tmp_path, monkeypatch, income_conflict):
                 "outside_prompt": 1,
                 "resolved": 1,
             }
-    assert budget["active_calls"] == (6 if income_conflict else 4)
+    # Phase 1 (F-13): the dossier omits age, so the verification specialist now
+    # records an UNAVAILABLE age finding and its advisory gate opens.
+    assert records["verification"]["provider_request_attempted"]
+    assert budget["active_calls"] == (6 if income_conflict else 5)
     for role, record in records.items():
         if record["provider_request_attempted"]:
             assert (

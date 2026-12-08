@@ -261,8 +261,20 @@ def test_clean_deterministic_execution_and_state_isolation() -> None:
     assert s2.verification.verified_fields == {}
     assert ver_payload.human_review_required is True
     assert s2.decision_reasoning.human_review_required is True
+    # Decision-relevant fields agree; supplementary evidence absent from this
+    # fixture (DOB, a second address source, experience) is reported as
+    # UNAVAILABLE rather than skipped (Phase 1, F-13).
+    supplementary = {"dob", "address", "employment_years"}
     assert all(
-        f.finding_status == VerificationStatus.CONSISTENT for f in ver_payload.findings
+        f.finding_status == VerificationStatus.CONSISTENT
+        for f in ver_payload.findings
+        if f.field_id not in supplementary
+    )
+    assert all(
+        f.finding_status == VerificationStatus.UNAVAILABLE
+        and not f.human_review_required
+        for f in ver_payload.findings
+        if f.field_id in supplementary
     )
     assert s2.verification.discrepancies == []
     assert s2.documents.extracted_fields["net_salary"].value == 80000.0

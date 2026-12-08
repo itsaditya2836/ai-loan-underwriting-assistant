@@ -10,7 +10,11 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.decision.policy import DecisionPolicy
+from app.decision.policy import (
+    ELIGIBILITY_RULE_INPUTS,
+    OBLIGATION_MONOTONIC_RULES,
+    DecisionPolicy,
+)
 from app.orchestration.consistency import (
     check_cross_agent_consistency,
     get_agent_status,
@@ -110,7 +114,45 @@ class DecisionRulesEngine:
                 confidence,
             )
 
-        # Priority 2 — Policy-Supported Critical Eligibility Failure -> REJECT
+        # Priority 2a — Eligibility failed on conflicting/unevidenced inputs -> MANUAL_REVIEW
+        # (audit F-10, decided 8 December: evidence gaps outrank an INELIGIBLE
+        # result built on unverified data; REJECT only when failing inputs are
+        # consistent with the documents).
+        gap_inputs = self._ineligibility_evidence_gaps(analysis)
+        if gap_inputs:
+            listed = "; ".join(
+                f"{rule}: {', '.join(fields)}" for rule, fields in gap_inputs.items()
+            )
+            reasons.append(
+                DecisionReason(
+                    code="DEC-ELIG-005",
+                    category="ELIGIBILITY",
+                    severity="BLOCKING",
+                    description=(
+                        "Eligibility failed on inputs that conflict with the documents or "
+                        f"lack documentary evidence ({listed}). Resolve these inputs "
+                        "before a rejection can be supported."
+                    ),
+                    evidence="; ".join(
+                        f"{r.rule_name}: {r.reason}"
+                        for r in elig_res.rule_results
+                        if r.rule_id in gap_inputs
+                    ),
+                    source_agent="EligibilityAgent",
+                )
+            )
+            confidence = self._compute_confidence(analysis, conflicts=conflicts)
+            return (
+                DecisionOutcome.MANUAL_REVIEW,
+                reasons,
+                positive_factors,
+                negative_factors,
+                blocking_factors,
+                supporting_evidence,
+                confidence,
+            )
+
+        # Priority 2b — Policy-Supported Critical Eligibility Failure -> REJECT
         if elig_res and elig_res.status == EligibilityStatus.INELIGIBLE:
             failed_rules = [r.rule_name for r in elig_res.rule_results if not r.passed]
             failed_reasons = [
@@ -367,6 +409,66 @@ class DecisionRulesEngine:
                 confidence,
             )
 
+        # Priority 5b — Eligible on declared data but not on documentary data (F-09)
+        doc_elig = analysis.documentary_eligibility_result
+        if (
+            elig_res is not None
+            and elig_res.status == EligibilityStatus.ELIGIBLE
+            and doc_elig is not None
+            and doc_elig.status != EligibilityStatus.ELIGIBLE
+        ):
+            doc_rules = doc_elig.rules_failed or doc_elig.rules_requiring_review
+            reasons.append(
+                DecisionReason(
+                    code="DEC-ELIG-006",
+                    category="ELIGIBILITY",
+                    severity="BLOCKING",
+                    description=(
+                        "Eligible on declared data, not on documentary data "
+                        f"(documentary status {doc_elig.status.value}: "
+                        f"{', '.join(doc_rules) or 'policy review'})."
+                    ),
+                    evidence="; ".join(doc_elig.reasons) or doc_elig.remarks,
+                    source_agent="EligibilityAgent",
+                )
+            )
+            confidence = self._compute_confidence(analysis, conflicts=conflicts)
+            return (
+                DecisionOutcome.MANUAL_REVIEW,
+                reasons,
+                positive_factors,
+                negative_factors,
+                blocking_factors,
+                supporting_evidence,
+                confidence,
+            )
+
+        # Priority 5c — Severe affordability concerns are blocking reasons (F-01)
+        if analysis.financial_blocking_concerns:
+            reasons.append(
+                DecisionReason(
+                    code="DEC-FIN-001",
+                    category="AFFORDABILITY",
+                    severity="BLOCKING",
+                    description=(
+                        "Affordability concern blocks approval: "
+                        + " ".join(analysis.financial_blocking_concerns)
+                    ),
+                    evidence="; ".join(analysis.financial_blocking_concerns),
+                    source_agent="FinancialAnalysisAgent",
+                )
+            )
+            confidence = self._compute_confidence(analysis, conflicts=conflicts)
+            return (
+                DecisionOutcome.MANUAL_REVIEW,
+                reasons,
+                positive_factors,
+                negative_factors,
+                blocking_factors,
+                supporting_evidence,
+                confidence,
+            )
+
         # Priority 6 — Unavailable/Invalid Risk, Borderline Risk, or High Risk
         if self._is_risk_unavailable(analysis):
             risk_status = get_agent_status(
@@ -495,6 +597,13 @@ class DecisionRulesEngine:
             and not missing_docs
             and not doc_unverified
             and not blocking_conflicts
+            and not analysis.verification_discrepancies
+            and not analysis.financial_blocking_concerns
+            and (
+                analysis.documentary_eligibility_result is None
+                or analysis.documentary_eligibility_result.status
+                == EligibilityStatus.ELIGIBLE
+            )
             and confidence >= self.policy.min_confidence_for_approval
         )
         if can_approve:
@@ -734,6 +843,68 @@ class DecisionRulesEngine:
                     "details": conf_item.get("details"),
                 }
             )
+
+    @staticmethod
+    def _canonical_field(name: str) -> str:
+        base = str(name or "").strip()
+        aliases = {
+            "declared_monthly_income": "monthly_income",
+            "net_salary": "monthly_income",
+            "net_income": "monthly_income",
+            "salary_credit": "monthly_income",
+            "declared_existing_emi": "existing_emi",
+            "emi_debit": "existing_emi",
+            "declared_bank_balance": "bank_balance",
+            "closing_balance": "bank_balance",
+            "date_of_birth": "dob",
+        }
+        return aliases.get(base, base)
+
+    def _ineligibility_evidence_gaps(
+        self, analysis: UnderwritingAnalysisResult
+    ) -> Dict[str, List[str]]:
+        """Map failing eligibility rules to conflicting/unevidenced inputs.
+
+        Returns an empty mapping unless every failing rule depends on at least
+        one such input.
+        """
+        elig_res = analysis.eligibility_result
+        if elig_res is None or elig_res.status != EligibilityStatus.INELIGIBLE:
+            return {}
+        conflicting = {
+            self._canonical_field(f) for f in analysis.verification_discrepancies
+        }
+        doc_res = analysis.document_result
+        if doc_res is not None:
+            conflicting |= {
+                self._canonical_field(f) for f in (doc_res.field_conflicts or {})
+            }
+        unavailable = {self._canonical_field(f) for f in analysis.unverifiable_fields}
+
+        gaps: Dict[str, List[str]] = {}
+        failing = [
+            r
+            for r in elig_res.rule_results
+            if not r.passed and r.status.value == "FAIL"
+        ]
+        for rule in failing:
+            inputs = ELIGIBILITY_RULE_INPUTS.get(rule.rule_id, ())
+            hit = [f for f in inputs if f in conflicting]
+            for f in inputs:
+                if f in unavailable and f not in hit:
+                    if (
+                        f == "existing_emi"
+                        and rule.rule_id in OBLIGATION_MONOTONIC_RULES
+                    ):
+                        continue
+                    hit.append(f)
+            if hit:
+                gaps[rule.rule_id] = hit
+        # A rejection stays supported when at least one failing rule rests only
+        # on inputs that are consistent with the documents.
+        if not failing or len(gaps) < len(failing):
+            return {}
+        return gaps
 
     def _get_missing_docs(
         self,

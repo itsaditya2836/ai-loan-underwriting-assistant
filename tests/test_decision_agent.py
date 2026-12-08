@@ -541,7 +541,9 @@ def test_decision_determinism(decision_agent: DecisionReasoningAgent):
         ("APP0003", DecisionOutcome.APPROVE),  # ELIGIBLE, LOW risk, clean docs
         ("APP0006", DecisionOutcome.MANUAL_REVIEW),  # Income discrepancy anomaly
         ("APP0011", DecisionOutcome.MANUAL_REVIEW),  # Name mismatch anomaly
-        ("APP0016", DecisionOutcome.MANUAL_REVIEW),  # Missing bank statement document
+        # Post-loan FOIR ~99.6% fails policy (Phase 1, F-01); missing statement
+        # cannot cure an obligation-based failure.
+        ("APP0016", DecisionOutcome.REJECT),
         ("APP0026", DecisionOutcome.MANUAL_REVIEW),  # Borderline risk profile
     ],
 )

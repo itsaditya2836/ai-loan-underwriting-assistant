@@ -327,7 +327,13 @@ def test_regression_valid_complete_document_package(
 def test_regression_missing_required_documents_preserved(
     orchestrator: UnderwritingOrchestrator,
 ):
-    """Case 2: Applicant with partial package preserves missing docs and routes to review."""
+    """Case 2: partial package preserves missing docs; unaffordability is enforced.
+
+    APP0016 asks for INR 24.5 lakh over 36 months on INR 1 lakh income
+    (post-loan FOIR about 99.6%). Phase 1 (F-01) makes that a policy failure.
+    The missing bank statement cannot cure it, because a statement can only
+    reveal more obligations, so the advisory is REJECT on a policy reason.
+    """
     analysis = orchestrator.process("APP0016")
     decision = DecisionReasoningAgent().evaluate(analysis)
 
@@ -335,11 +341,17 @@ def test_regression_missing_required_documents_preserved(
     assert analysis.document_result is not None
     assert "bank_statement" in analysis.document_result.documents_missing
     assert analysis.eligibility_result is not None
-    assert analysis.eligibility_result.status == EligibilityStatus.REVIEW_REQUIRED
+    assert analysis.eligibility_result.status == EligibilityStatus.INELIGIBLE
+    assert "MAX_POST_LOAN_DTI" in analysis.eligibility_result.rules_failed
     assert "DOCUMENTS_COMPLETE" in analysis.eligibility_result.rules_requiring_review
     assert analysis.anomaly_result is not None
     assert "bank_statement" in analysis.anomaly_result.missing_evidence
-    assert decision.recommendation == DecisionOutcome.MANUAL_REVIEW
+    assert decision.recommendation == DecisionOutcome.REJECT
+    assert any(
+        r.code == "DEC-ELIG-001" and "Post-Loan FOIR" in r.description
+        for r in decision.reasons
+    )
+    assert decision.human_review_required is True
 
 
 def test_regression_no_document_directory_qualifying_profile(

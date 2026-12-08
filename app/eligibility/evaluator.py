@@ -15,9 +15,11 @@ from app.eligibility.rules import (
     evaluate_loan_tenure_limits,
     evaluate_max_age,
     evaluate_max_dti_ratio,
+    evaluate_max_post_loan_dti,
     evaluate_min_age,
     evaluate_min_credit_score,
     evaluate_min_monthly_income,
+    evaluate_requested_amount_within_capacity,
 )
 from app.schemas.applicant import (
     Applicant,
@@ -28,6 +30,7 @@ from app.schemas.applicant import (
     ExtractedField,
     RuleStatus,
 )
+from app.utils.finance import amortized_emi, principal_for_emi
 from app.utils.helpers import get_logger
 
 logger = get_logger(__name__)
@@ -64,9 +67,21 @@ class EligibilityEvaluator:
         )
 
     def evaluate_applicant(
-        self, applicant: Applicant, *, profile_only: bool = False
+        self,
+        applicant: Applicant,
+        *,
+        profile_only: bool = False,
+        scope: Optional[str] = None,
+        source_label: str = "applicant_profile",
+        field_sources: Optional[Dict[str, str]] = None,
     ) -> EligibilityResult:
-        """Evaluate a structured Applicant model directly."""
+        """Evaluate a structured Applicant model directly.
+
+        ``scope`` labels the basis of the result: ``PROFILE_ONLY`` for declared
+        values (the default when ``profile_only``) or ``DOCUMENTARY`` when the
+        caller substituted documentary values (audit F-09). ``field_sources``
+        records, per field, which document a value came from.
+        """
         fields_present: Dict[str, Any] = {
             "applicant_id": applicant.applicant_id,
             "applicant_name": applicant.name,
@@ -85,12 +100,13 @@ class EligibilityEvaluator:
         }
 
         # Convert directly to ExtractedFields with confidence=1.0 for manual/direct profiles
+        sources = field_sources or {}
         field_records: Dict[str, ExtractedField] = {
             name: ExtractedField(
                 field_name=name,
                 value=val,
                 confidence=1.0,
-                source_document="applicant_profile",
+                source_document=sources.get(name, source_label),
                 page_number=1,
                 evidence=f"{name}={val}",
             )
@@ -115,6 +131,7 @@ class EligibilityEvaluator:
             documents_missing=documents_missing,
             is_complete=is_complete,
             profile_only=profile_only,
+            scope=scope or ("PROFILE_ONLY" if profile_only else None),
         )
 
     def evaluate_package(self, package: DocumentPackageResult) -> EligibilityResult:
@@ -317,6 +334,7 @@ class EligibilityEvaluator:
         documents_missing: List[str],
         is_complete: bool,
         profile_only: bool = False,
+        scope: Optional[str] = None,
     ) -> EligibilityResult:
         """Execute all deterministic rules and aggregate into an EligibilityResult."""
         rule_results: List[EligibilityRuleResult] = []
@@ -388,47 +406,80 @@ class EligibilityEvaluator:
         )
         rule_results.append(r_score)
 
-        # Calculate DTI Ratio
-        dti_ratio: Optional[float] = None
+        # Affordability inputs (policy-driven; F-01 and F-12)
         monthly_income = fields.get("monthly_income")
         existing_emi = fields.get("existing_emi")
-        if monthly_income and monthly_income > 0:
-            emi_val = existing_emi if existing_emi is not None else 0.0
+        loan_amount = fields.get("loan_amount")
+        loan_tenure = fields.get("loan_tenure")
+        rate = self.policy.benchmark_annual_interest_rate
+        emi_val = existing_emi if existing_emi is not None else 0.0
+        income_ok = bool(monthly_income and monthly_income > 0)
+
+        # Existing-obligation DTI: existing EMIs only (labelled separately).
+        dti_ratio: Optional[float] = None
+        if income_ok:
             dti_ratio = round((emi_val / monthly_income) * 100.0, 2)
 
-        # 9. Maximum DTI Ratio
-        r_dti = evaluate_max_dti_ratio(
-            dti_ratio=dti_ratio,
-            policy=self.policy,
-        )
-        rule_results.append(r_dti)
+        # Post-loan FOIR: existing EMIs plus the proposed EMI at the benchmark rate.
+        proposed_emi: Optional[float] = None
+        post_loan_dti_ratio: Optional[float] = None
+        if income_ok and loan_amount and loan_tenure:
+            proposed_emi = amortized_emi(float(loan_amount), rate, int(loan_tenure))
+            post_loan_dti_ratio = round(
+                ((emi_val + proposed_emi) / monthly_income) * 100.0, 2
+            )
 
-        # 10. Data Completeness & Confidence
+        # 9. Existing-obligation DTI cap
+        rule_results.append(
+            evaluate_max_dti_ratio(dti_ratio=dti_ratio, policy=self.policy)
+        )
+
+        # 10. Post-loan FOIR cap
+        rule_results.append(
+            evaluate_max_post_loan_dti(
+                post_loan_dti_ratio=post_loan_dti_ratio,
+                proposed_emi=proposed_emi,
+                policy=self.policy,
+            )
+        )
+
+        # Repayment capacity at the FOIR cap
+        max_eligible_amount: Optional[float] = None
+        affordable_principal: Optional[float] = None
+        if income_ok:
+            tenure_months = int(
+                loan_tenure or self.policy.default_capacity_tenure_months
+            )
+            max_emi_capacity = (
+                monthly_income * (self.policy.max_post_loan_dti_ratio / 100.0)
+            ) - emi_val
+            if max_emi_capacity > 0:
+                affordable_principal = round(
+                    principal_for_emi(max_emi_capacity, rate, tenure_months), 2
+                )
+                max_eligible_amount = round(
+                    min(affordable_principal, self.policy.max_loan_amount), 2
+                )
+            else:
+                affordable_principal = 0.0
+                max_eligible_amount = 0.0
+
+        # 11. Requested amount within repayment capacity
+        rule_results.append(
+            evaluate_requested_amount_within_capacity(
+                loan_amount=loan_amount,
+                affordable_principal=affordable_principal,
+                policy=self.policy,
+            )
+        )
+
+        # 12. Data Completeness & Confidence
         r_complete = evaluate_data_completeness(
             critical_fields_present=fields,
             field_records=field_records,
             policy=self.policy,
         )
         rule_results.append(r_complete)
-
-        # Calculate Max Eligible Amount
-        max_eligible_amount: Optional[float] = None
-        if monthly_income and monthly_income > 0:
-            tenure_months = fields.get("loan_tenure") or 60
-            max_emi_capacity = (
-                monthly_income * (self.policy.max_dti_ratio / 100.0)
-            ) - (existing_emi or 0.0)
-            if max_emi_capacity > 0:
-                # Standard loan affordability estimate at benchmark 10.5% p.a.
-                r = 0.105 / 12.0
-                n = tenure_months
-                factor = ((1.0 + r) ** n - 1.0) / (r * ((1.0 + r) ** n))
-                estimated_max = max_emi_capacity * factor
-                max_eligible_amount = round(
-                    min(estimated_max, self.policy.max_loan_amount), 2
-                )
-            else:
-                max_eligible_amount = 0.0
 
         # Aggregation Logic
         rules_evaluated = [r.rule_id for r in rule_results]
@@ -451,11 +502,12 @@ class EligibilityEvaluator:
         else:
             status = EligibilityStatus.ELIGIBLE
             eligible = True
-            scope = (
-                "profile eligibility" if profile_only else "underwriting eligibility"
-            )
+            scope_text = {
+                "PROFILE_ONLY": "profile eligibility",
+                "DOCUMENTARY": "documentary eligibility",
+            }.get(scope or "", "underwriting eligibility")
             reasons = [
-                f"Applicant satisfies all {len(rules_passed)} {scope} criteria under policy {self.policy.policy_version}."
+                f"Applicant satisfies all {len(rules_passed)} {scope_text} criteria under policy {self.policy.policy_version}."
             ]
 
         # Evidence aggregation
@@ -474,13 +526,14 @@ class EligibilityEvaluator:
         remarks = (
             f"Status: {status.value}. Rules passed: {len(rules_passed)}/{len(rules_evaluated)}. "
             f"Policy: {self.policy.policy_version}. "
-            f"DTI: {f'{dti_ratio:.1f}%' if dti_ratio is not None else 'N/A'}. "
+            f"Existing-obligation DTI: {f'{dti_ratio:.1f}%' if dti_ratio is not None else 'N/A'}. "
+            f"Post-loan FOIR: {f'{post_loan_dti_ratio:.1f}%' if post_loan_dti_ratio is not None else 'N/A'}. "
             f"Max eligible amount: {f'INR {max_eligible_amount:,.2f}' if max_eligible_amount is not None else 'N/A'}."
         )
 
         return EligibilityResult(
             applicant_id=applicant_id,
-            assessment_scope="PROFILE_ONLY" if profile_only else None,
+            assessment_scope=scope,
             status=status,
             eligible=eligible,
             is_eligible=eligible,
@@ -496,5 +549,7 @@ class EligibilityEvaluator:
             policy_version=self.policy.policy_version,
             max_eligible_amount=max_eligible_amount,
             dti_ratio=dti_ratio,
+            post_loan_dti_ratio=post_loan_dti_ratio,
+            proposed_emi=proposed_emi,
             remarks=remarks,
         )

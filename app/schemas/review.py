@@ -21,6 +21,16 @@ VERIFIABLE_FIELD_IDS: Tuple[str, ...] = (
     "existing_emi",
     "bank_balance",
     "employer_name",
+    # Phase 1 (F-02): declared-vs-document checks for these fields can also be
+    # confirmed by an authorised reviewer against primary evidence.
+    "credit_score",
+    "age",
+    "dob",
+    "employment_type",
+    "employment_years",
+    "loan_amount",
+    "loan_tenure",
+    "address",
 )
 
 

@@ -215,6 +215,16 @@ def _consistent_fields(app: Applicant) -> dict[str, ExtractedField]:
             page_number=2,
             evidence=f"Existing EMI Debit: {app.existing_emi}",
         ),
+        # Phase 1 (F-13): an absent employer record now yields an explicit
+        # UNAVAILABLE finding, so the clean fixture carries employer evidence.
+        "employer_name": ExtractedField(
+            field_name="employer_name",
+            value="Deshmukh Analytics Pvt Ltd",
+            confidence=0.94,
+            source_document="employment_proof.pdf",
+            page_number=1,
+            evidence="Employer Name: Deshmukh Analytics Pvt Ltd",
+        ),
     }
 
 

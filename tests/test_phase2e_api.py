@@ -1947,7 +1947,9 @@ def test_c2d_verification_status_semantics_across_all_outcomes(tmp_path: Path):
                 "action": "APPROVE",
                 "decision_reason": (
                     "Verified KYC applicant_name, monthly_income, existing_emi obligations, "
-                    "bank_balance liquidity, and employer_name directly against bank records."
+                    "bank_balance liquidity, and employer_name directly against bank records. "
+                    "Also verified credit_score with the bureau, applicant age, employment_type, "
+                    "employment_years, loan_amount and loan_tenure."
                 ),
                 "confirmed": True,
             },

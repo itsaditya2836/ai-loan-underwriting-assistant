@@ -8,6 +8,11 @@ from typing import List
 
 from pydantic import BaseModel, Field, field_validator
 
+# Single source for the benchmark lending rate used to estimate the proposed
+# EMI. The risk feature contract and the Financial Analysis agent import this
+# value instead of repeating 0.105 (audit F-12).
+BENCHMARK_ANNUAL_INTEREST_RATE = 0.105
+
 
 class EligibilityPolicy(BaseModel):
     """Centralized, configurable underwriting eligibility policy."""
@@ -67,7 +72,30 @@ class EligibilityPolicy(BaseModel):
         default=60.0,
         ge=0.0,
         le=100.0,
-        description="Maximum Debt-to-Income / FOIR ratio (percentage)",
+        description=(
+            "Maximum existing-obligation Debt-to-Income ratio (percentage): "
+            "existing EMIs only, before the proposed loan"
+        ),
+    )
+    max_post_loan_dti_ratio: float = Field(
+        default=60.0,
+        ge=0.0,
+        le=100.0,
+        description=(
+            "Maximum post-loan FOIR (percentage): existing EMIs plus the proposed "
+            "EMI at the benchmark rate, divided by monthly income"
+        ),
+    )
+    benchmark_annual_interest_rate: float = Field(
+        default=BENCHMARK_ANNUAL_INTEREST_RATE,
+        gt=0.0,
+        lt=1.0,
+        description="Annual benchmark rate used to estimate the proposed EMI",
+    )
+    default_capacity_tenure_months: int = Field(
+        default=60,
+        ge=1,
+        description="Tenure assumed for repayment capacity when none is supplied",
     )
     min_confidence_threshold: float = Field(
         default=0.75,

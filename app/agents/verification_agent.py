@@ -24,8 +24,14 @@ from app.agents.base import (
     merge_unique_evidence,
     sanitize_untrusted_text,
 )
-from app.fraud.detectors import _normalize_employer_name, _normalize_person_name
-from app.fraud.rules import AnomalyRulesConfig, calculate_name_similarity
+from app.document_processing.field_comparator import (
+    ComparisonOutcome,
+    FieldComparator,
+    FieldTolerancePolicy,
+    age_on,
+    parse_date,
+)
+from app.fraud.rules import AnomalyRulesConfig
 from app.schemas import (
     AgentIdentifier,
     AgentInputContract,
@@ -66,6 +72,8 @@ class DiscrepancyCategory(str, Enum):
     INCOME = "INCOME"
     LIABILITY = "LIABILITY"
     BALANCE = "BALANCE"
+    CREDIT = "CREDIT"
+    LOAN_TERMS = "LOAN_TERMS"
     MISSING_DOCUMENT = "MISSING_DOCUMENT"
 
 
@@ -97,6 +105,13 @@ class VerificationFinding(BaseModel):
     evidence_references: List[EvidenceReference] = Field(default_factory=list)
     recommended_followup_action: str = "NONE"
     human_review_required: bool = False
+    comparison_outcome: Optional[str] = Field(
+        default=None,
+        description=(
+            "Shared comparator outcome: MATCH, FORMATTING_VARIANCE, WITHIN_TOLERANCE "
+            "or CONFLICT. FORMATTING_VARIANCE is recorded and never blocking."
+        ),
+    )
 
 
 class VerificationPayload(BaseModel):
@@ -149,6 +164,15 @@ _FIELD_REVIEW_KEYWORDS: Dict[str, tuple[str, ...]] = {
     "existing_emi": ("existing_emi", "emi", "liability", "obligations"),
     "bank_balance": ("bank_balance", "balance", "closing balance", "liquidity"),
     "employer_name": ("employer_name", "employer", "employment"),
+    "credit_score": ("credit_score", "credit score", "cibil", "bureau"),
+    # Bare "age" would match words such as "page" or "mortgage".
+    "age": ("applicant age", "declared age", "date of birth", "dob"),
+    "dob": ("dob", "date of birth"),
+    "employment_type": ("employment_type", "employment type"),
+    "employment_years": ("employment_years", "experience", "employment years"),
+    "loan_amount": ("loan_amount", "loan amount", "requested amount"),
+    "loan_tenure": ("loan_tenure", "tenure"),
+    "address": ("address", "residence"),
 }
 
 _AUTHORIZED_HUMAN_VERIFICATION_ROLES = frozenset(
@@ -166,10 +190,15 @@ class VerificationAgent(BaseHybridAgent):
         self,
         *,
         rules_config: Optional[AnomalyRulesConfig] = None,
+        tolerance_policy: Optional[FieldTolerancePolicy] = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.rules_config = rules_config or AnomalyRulesConfig.default_config()
+        policy = tolerance_policy or FieldTolerancePolicy(
+            name_similarity_threshold=self.rules_config.name_similarity_threshold
+        )
+        self.comparator = FieldComparator(policy)
 
     def build_input_contract(self, state: LoanCaseState) -> AgentInputContract:
         """Read only applicant summary, documents slice, existing verification & review events."""
@@ -462,6 +491,380 @@ class VerificationAgent(BaseHybridAgent):
 
         return list(by_sig.values())
 
+    # ------------------------------------------------------------------
+    # Shared helpers for declared-vs-document checks (F-02, F-05, F-13)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _with_outcome(
+        finding: VerificationFinding, outcomes: Sequence[ComparisonOutcome]
+    ) -> VerificationFinding:
+        """Record the strongest non-conflict comparator outcome on a finding."""
+        order = (
+            ComparisonOutcome.WITHIN_TOLERANCE,
+            ComparisonOutcome.FORMATTING_VARIANCE,
+            ComparisonOutcome.MATCH,
+        )
+        chosen = next((o for o in order if o in outcomes), None)
+        if chosen is None:
+            return finding
+        update: Dict[str, Any] = {"comparison_outcome": chosen.value}
+        if chosen is ComparisonOutcome.FORMATTING_VARIANCE:
+            update["explanation"] = (
+                f"{finding.explanation} Values differ only in formatting "
+                "(non-blocking formatting variance)."
+            )
+        elif chosen is ComparisonOutcome.WITHIN_TOLERANCE:
+            update["explanation"] = (
+                f"{finding.explanation} Values differ within the configured tolerance."
+            )
+        return finding.model_copy(update=update)
+
+    @staticmethod
+    def _append_unavailable(
+        findings: List[VerificationFinding],
+        unresolved: List[str],
+        *,
+        field_id: str,
+        declared: Any,
+        category: DiscrepancyCategory,
+        explanation: str,
+        followup: str,
+        add_unresolved: bool,
+    ) -> None:
+        """Emit an explicit UNAVAILABLE finding instead of skipping silently (F-13)."""
+        findings.append(
+            VerificationFinding(
+                field_id=field_id,
+                values_compared={"declared": declared, "extracted": None},
+                source_documents=[],
+                finding_status=VerificationStatus.UNAVAILABLE,
+                discrepancy_category=category,
+                severity=VerificationSeverity.LOW,
+                origin="DETERMINISTIC",
+                explanation=explanation,
+                recommended_followup_action=followup,
+                # Supplementary evidence (DOB, address, experience) is recorded
+                # as unavailable without forcing review on its own.
+                human_review_required=add_unresolved,
+            )
+        )
+        if add_unresolved and explanation not in unresolved:
+            unresolved.append(explanation)
+
+    def _check_declared_against_documents(
+        self,
+        *,
+        field_id: str,
+        declared: Any,
+        candidates: Sequence[Tuple[str, ExtractedField]],
+        category: DiscrepancyCategory,
+        severity: VerificationSeverity,
+        followup: str,
+        label: str,
+        consistent_note: str,
+        unavailable_note: str,
+        add_unresolved_when_unavailable: bool,
+        ev_by_field: Dict[str, List[EvidenceReference]],
+        review_events: Sequence[Dict[str, Any]],
+        application_id: str,
+        findings: List[VerificationFinding],
+        consistent_fields: Dict[str, Any],
+        verified_fields: Dict[str, Any],
+        discrepancies: List[Dict[str, Any]],
+        unresolved: List[str],
+        observed_transform: Optional[Any] = None,
+        compare_as: Optional[str] = None,
+    ) -> None:
+        """Compare one declared value with every documentary candidate.
+
+        ``observed_transform`` maps a raw documentary value to the declared
+        value's domain (for example DOB to age). ``compare_as`` selects the
+        comparator semantics when they differ from ``field_id``.
+        """
+        if declared is None:
+            return
+        usable: List[Tuple[str, ExtractedField, Any]] = []
+        for k, ef in candidates:
+            if ef.value is None or (isinstance(ef.value, str) and not ef.value.strip()):
+                continue
+            observed = observed_transform(ef.value) if observed_transform else ef.value
+            if observed is None:
+                continue
+            usable.append((k, ef, observed))
+
+        if not usable:
+            self._append_unavailable(
+                findings,
+                unresolved,
+                field_id=field_id,
+                declared=declared,
+                category=category,
+                explanation=unavailable_note,
+                followup=followup,
+                add_unresolved=add_unresolved_when_unavailable,
+            )
+            return
+
+        compared: Dict[str, Any] = {"declared": declared}
+        docs: List[str] = []
+        refs: List[EvidenceReference] = []
+        bad: List[str] = []
+        outcomes: List[ComparisonOutcome] = []
+        cmp_field = compare_as or field_id
+        for k, ef, observed in usable:
+            comp_key = f"{k}@{ef.source_document}"
+            if comp_key in compared:
+                comp_key = f"{k}@{ef.source_document}#p{ef.page_number or 0}"
+            compared[comp_key] = ef.value
+            docs.append(ef.source_document)
+            refs.extend(ev_by_field.get(k, []))
+            result = self.comparator.compare(cmp_field, declared, observed)
+            outcomes.append(result.outcome)
+            if result.outcome.is_conflict:
+                shown = (
+                    ef.value if observed == ef.value else f"{ef.value} -> {observed}"
+                )
+                bad.append(f"{ef.source_document}={shown} ({result.detail})")
+
+        if bad:
+            explanation = (
+                f"Declared {label} ({declared}) differs beyond tolerance from: "
+                f"{'; '.join(bad)}."
+            )
+            findings.append(
+                VerificationFinding(
+                    field_id=field_id,
+                    values_compared=compared,
+                    source_documents=sorted(set(docs)),
+                    finding_status=VerificationStatus.INCONSISTENT,
+                    discrepancy_category=category,
+                    severity=severity,
+                    origin="DETERMINISTIC",
+                    explanation=explanation,
+                    evidence_references=refs,
+                    recommended_followup_action=followup,
+                    human_review_required=True,
+                    comparison_outcome=ComparisonOutcome.CONFLICT.value,
+                )
+            )
+            discrepancies.append(
+                {
+                    "field_id": field_id,
+                    "category": category.value,
+                    "values": compared,
+                    "explanation": explanation,
+                }
+            )
+            unresolved.append(explanation)
+            return
+
+        findings.append(
+            self._with_outcome(
+                self._resolve_match_outcome(
+                    field_id=field_id,
+                    value=declared,
+                    compared=compared,
+                    source_documents=docs,
+                    evidence_refs=refs,
+                    extracted_fields_used=[ef for _, ef, _ in usable],
+                    consistent_explanation=consistent_note,
+                    review_events=review_events,
+                    application_id=application_id,
+                    consistent_fields=consistent_fields,
+                    verified_fields=verified_fields,
+                    unresolved=unresolved,
+                ),
+                outcomes,
+            )
+        )
+
+    def _run_declared_field_checks(
+        self,
+        *,
+        applicant: Applicant,
+        doc_state: Optional[Any],
+        extracted: Dict[str, ExtractedField],
+        ev_by_field: Dict[str, List[EvidenceReference]],
+        review_events: Sequence[Dict[str, Any]],
+        application_id: str,
+        findings: List[VerificationFinding],
+        consistent_fields: Dict[str, Any],
+        verified_fields: Dict[str, Any],
+        discrepancies: List[Dict[str, Any]],
+        unresolved: List[str],
+    ) -> None:
+        """Credit score, age, DOB, employment type and years, loan amount, tenure, address."""
+        common = dict(
+            ev_by_field=ev_by_field,
+            review_events=review_events,
+            application_id=application_id,
+            findings=findings,
+            consistent_fields=consistent_fields,
+            verified_fields=verified_fields,
+            discrepancies=discrepancies,
+            unresolved=unresolved,
+        )
+
+        def cands(*names: str) -> List[Tuple[str, ExtractedField]]:
+            return self._collect_candidate_fields(doc_state, extracted, names)
+
+        def as_int(value: Any) -> Optional[int]:
+            try:
+                return int(float(str(value).replace(",", "").strip()))
+            except (TypeError, ValueError):
+                return None
+
+        def as_float(value: Any) -> Optional[float]:
+            try:
+                return float(str(value).replace(",", "").strip())
+            except (TypeError, ValueError):
+                return None
+
+        def dob_to_age(value: Any) -> Optional[int]:
+            parsed = parse_date(value)
+            return age_on(parsed) if parsed is not None else None
+
+        # Credit score is self-reported on both the profile and the loan
+        # application, so agreement is consistency only, never verification.
+        self._check_declared_against_documents(
+            field_id="credit_score",
+            declared=int(applicant.credit_score),
+            candidates=cands("credit_score"),
+            category=DiscrepancyCategory.CREDIT,
+            severity=VerificationSeverity.HIGH,
+            followup="OBTAIN_BUREAU_REPORT",
+            label="credit score",
+            consistent_note=(
+                "Declared credit score matches the documentary self-reported score. "
+                "Both values are self-declared and no independent bureau value is "
+                "available, so the score remains self-declared and unverified."
+            ),
+            unavailable_note="No documentary credit score extracted; declared credit score is self-declared and unchecked.",
+            add_unresolved_when_unavailable=True,
+            observed_transform=as_int,
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="age",
+            declared=int(applicant.age),
+            candidates=cands("age"),
+            category=DiscrepancyCategory.IDENTITY,
+            severity=VerificationSeverity.HIGH,
+            followup="VERIFY_GOVERNMENT_ID",
+            label="age",
+            consistent_note="Declared age agrees with documentary age within tolerance.",
+            unavailable_note="No documentary age extracted; declared age could not be checked.",
+            add_unresolved_when_unavailable=True,
+            observed_transform=as_int,
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="dob",
+            declared=int(applicant.age),
+            candidates=cands("dob", "date_of_birth"),
+            category=DiscrepancyCategory.IDENTITY,
+            severity=VerificationSeverity.HIGH,
+            followup="VERIFY_GOVERNMENT_ID",
+            label="age (vs documentary date of birth)",
+            consistent_note="Declared age agrees with the age implied by the documentary date of birth.",
+            unavailable_note="No documentary date of birth extracted; age could not be checked against DOB.",
+            add_unresolved_when_unavailable=False,
+            observed_transform=dob_to_age,
+            compare_as="age",
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="employment_type",
+            declared=str(applicant.employment_type),
+            candidates=cands("employment_type"),
+            category=DiscrepancyCategory.EMPLOYMENT,
+            severity=VerificationSeverity.HIGH,
+            followup="REQUEST_EMPLOYMENT_VERIFICATION",
+            label="employment type",
+            consistent_note="Declared employment type agrees with the documentary employment type.",
+            unavailable_note="No documentary employment type extracted; declared employment type could not be checked.",
+            add_unresolved_when_unavailable=True,
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="employment_years",
+            declared=float(applicant.employment_years),
+            candidates=cands("employment_years"),
+            category=DiscrepancyCategory.EMPLOYMENT,
+            severity=VerificationSeverity.MEDIUM,
+            followup="REQUEST_EMPLOYMENT_VERIFICATION",
+            label="employment years",
+            consistent_note="Declared employment years agree with documentary experience within tolerance.",
+            unavailable_note="No documentary employment years extracted; declared experience could not be checked.",
+            add_unresolved_when_unavailable=False,
+            observed_transform=as_float,
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="loan_amount",
+            declared=float(applicant.loan_amount),
+            candidates=cands("loan_amount"),
+            category=DiscrepancyCategory.LOAN_TERMS,
+            severity=VerificationSeverity.HIGH,
+            followup="CONFIRM_REQUESTED_AMOUNT",
+            label="loan amount",
+            consistent_note="Declared loan amount matches the amount requested on the application document.",
+            unavailable_note="No documentary requested amount extracted; declared loan amount could not be checked.",
+            add_unresolved_when_unavailable=True,
+            observed_transform=as_float,
+            **common,
+        )
+        self._check_declared_against_documents(
+            field_id="loan_tenure",
+            declared=int(applicant.loan_tenure),
+            candidates=cands("loan_tenure"),
+            category=DiscrepancyCategory.LOAN_TERMS,
+            severity=VerificationSeverity.HIGH,
+            followup="CONFIRM_REQUESTED_TENURE",
+            label="loan tenure (months)",
+            consistent_note="Declared tenure matches the tenure requested on the application document.",
+            unavailable_note="No documentary requested tenure extracted; declared tenure could not be checked.",
+            add_unresolved_when_unavailable=True,
+            observed_transform=as_int,
+            **common,
+        )
+
+        # Address: the profile holds no address, so compare across documents.
+        addr_candidates = [
+            (k, ef) for k, ef in cands("address") if ef.value and str(ef.value).strip()
+        ]
+        sources = {ef.source_document for _, ef in addr_candidates}
+        if len(sources) < 2:
+            self._append_unavailable(
+                findings,
+                unresolved,
+                field_id="address",
+                declared=None,
+                category=DiscrepancyCategory.IDENTITY,
+                explanation=(
+                    "Address appears on fewer than two documents; cross-document address "
+                    "check could not run."
+                ),
+                followup="REQUEST_ADDRESS_PROOF",
+                add_unresolved=False,
+            )
+            return
+        reference = str(addr_candidates[0][1].value)
+        self._check_declared_against_documents(
+            field_id="address",
+            declared=reference,
+            candidates=addr_candidates[1:],
+            category=DiscrepancyCategory.IDENTITY,
+            severity=VerificationSeverity.MEDIUM,
+            followup="REQUEST_ADDRESS_PROOF",
+            label=f"address on {addr_candidates[0][1].source_document}",
+            consistent_note="Address agrees across documents.",
+            unavailable_note="Address could not be compared across documents.",
+            add_unresolved_when_unavailable=False,
+            **common,
+        )
+
     def _run_deterministic_verification(
         self,
         *,
@@ -558,6 +961,7 @@ class VerificationAgent(BaseHybridAgent):
             unresolved.append("Documentary applicant name not found.")
         else:
             name_mismatches: List[str] = []
+            name_outcomes: List[ComparisonOutcome] = []
             compared_names: Dict[str, Any] = {"declared": declared_name}
             src_docs: List[str] = []
             name_refs: List[EvidenceReference] = []
@@ -568,13 +972,13 @@ class VerificationAgent(BaseHybridAgent):
                 compared_names[comp_key] = str(ef.value)
                 src_docs.append(ef.source_document)
                 name_refs.extend(ev_by_field.get(k, []))
-                sim = calculate_name_similarity(
-                    _normalize_person_name(declared_name),
-                    _normalize_person_name(str(ef.value)),
+                cmp = self.comparator.compare(
+                    "applicant_name", declared_name, str(ef.value)
                 )
-                if sim < self.rules_config.name_similarity_threshold:
+                name_outcomes.append(cmp.outcome)
+                if cmp.outcome.is_conflict:
                     name_mismatches.append(
-                        f"{ef.source_document} ('{ef.value}', sim={sim:.2f})"
+                        f"{ef.source_document} ('{ef.value}', {cmp.detail})"
                     )
 
             if name_mismatches:
@@ -592,6 +996,7 @@ class VerificationAgent(BaseHybridAgent):
                         evidence_references=name_refs,
                         recommended_followup_action="VERIFY_GOVERNMENT_ID",
                         human_review_required=True,
+                        comparison_outcome=ComparisonOutcome.CONFLICT.value,
                     )
                 )
                 discrepancies.append(
@@ -605,21 +1010,24 @@ class VerificationAgent(BaseHybridAgent):
                 unresolved.append(explanation)
             else:
                 findings.append(
-                    self._resolve_match_outcome(
-                        field_id="applicant_name",
-                        value=declared_name,
-                        compared=compared_names,
-                        source_documents=src_docs,
-                        evidence_refs=name_refs,
-                        extracted_fields_used=[ef for _, ef in name_candidates],
-                        consistent_explanation=(
-                            f"Declared name matched {len(src_docs)} extracted document source(s)."
+                    self._with_outcome(
+                        self._resolve_match_outcome(
+                            field_id="applicant_name",
+                            value=declared_name,
+                            compared=compared_names,
+                            source_documents=src_docs,
+                            evidence_refs=name_refs,
+                            extracted_fields_used=[ef for _, ef in name_candidates],
+                            consistent_explanation=(
+                                f"Declared name matched {len(src_docs)} extracted document source(s)."
+                            ),
+                            review_events=review_events,
+                            application_id=application_id,
+                            consistent_fields=consistent_fields,
+                            verified_fields=verified_fields,
+                            unresolved=unresolved,
                         ),
-                        review_events=review_events,
-                        application_id=application_id,
-                        consistent_fields=consistent_fields,
-                        verified_fields=verified_fields,
-                        unresolved=unresolved,
+                        name_outcomes,
                     )
                 )
 
@@ -696,6 +1104,7 @@ class VerificationAgent(BaseHybridAgent):
                         evidence_references=inc_refs,
                         recommended_followup_action="RECONCILE_NET_INCOME",
                         human_review_required=True,
+                        comparison_outcome=ComparisonOutcome.CONFLICT.value,
                     )
                 )
                 discrepancies.append(
@@ -738,6 +1147,20 @@ class VerificationAgent(BaseHybridAgent):
             )
             if isinstance(ef.value, (int, float))
         ]
+        if not emi_candidates:
+            self._append_unavailable(
+                findings,
+                unresolved,
+                field_id="existing_emi",
+                declared=declared_emi,
+                category=DiscrepancyCategory.LIABILITY,
+                explanation=(
+                    "No documentary EMI or bank auto-debit record extracted; existing "
+                    "obligations (including undisclosed loans) could not be checked."
+                ),
+                followup="REQUEST_BANK_STATEMENT",
+                add_unresolved=True,
+            )
         if emi_candidates:
             compared_emi: Dict[str, Any] = {"declared": declared_emi}
             emi_docs: List[str] = []
@@ -784,6 +1207,7 @@ class VerificationAgent(BaseHybridAgent):
                         evidence_references=emi_refs,
                         recommended_followup_action="VERIFY_EXISTING_LOANS",
                         human_review_required=True,
+                        comparison_outcome=ComparisonOutcome.CONFLICT.value,
                     )
                 )
                 discrepancies.append(
@@ -826,6 +1250,17 @@ class VerificationAgent(BaseHybridAgent):
             )
             if isinstance(ef.value, (int, float))
         ]
+        if not bal_candidates:
+            self._append_unavailable(
+                findings,
+                unresolved,
+                field_id="bank_balance",
+                declared=declared_bal,
+                category=DiscrepancyCategory.BALANCE,
+                explanation="No documentary balance figure extracted; declared bank balance could not be checked.",
+                followup="REQUEST_BANK_STATEMENT",
+                add_unresolved=True,
+            )
         if bal_candidates:
             compared_bal: Dict[str, Any] = {"declared": declared_bal}
             bal_docs: List[str] = []
@@ -877,6 +1312,7 @@ class VerificationAgent(BaseHybridAgent):
                         evidence_references=bal_refs,
                         recommended_followup_action="CONFIRM_LIQUIDITY_STATEMENTS",
                         human_review_required=True,
+                        comparison_outcome=ComparisonOutcome.CONFLICT.value,
                     )
                 )
                 discrepancies.append(
@@ -916,12 +1352,25 @@ class VerificationAgent(BaseHybridAgent):
             )
             if ef.value
         ]
+        if not emp_candidates:
+            self._append_unavailable(
+                findings,
+                unresolved,
+                field_id="employer_name",
+                declared=None,
+                category=DiscrepancyCategory.EMPLOYMENT,
+                explanation="No employer or business name extracted from any document; employment could not be cross-checked.",
+                followup="REQUEST_EMPLOYMENT_VERIFICATION",
+                add_unresolved=True,
+            )
         if emp_candidates:
-            norm_vals = {
-                ef.source_document: _normalize_employer_name(str(ef.value))
+            norm_vals = {ef.source_document: str(ef.value) for _, ef in emp_candidates}
+            reference_emp = str(emp_candidates[0][1].value)
+            emp_outcomes = [
+                self.comparator.compare("employer_name", reference_emp, str(ef.value))
                 for _, ef in emp_candidates
-            }
-            unique_norms = {v for v in norm_vals.values() if v}
+            ]
+            emp_conflict = any(c.outcome.is_conflict for c in emp_outcomes)
             raw_map: Dict[str, Any] = {}
             for k, ef in emp_candidates:
                 comp_key = f"{k}@{ef.source_document}"
@@ -931,7 +1380,7 @@ class VerificationAgent(BaseHybridAgent):
             emp_refs = [
                 ref for k, _ in emp_candidates for ref in ev_by_field.get(k, [])
             ]
-            if len(unique_norms) > 1:
+            if emp_conflict:
                 explanation = f"Conflicting employer/business entities across documents: {raw_map}"
                 findings.append(
                     VerificationFinding(
@@ -946,6 +1395,7 @@ class VerificationAgent(BaseHybridAgent):
                         evidence_references=emp_refs,
                         recommended_followup_action="REQUEST_EMPLOYMENT_VERIFICATION",
                         human_review_required=True,
+                        comparison_outcome=ComparisonOutcome.CONFLICT.value,
                     )
                 )
                 discrepancies.append(
@@ -960,23 +1410,41 @@ class VerificationAgent(BaseHybridAgent):
             else:
                 first_raw = emp_candidates[0][1].value
                 findings.append(
-                    self._resolve_match_outcome(
-                        field_id="employer_name",
-                        value=first_raw,
-                        compared=raw_map,
-                        source_documents=list(norm_vals.keys()),
-                        evidence_refs=emp_refs,
-                        extracted_fields_used=[ef for _, ef in emp_candidates],
-                        consistent_explanation=(
-                            "Employer/business entity aligns across extracted documents."
+                    self._with_outcome(
+                        self._resolve_match_outcome(
+                            field_id="employer_name",
+                            value=first_raw,
+                            compared=raw_map,
+                            source_documents=list(norm_vals.keys()),
+                            evidence_refs=emp_refs,
+                            extracted_fields_used=[ef for _, ef in emp_candidates],
+                            consistent_explanation=(
+                                "Employer/business entity aligns across extracted documents."
+                            ),
+                            review_events=review_events,
+                            application_id=application_id,
+                            consistent_fields=consistent_fields,
+                            verified_fields=verified_fields,
+                            unresolved=unresolved,
                         ),
-                        review_events=review_events,
-                        application_id=application_id,
-                        consistent_fields=consistent_fields,
-                        verified_fields=verified_fields,
-                        unresolved=unresolved,
+                        [c.outcome for c in emp_outcomes],
                     )
                 )
+
+        # 7-14. Declared-vs-document checks for the remaining decision fields (F-02)
+        self._run_declared_field_checks(
+            applicant=applicant,
+            doc_state=doc_state,
+            extracted=extracted,
+            ev_by_field=ev_by_field,
+            review_events=review_events,
+            application_id=application_id,
+            findings=findings,
+            consistent_fields=consistent_fields,
+            verified_fields=verified_fields,
+            discrepancies=discrepancies,
+            unresolved=unresolved,
+        )
 
         return (
             findings,
