@@ -7,6 +7,7 @@ from app.document_processing.extractor import DocumentExtractor
 from app.document_processing.ocr import OCRProcessor
 from app.document_processing.pdf_reader import PDFReader
 from app.schemas.applicant import Document
+from tests.ocr_support import requires_tesseract
 
 
 def test_document_schema_instantiation():
@@ -93,6 +94,7 @@ def test_single_page_render_keeps_page_identity_and_closes_document(
     assert len(opened) == 2 and all(pdf.is_closed for pdf in opened)
 
 
+@requires_tesseract
 def test_single_page_ocr_reports_backend_error_and_actual_text(monkeypatch):
     import pymupdf
     import pytesseract

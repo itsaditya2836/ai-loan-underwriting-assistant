@@ -14,6 +14,7 @@ from app.orchestration.orchestrator import UnderwritingOrchestrator
 from app.schemas.applicant import Applicant
 from app.schemas.decision import DecisionOutcome
 from app.schemas.underwriting import OrchestrationStatus
+from tests.ocr_support import requires_tesseract
 
 DOCUMENTS_DIR = "data/documents"
 
@@ -46,6 +47,7 @@ def test_process_normal_applicant_package(
     }
 
 
+@requires_tesseract
 def test_process_scanned_document_applicant(
     package_processor: DocumentPackageProcessor,
 ):
@@ -91,6 +93,7 @@ def test_nonexistent_package_directory(
     assert len(res.processing_errors) > 0
 
 
+@requires_tesseract
 def test_package_mixed_pdf_selective_ocr_duplicates_and_conflicts(
     package_processor: DocumentPackageProcessor, tmp_path
 ):
@@ -234,6 +237,7 @@ def _write_raster_salary_pdf(path, *, amount, low_contrast=False):
         (None, True, None),
     ],
 )
+@requires_tesseract
 def test_actual_raster_payroll_ocr_provenance_and_malformed_amount(
     package_processor, tmp_path, amount, low_contrast, expected
 ):

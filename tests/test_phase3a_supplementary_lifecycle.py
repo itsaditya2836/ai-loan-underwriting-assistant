@@ -47,6 +47,7 @@ from app.schemas import (
 from app.schemas.case_state import DocumentReferenceSummary
 from app.ui import api_client as ui_api_client
 from config.settings import get_settings
+from tests.ocr_support import requires_tesseract
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -504,6 +505,7 @@ def test_p3a_05_list_documents_includes_original_and_supplementary_provenance(
     assert after_map["bank_statement_followup.pdf"]["sha256"]
 
 
+@requires_tesseract
 def test_p3a_06_incremental_ocr_and_extraction_processes_only_new_docs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1822,6 +1824,7 @@ def test_checkpoint_write_failure_during_supplementary_intake_recovers(
 @pytest.mark.parametrize(
     "condition", ["severe_blur", "cropped_amount", "sparse_rotated"]
 )
+@requires_tesseract
 def test_difficult_supplementary_raster_preserves_financial_authority(
     condition, tmp_path, monkeypatch
 ):
@@ -1937,6 +1940,7 @@ def test_difficult_supplementary_raster_preserves_financial_authority(
 
 
 @pytest.mark.parametrize("first_amount", ["85,000.00", "60,000.00"])
+@requires_tesseract
 def test_conflicting_scanned_salary_survives_upload_order_and_repeat(
     first_amount, tmp_path
 ):

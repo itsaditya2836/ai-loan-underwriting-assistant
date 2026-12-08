@@ -28,6 +28,7 @@ from app.schemas.applicant import (
     RiskResult,
 )
 from config.settings import get_settings
+from tests.ocr_support import requires_tesseract
 
 DOCUMENTS_DIR = os.path.join("data", "documents")
 
@@ -221,7 +222,16 @@ def test_anomaly_detector_legacy_interface(sample_applicant: Applicant):
 # ==============================================================================
 
 
-@pytest.mark.parametrize("app_num", range(1, 6))
+@pytest.mark.parametrize(
+    "app_num",
+    [
+        1,
+        2,
+        3,
+        pytest.param(4, marks=requires_tesseract),
+        pytest.param(5, marks=requires_tesseract),
+    ],
+)
 def test_cohort_normal_applicants(
     app_num: int, intake_agent: DocumentIntakeAgent, fraud_agent: FraudAnomalyAgent
 ):
@@ -238,7 +248,9 @@ def test_cohort_normal_applicants(
     assert len(res.missing_evidence) == 0
 
 
-@pytest.mark.parametrize("app_num", range(6, 11))
+@pytest.mark.parametrize(
+    "app_num", [6, 7, 8, 9, pytest.param(10, marks=requires_tesseract)]
+)
 def test_cohort_income_mismatch_applicants(
     app_num: int, intake_agent: DocumentIntakeAgent, fraud_agent: FraudAnomalyAgent
 ):
