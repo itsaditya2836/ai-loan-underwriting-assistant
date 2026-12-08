@@ -35,9 +35,13 @@ from app.risk.features import (
     extract_features,
 )
 from app.risk.risk_model import (
+    DEFAULT_METADATA_PATH,
+    DEFAULT_MODEL_PATH,
     MLRiskModel,
     RiskModelContractError,
+    RiskModelIntegrityError,
     RiskModelLoadError,
+    compute_artifact_sha256,
 )
 from app.risk.rules import RiskRulesEngine
 from app.risk.scoring import RiskScorer
@@ -591,6 +595,35 @@ def test_ml_risk_model_rejects_feature_contract_mismatch(tmp_path):
 
     with pytest.raises(RiskModelContractError):
         MLRiskModel(model_path=real_model_path, metadata_path=str(bad_meta_path))
+
+
+def test_versioned_model_artifact_matches_metadata_sha256():
+    """The committed model artifact is byte-identical to the one its metadata records."""
+    with open(DEFAULT_METADATA_PATH, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    assert meta.get("artifact_sha256"), "metadata must record artifact_sha256"
+    assert compute_artifact_sha256(DEFAULT_MODEL_PATH) == meta["artifact_sha256"]
+    model = MLRiskModel()
+    assert model.model is not None
+
+
+def test_ml_risk_model_rejects_tampered_artifact_before_unpickling(
+    tmp_path, monkeypatch
+):
+    """A model file whose SHA-256 differs from metadata is refused before joblib.load."""
+    tampered = tmp_path / "tampered.joblib"
+    tampered.write_bytes(open(DEFAULT_MODEL_PATH, "rb").read() + b"\x00")
+    with open(DEFAULT_METADATA_PATH, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    meta_path = tmp_path / "meta.json"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    def _must_not_load(*_args, **_kwargs):
+        raise AssertionError("joblib.load must not run on an unverified artifact")
+
+    monkeypatch.setattr("app.risk.risk_model.joblib.load", _must_not_load)
+    with pytest.raises(RiskModelIntegrityError, match="SHA-256"):
+        MLRiskModel(model_path=str(tampered), metadata_path=str(meta_path))
 
 
 def test_risk_agent_baseline_mode_skips_ml_loading(tmp_path):
