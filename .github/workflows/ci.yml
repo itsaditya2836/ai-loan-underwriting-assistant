@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Offline suite only: never reach Gemini or Groq from CI.
+      GEMINI_ENABLED: "false"
+      GROQ_ENABLED: "false"
+      LLM_FALLBACK_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Tesseract OCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          tesseract --version
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Black
+        run: black --check .
+
+      - name: Verify risk model artifact
+        run: |
+          python - <<'PY'
+          import json
+          from app.risk.risk_model import compute_artifact_sha256
+          meta = json.load(open("models/risk_model_metadata.json"))
+          actual = compute_artifact_sha256("models/risk_model.joblib")
+          assert actual == meta["artifact_sha256"], (actual, meta["artifact_sha256"])
+          print("risk_model.joblib SHA-256 OK:", actual)
+          PY
+
+      - name: Pytest (offline)
+        run: python -m pytest -q -rs -p no:cacheprovider
