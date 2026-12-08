@@ -40,7 +40,7 @@ The last six are hybrid specialists. Their optional LLM responses provide bounde
 
 ## Install and start an offline demo
 
-Python **3.14.6** is the verified environment. Install Tesseract for scanned-PDF OCR and make its executable available locally. From the repository root:
+Python **3.14.6** is the verified environment. Install Tesseract for scanned-PDF OCR and make its executable available locally. The trained risk model is versioned in `models/`, and its SHA-256 is checked against `models/risk_model_metadata.json` before it loads. From the repository root:
 
 ```sh
 python3.14 -m venv .venv
@@ -74,7 +74,7 @@ The optional synthetic Gemini demonstration requires separate authorization. Use
 
 | Evidence | Result |
 | --- | --- |
-| Offline acceptance suite | 671 passed, 9 optional live tests skipped in Phase 4A. Ruff, Black across 198 Python files, dependency and SQLite checks passed. |
+| Offline acceptance suite | 846 passed, 9 optional live tests skipped on a clean clone with Tesseract installed (Phase 0, 8 Dec 2026). Ruff and Black pass across 208 Python files. The same checks run in GitHub Actions (`.github/workflows/ci.yml`). Without Tesseract, 23 real-OCR tests are skipped instead of failing. |
 | Synthetic demos | Complete, discrepant and incomplete cases completed through localhost with zero provider requests. The material income case moved from 19.27% declared DTI to 36.39% stressed DTI before authorized reconciliation. |
 | Synthetic model evaluation | 95% held-out accuracy on 20 synthetic records, balanced accuracy 93.75%, macro-F1 0.9365. |
 | Visual acceptance | Open. No new screenshots were captured in Phase 4A. |
