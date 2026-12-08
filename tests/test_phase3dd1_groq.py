@@ -377,6 +377,7 @@ def test_groq_sdk_errors_retry_redirect_and_disclosure(
         tmp_path,
         llm_fallback_enabled=True,
         llm_fallback_provider="gemini",
+        llm_fallback_on_rate_limit=False,
         gemini_enabled=(failure in (401, 429)),
     )
     manager = ProviderManager(cfg)

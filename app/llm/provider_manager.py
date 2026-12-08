@@ -7,7 +7,7 @@ import random
 import sqlite3
 import time
 from datetime import datetime, timezone
-from threading import Lock
+from threading import Lock, local
 from typing import Callable, Dict, Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -79,6 +79,10 @@ class ProviderManager:
             tuple[str, str, float, Optional[str]], BaseLLMProvider
         ] = {}
         self._case_lock = Lock()
+        self._slot_lock = Lock()
+        self._slot_cooldown_until: Dict[str, float] = {}
+        self._preferred_gemini_slot: Optional[str] = None
+        self._factory_context = local()
         self._case_call_counts: Dict[str, int] = {}
         self._case_estimated_costs: Dict[str, float] = {}
         self._budget_db_path: Optional[str] = None
@@ -95,12 +99,16 @@ class ProviderManager:
     def _default_gemini_factory(
         self, _provider: str, model: str, timeout: float
     ) -> BaseLLMProvider:
-        if self._gemini_credential_error() == LLMErrorCode.INVALID_API_KEY:
+        slot = (
+            getattr(self._factory_context, "gemini_slot", None)
+            or self.settings.gemini_credential_slot
+        )
+        if self._gemini_credential_error(slot) == LLMErrorCode.INVALID_API_KEY:
             raise InvalidAPIKeyError(
                 "gemini", "A separate Gemini credential is required."
             )
         return GeminiProvider(
-            api_key=self.settings.selected_gemini_api_key(),
+            api_key=self.settings.gemini_api_key_for_slot(slot),
             model_name=model,
             timeout_seconds=timeout,
         )
@@ -220,8 +228,12 @@ class ProviderManager:
             return LLMErrorCode.ROUTING_UNAVAILABLE
         return self._groq_credential_error()
 
-    def _gemini_credential_error(self) -> LLMErrorCode | None:
-        key = self.settings.selected_gemini_api_key()
+    def _gemini_credential_error(
+        self, slot: Optional[str] = None
+    ) -> LLMErrorCode | None:
+        key = self.settings.gemini_api_key_for_slot(
+            slot or self.settings.gemini_credential_slot
+        )
         if not key:
             return LLMErrorCode.MISSING_API_KEY
         if (
@@ -279,6 +291,7 @@ class ProviderManager:
         provider_override: Optional[str] = None,
         model_override: Optional[str] = None,
         timeout_seconds: Optional[float] = None,
+        gemini_slot: Optional[str] = None,
     ) -> BaseLLMProvider:
         """Resolve and instantiate/reuse the configured LLM adapter."""
         provider, model = self.resolve_provider_and_model(
@@ -286,22 +299,90 @@ class ProviderManager:
             model_override=model_override,
         )
         timeout = timeout_seconds or self.settings.llm_timeout_seconds
-        slot = self.settings.gemini_credential_slot if provider == "gemini" else None
+        slot = (
+            (gemini_slot or self.settings.gemini_credential_slot)
+            if provider == "gemini"
+            else None
+        )
         cache_key = (provider, model, timeout, slot)
         if cache_key not in self._adapter_cache:
             factory = self._factories.get(provider)
             if factory is None:
                 raise UnsupportedProviderError(provider)
-            self._adapter_cache[cache_key] = factory(provider, model, timeout)
+            self._factory_context.gemini_slot = slot
+            try:
+                self._adapter_cache[cache_key] = factory(provider, model, timeout)
+            finally:
+                self._factory_context.gemini_slot = None
         return self._adapter_cache[cache_key]
+
+    # --- Gemini key rotation -------------------------------------------------
+
+    def _rotation_slots(self) -> tuple[str, ...]:
+        selected = self.settings.gemini_credential_slot
+        if not self.settings.gemini_key_rotation_enabled or (
+            self.settings.gemini_api_key_for_slot(selected) is None
+        ):
+            # A missing selected key is an operator error: report it, never mask it.
+            return (selected,)
+        return self.settings.configured_gemini_slots() or (
+            self.settings.gemini_credential_slot,
+        )
+
+    def _slot_available(self, slot: str, now: float) -> bool:
+        return self._slot_cooldown_until.get(slot, 0.0) <= now
+
+    def _starting_gemini_slot(self) -> str:
+        """Prefer the last key that worked, skipping keys that are cooling down."""
+        slots = self._rotation_slots()
+        with self._slot_lock:
+            now = time.monotonic()
+            preferred = self._preferred_gemini_slot
+            if preferred in slots and self._slot_available(preferred, now):
+                return preferred
+            for slot in slots:
+                if self._slot_available(slot, now):
+                    return slot
+        return slots[0]
+
+    def _next_gemini_slot(self, tried: list[str]) -> Optional[str]:
+        with self._slot_lock:
+            now = time.monotonic()
+            for slot in self._rotation_slots():
+                if slot not in tried and self._slot_available(slot, now):
+                    return slot
+        return None
+
+    def _cool_down_slot(self, slot: str) -> None:
+        with self._slot_lock:
+            self._slot_cooldown_until[slot] = (
+                time.monotonic() + self.settings.gemini_key_cooldown_seconds
+            )
+            if self._preferred_gemini_slot == slot:
+                self._preferred_gemini_slot = None
+
+    def _remember_working_slot(self, slot: str) -> None:
+        with self._slot_lock:
+            self._preferred_gemini_slot = slot
+            self._slot_cooldown_until.pop(slot, None)
+
+    def _targets_gemini(self, request: LLMGenerationRequest) -> bool:
+        raw = request.provider_override
+        if raw is None or not raw.strip():
+            raw = self.settings.default_llm_provider or ""
+        return raw.strip().lower() == LLMProviderName.GEMINI.value
 
     def _can_fallback(
         self, err: LLMProviderError, primary_provider: str, primary_model: str
     ) -> bool:
         if not self.settings.llm_fallback_enabled:
             return False
-        if not err.retryable or err.error_code == LLMErrorCode.RATE_LIMIT:
-            # Quota errors stay with the chosen provider.
+        if not err.retryable:
+            return False
+        if (
+            err.error_code == LLMErrorCode.RATE_LIMIT
+            and not self.settings.llm_fallback_on_rate_limit
+        ):
             return False
         fb_provider = (self.settings.llm_fallback_provider or "").strip().lower()
         if not fb_provider:
@@ -590,6 +671,8 @@ class ProviderManager:
         request: LLMGenerationRequest,
         *,
         fallback_reason: Optional[str] = None,
+        gemini_slot: Optional[str] = None,
+        rotate_on_rate_limit: bool = False,
     ) -> tuple[LLMGenerationResponse, Optional[LLMProviderError]]:
         provider = request.provider_override or "unconfigured"
         model = request.model_override or "unconfigured"
@@ -614,6 +697,10 @@ class ProviderManager:
             )
 
         def record(response: LLMGenerationResponse, started_at: datetime) -> None:
+            if response.provider == LLMProviderName.GEMINI.value:
+                response.credential_slot = (
+                    gemini_slot or self.settings.gemini_credential_slot
+                )
             response.fallback_used = is_fallback
             response.fallback_reason = fallback_reason
             self._record_telemetry(
@@ -641,6 +728,7 @@ class ProviderManager:
                 provider_override=provider,
                 model_override=model,
                 timeout_seconds=request.timeout_seconds,
+                gemini_slot=gemini_slot,
             )
         except LLMProviderError as error:
             response = failure(error, started)
@@ -648,6 +736,12 @@ class ProviderManager:
             return response, error
 
         route = "fallback" if is_fallback else "primary"
+        if (
+            gemini_slot
+            and gemini_slot != self.settings.gemini_credential_slot
+            and provider == LLMProviderName.GEMINI.value
+        ):
+            route = f"{route}:key{gemini_slot}"
         max_attempts = self.settings.llm_max_retries + 1
         for attempt in range(max_attempts):
             started_at = datetime.now(timezone.utc)
@@ -697,7 +791,14 @@ class ProviderManager:
                 response = failure(exc, started)
 
             record(response, started_at)
-            if error is None or not error.retryable or attempt + 1 == max_attempts:
+            if (
+                error is None
+                or not error.retryable
+                or attempt + 1 == max_attempts
+                or (
+                    rotate_on_rate_limit and error.error_code == LLMErrorCode.RATE_LIMIT
+                )
+            ):
                 return response, error
 
             base_delay = self.settings.llm_retry_base_delay_seconds
@@ -760,8 +861,11 @@ class ProviderManager:
             response.content = sanitized_content
 
     def generate(self, request: LLMGenerationRequest) -> LLMGenerationResponse:
-        """Run one primary and at most one configured fallback, reserving every attempt."""
-        primary, error = self._run_provider(request)
+        """Run the primary (rotating Gemini keys on HTTP 429), then at most one fallback.
+
+        Every attempt reserves budget, so rotation stays inside the per-case call cap.
+        """
+        primary, error = self._run_primary_with_rotation(request)
         if (
             error is None
             or not request.allow_fallback
@@ -791,6 +895,41 @@ class ProviderManager:
                 f"{fallback_error.safe_message}"
             )
         return response
+
+    def _run_primary_with_rotation(
+        self, request: LLMGenerationRequest
+    ) -> tuple[LLMGenerationResponse, Optional[LLMProviderError]]:
+        if not self._targets_gemini(request):
+            return self._run_provider(request)
+        slot = self._starting_gemini_slot()
+        can_rotate = len(self._rotation_slots()) > 1
+        response, error = self._run_provider(
+            request, gemini_slot=slot, rotate_on_rate_limit=can_rotate
+        )
+        tried = [slot]
+        while (
+            error is not None
+            and error.error_code == LLMErrorCode.RATE_LIMIT
+            and self.settings.gemini_key_rotation_enabled
+        ):
+            self._cool_down_slot(slot)
+            next_slot = self._next_gemini_slot(tried)
+            if next_slot is None:
+                break
+            logger.warning(
+                "Gemini key slot %s is rate-limited; retrying with slot %s.",
+                slot,
+                next_slot,
+            )
+            slot = next_slot
+            tried.append(slot)
+            response, error = self._run_provider(
+                request, gemini_slot=slot, rotate_on_rate_limit=True
+            )
+        if error is None:
+            self._remember_working_slot(slot)
+        response.key_rotations = len(tried) - 1
+        return response, error
 
     def generate_text(
         self,

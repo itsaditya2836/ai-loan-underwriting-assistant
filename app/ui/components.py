@@ -678,6 +678,58 @@ def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def documentary_divergence(
+    ctx: Optional[Mapping[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Describe where the documents do not support the declared figures.
+
+    Returns None when they agree. Otherwise the result carries the documentary
+    eligibility and risk (shown first) and the declared values (shown second), so
+    an officer never reads "eligible, low risk" built only on what the applicant
+    typed.
+    """
+    if not ctx:
+        return None
+    elig = ctx.get("eligibility") or {}
+    risk = ctx.get("risk") or {}
+    doc = risk.get("documentary_basis") or {}
+    declared_status = str(ctx.get("eligibility_status") or elig.get("status") or "")
+    doc_status = elig.get("documentary_status")
+    subs = sorted((doc.get("substituted_fields") or {}).keys())
+    eligibility_differs = bool(doc_status) and doc_status != declared_status
+    delta = float(doc.get("score_delta") or 0.0)
+    risk_differs = bool(subs) and (
+        doc.get("risk_category") != ctx.get("risk_category") or abs(delta) >= 5.0
+    )
+    if not (eligibility_differs or risk_differs):
+        return None
+    parts = []
+    if eligibility_differs:
+        failed = ", ".join(elig.get("documentary_rules_failed") or [])
+        parts.append(
+            f"eligibility on documents is {doc_status}"
+            + (f" ({failed})" if failed else "")
+            + f", declared {declared_status}"
+        )
+    if risk_differs:
+        parts.append(
+            f"risk on documents is {doc.get('risk_category')} "
+            f"{float(doc.get('risk_score') or 0.0):.1f} ({delta:+.1f}), declared "
+            f"{ctx.get('risk_category')}"
+        )
+    joined = "; ".join(parts)
+    return {
+        "title": "Declared figures are not supported by the documents",
+        "text": joined[:1].upper()
+        + joined[1:]
+        + (f". Document values used for: {', '.join(subs)}." if subs else "."),
+        "doc_status": doc_status if eligibility_differs else None,
+        "doc_dti": elig.get("documentary_dti_ratio"),
+        "doc_risk_category": doc.get("risk_category") if risk_differs else None,
+        "doc_risk_score": doc.get("risk_score") if risk_differs else None,
+    }
+
+
 def render_risk_explanations(risk: Mapping[str, Any]) -> None:
     """Per-applicant drivers first; global importances labelled as global."""
     view = risk_explanation_rows(risk)

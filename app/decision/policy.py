@@ -50,6 +50,17 @@ class DecisionPolicy(BaseModel):
         default=EligibilityStatus.ELIGIBLE,
         description="Required Stage 4 status for an APPROVE recommendation",
     )
+    decline_on_contradicted_documentary_ineligibility: bool = Field(
+        default=True,
+        description=(
+            "If True, a HIGH identity or income anomaly together with documentary "
+            "ineligibility yields a REJECT recommendation (human review still required)"
+        ),
+    )
+    contradiction_anomaly_rule_prefixes: List[str] = Field(
+        default_factory=lambda: ["ANOM-ID-", "ANOM-INC-"],
+        description="Anomaly rule-id prefixes that contradict the declared identity or income",
+    )
     enforce_complete_documents: bool = Field(
         default=True,
         description="If True, missing required documents block APPROVE and require MANUAL_REVIEW",
@@ -127,6 +138,14 @@ REASON_CODES: Dict[str, Dict[str, str]] = {
         "category": "ANOMALY",
         "severity": "INFO",
         "description": "No suspicious cross-document anomalies or discrepancies detected.",
+    },
+    "DEC-ANOM-004": {
+        "category": "ANOMALY",
+        "severity": "BLOCKING",
+        "description": (
+            "Documents contradict the declared identity or income and the application "
+            "fails policy on its documented figures; decline recommended pending human review."
+        ),
     },
     "DEC-APP-001": {
         "category": "SYNTHESIS",

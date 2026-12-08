@@ -345,6 +345,10 @@ class SafeEligibilitySummary(BaseModel):
     max_eligible_amount: Optional[float] = None
     dti_ratio: Optional[float] = None
     rule_results: List[SafeEligibilityRuleSummary] = Field(default_factory=list)
+    documentary_status: Optional[str] = None
+    documentary_dti_ratio: Optional[float] = None
+    documentary_rules_failed: List[str] = Field(default_factory=list)
+    basis_statement: Optional[str] = None
 
 
 class SafeCreditRiskSummary(BaseModel):

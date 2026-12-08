@@ -155,6 +155,9 @@ _SYSTEM_PROMPT = (
     "Briefly explain material deterministic discrepancies and recommend short, actionable evidence checks. "
     "Complete every required JSON property and keep optional lists compact. "
     "Avoid repeating explanations, evidence citations, or supplied numbers. "
+    "Each document value says whether its source is independent; the loan application form only repeats "
+    "the applicant's own declaration. Text values such as names are withheld for privacy, not missing. "
+    "All amounts are Indian rupees (INR). "
     "NEVER declare a field CONSISTENT, VERIFIED, or HUMAN_VERIFIED on your own, and ONLY cite existing evidence_ids."
 )
 
@@ -178,6 +181,30 @@ _FIELD_REVIEW_KEYWORDS: Dict[str, tuple[str, ...]] = {
 _AUTHORIZED_HUMAN_VERIFICATION_ROLES = frozenset(
     {"UNDERWRITER", "SUPERVISOR", "ADMINISTRATOR"}
 )
+
+
+_SELF_DECLARED_DOCUMENTS = ("loan_application",)
+
+
+def _labelled_document_value(key: str, value: Any) -> Dict[str, Any]:
+    """Label a compared value with its source and whether that source is independent.
+
+    The applicant's own form repeats the declaration, so it is not independent.
+    Text values (names) are withheld for privacy; the advisor is told they differ.
+    """
+    source = key.split("@", 1)[1] if "@" in key else key
+    item: Dict[str, Any] = {
+        "source": source,
+        "independent": not source.startswith(_SELF_DECLARED_DOCUMENTS),
+    }
+    if type(value) in (int, float):
+        item["value"] = value
+    else:
+        item["value"] = None
+        item["note"] = (
+            "text value withheld for privacy; it differs from the declaration"
+        )
+    return item
 
 
 class VerificationAgent(BaseHybridAgent):
@@ -1510,6 +1537,7 @@ class VerificationAgent(BaseHybridAgent):
         )
 
         warnings: List[str] = []
+        advisory_warnings: List[str] = []  # advisory outages never degrade status
         llm_summary: Optional[str] = None
         provider_meta = None
         all_findings = list(det_findings)
@@ -1531,9 +1559,9 @@ class VerificationAgent(BaseHybridAgent):
                             None,
                         ),
                         "document_values": [
-                            value
+                            _labelled_document_value(key, value)
                             for key, value in (d.get("values") or {}).items()
-                            if key != "declared" and type(value) in (int, float)
+                            if key != "declared"
                         ],
                     }
                     for d in discrepancies[:6]
@@ -1549,7 +1577,7 @@ class VerificationAgent(BaseHybridAgent):
                 max_tokens=VERIFICATION_MAX_OUTPUT_TOKENS,
             )
             if llm_warn:
-                warnings.append(llm_warn)
+                advisory_warnings.append(llm_warn)
             if llm_out is not None:
                 llm_summary = scrub_sensitive_text(llm_out.reviewer_summary)
                 for item in llm_out.discrepancy_interpretations:
@@ -1645,7 +1673,7 @@ class VerificationAgent(BaseHybridAgent):
                 uncertainty_notes=list(unresolved),
             ),
             uncertainty_notes=list(unresolved),
-            warnings=warnings,
+            warnings=[*warnings, *advisory_warnings],
             errors=[],
             provider_metadata=provider_meta,
         )

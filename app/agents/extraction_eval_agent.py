@@ -398,6 +398,7 @@ class ExtractionEvaluationAgent(BaseHybridAgent):
         )
 
         warnings: List[str] = []
+        advisory_warnings: List[str] = []  # advisory outages never degrade status
         llm_assessment: Optional[str] = None
         all_findings = list(det_findings)
         evidence_out = list(known_evidence)
@@ -421,7 +422,7 @@ class ExtractionEvaluationAgent(BaseHybridAgent):
                 max_tokens=450,
             )
             if llm_warn:
-                warnings.append(llm_warn)
+                advisory_warnings.append(llm_warn)
             if llm_out is not None:
                 llm_assessment = scrub_sensitive_text(llm_out.overall_assessment)
                 orig_by_field = {
@@ -506,7 +507,7 @@ class ExtractionEvaluationAgent(BaseHybridAgent):
                 if missing_critical
                 else []
             ),
-            warnings=warnings,
+            warnings=[*warnings, *advisory_warnings],
             errors=[],
             provider_metadata=provider_meta,
         )

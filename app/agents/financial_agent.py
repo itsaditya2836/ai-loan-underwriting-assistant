@@ -15,6 +15,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.advisory_grounding import (
+    grounding_issues,
+    open_discrepancy_fields,
+    withheld_note,
+)
 from app.agents.base import (
     BaseHybridAgent,
     collect_suppressed_doc_fields,
@@ -1011,6 +1016,7 @@ class FinancialAnalysisAgent(BaseHybridAgent):
         evidence_out = list(all_known_evidence)
         all_findings = list(det_findings)
         warnings: List[str] = []
+        advisory_warnings: List[str] = []  # advisory outages never degrade status
         llm_commentary: Optional[str] = None
         provider_meta = None
 
@@ -1038,7 +1044,20 @@ class FinancialAnalysisAgent(BaseHybridAgent):
                 max_tokens=400,
             )
             if llm_warn:
-                warnings.append(llm_warn)
+                advisory_warnings.append(llm_warn)
+            if llm_out is not None:
+                issues = grounding_issues(
+                    [
+                        llm_out.overall_commentary,
+                        *(obs.explanation for obs in llm_out.observations),
+                    ],
+                    open_fields=open_discrepancy_fields(discrepancies),
+                )
+                if issues:
+                    advisory_warnings.append(
+                        withheld_note("financial analysis", issues)
+                    )
+                    llm_out = None
             if llm_out is not None:
                 llm_commentary = scrub_sensitive_text(llm_out.overall_commentary)
                 for obs in llm_out.observations:
@@ -1137,7 +1156,7 @@ class FinancialAnalysisAgent(BaseHybridAgent):
                 uncertainty_notes=list(uncertainties),
             ),
             uncertainty_notes=list(uncertainties),
-            warnings=warnings,
+            warnings=[*warnings, *advisory_warnings],
             errors=[],
             provider_metadata=provider_meta,
         )

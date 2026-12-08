@@ -274,6 +274,7 @@ class FraudInvestigationAgent(BaseHybridAgent):
             unresolved.append(concern)
 
         warnings: List[str] = []
+        advisory_warnings: List[str] = []  # advisory outages never degrade status
         llm_summary: Optional[str] = None
         provider_meta = None
 
@@ -303,7 +304,7 @@ class FraudInvestigationAgent(BaseHybridAgent):
                 max_tokens=450,
             )
             if llm_warn:
-                warnings.append(llm_warn)
+                advisory_warnings.append(llm_warn)
             if llm_out is not None:
                 llm_summary = scrub_sensitive_text(llm_out.investigation_summary)
                 flags_by_id = {f.rule_id: f for f in anomaly_result.flags}
@@ -398,7 +399,7 @@ class FraudInvestigationAgent(BaseHybridAgent):
                 uncertainty_notes=list(unresolved),
             ),
             uncertainty_notes=list(unresolved),
-            warnings=warnings,
+            warnings=[*warnings, *advisory_warnings],
             errors=[],
             provider_metadata=provider_meta,
         )

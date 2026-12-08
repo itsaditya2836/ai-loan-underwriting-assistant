@@ -37,7 +37,12 @@ class Settings(BaseSettings):
     gemini_api_key: Optional[str] = Field(default=None, repr=False, exclude=True)
     gemini_api_key_2: Optional[str] = Field(default=None, repr=False, exclude=True)
     gemini_api_key_3: Optional[str] = Field(default=None, repr=False, exclude=True)
-    gemini_credential_slot: Literal["1", "2", "3"] = "1"
+    gemini_api_key_4: Optional[str] = Field(default=None, repr=False, exclude=True)
+    gemini_credential_slot: Literal["1", "2", "3", "4"] = "1"
+    # When the selected Gemini key is rate-limited (HTTP 429), retry the same request
+    # with the next configured key slot before giving up or falling back.
+    gemini_key_rotation_enabled: bool = True
+    gemini_key_cooldown_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
     gemini_model: Optional[str] = GEMINI_MODEL
     groq_enabled: bool = False
     groq_api_key: Optional[str] = Field(default=None, repr=False, exclude=True)
@@ -47,6 +52,8 @@ class Settings(BaseSettings):
     llm_fallback_enabled: bool = False
     llm_fallback_provider: Optional[str] = None
     llm_fallback_model: Optional[str] = None
+    # Allow the configured fallback provider after every Gemini key is rate-limited.
+    llm_fallback_on_rate_limit: bool = True
     llm_max_retries: int = Field(default=1, ge=0, le=5)
     llm_retry_base_delay_seconds: float = Field(default=0.5, ge=0.0, le=30.0)
     llm_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
@@ -195,14 +202,39 @@ class Settings(BaseSettings):
             )
         return self
 
-    def gemini_api_keys(self) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    def gemini_api_keys(self) -> tuple[Optional[str], ...]:
         """Expose configured credentials only for selection and redaction checks."""
-        return self.gemini_api_key, self.gemini_api_key_2, self.gemini_api_key_3
+        return (
+            self.gemini_api_key,
+            self.gemini_api_key_2,
+            self.gemini_api_key_3,
+            self.gemini_api_key_4,
+        )
+
+    def gemini_api_key_for_slot(self, slot: str) -> Optional[str]:
+        """Return the stripped key in one slot ("1" to "4"), or None when empty."""
+        keys = self.gemini_api_keys()
+        index = int(slot) - 1
+        if not 0 <= index < len(keys):
+            return None
+        return (keys[index] or "").strip() or None
+
+    def configured_gemini_slots(self) -> tuple[str, ...]:
+        """Slots holding a distinct key, starting at the selected slot."""
+        order = [str(n) for n in range(1, len(self.gemini_api_keys()) + 1)]
+        start = order.index(self.gemini_credential_slot)
+        seen: set[str] = set()
+        slots = []
+        for slot in order[start:] + order[:start]:
+            key = self.gemini_api_key_for_slot(slot)
+            if key and key not in seen:
+                seen.add(key)
+                slots.append(slot)
+        return tuple(slots)
 
     def selected_gemini_api_key(self) -> Optional[str]:
-        """Resolve the operator's selected slot without trying any other slot."""
-        key = self.gemini_api_keys()[int(self.gemini_credential_slot) - 1]
-        return (key or "").strip() or None
+        """Resolve the operator's selected slot (rotation happens in ProviderManager)."""
+        return self.gemini_api_key_for_slot(self.gemini_credential_slot)
 
     def has_gemini_api_key(self) -> bool:
         """Return True when the selected Gemini slot is configured."""

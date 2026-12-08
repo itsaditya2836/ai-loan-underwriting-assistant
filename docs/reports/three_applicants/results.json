@@ -1,0 +1,1243 @@
+[
+  {
+    "case": "A",
+    "label": "Clean: details and documents agree",
+    "expected": "Approve-level recommendation with no discrepancies or fraud flags",
+    "live": false,
+    "elapsed_s": 0.1,
+    "status": "awaiting_human_review",
+    "recommendation": "APPROVE",
+    "reasons": [
+      {
+        "code": "DEC-APP-001",
+        "text": "code='DEC-APP-001' category='SYNTHESIS' severity='INFO' description='Application satisfies all policy requirements: ELIGIBLE status, LOW risk profile (Score: 34.7/100), complete document evidence, and zero material anomalies or agent conflicts.' evidence='Eligibility: ELIGIBLE, Risk Tier: LOW (34.7/100), Anomalies: NONE' source_agent='DecisionReasoningAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Cross-source agreement (CONSISTENT) only for age, applicant_name, bank_balance, employer_name, employment_type, existing_emi, loan_amount, loan_tenure, monthly_income; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on both declared and documentary data.",
+    "discrepancies": [],
+    "verified_fields": {},
+    "unresolved_questions": [],
+    "fraud_severity": "NONE",
+    "fraud_flags": [],
+    "ratios": {
+      "dti_ratio": 24.59,
+      "emi_to_income_ratio": 24.59,
+      "loan_to_income_ratio": 0.53,
+      "liquidity_coverage_months": 13.7
+    },
+    "risk_score": 34.72,
+    "risk_category": "LOW",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 34.72,
+      "risk_category": "LOW",
+      "score_delta": 0.0,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {},
+      "note": "Documents agree with the declared model inputs."
+    },
+    "counterfactuals": [
+      "LOW would become MEDIUM if credit_score were 750 (declared 780), other inputs unchanged.",
+      "LOW would become MEDIUM if existing_emi were 21,000 (declared 8,000), other inputs unchanged."
+    ],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "verification": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "fraud_investigation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "financial_analysis": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "credit_risk": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [],
+      "fraud_investigation": [],
+      "financial_analysis": [],
+      "credit_risk": [],
+      "underwriting_decision": []
+    },
+    "llm_requests": [],
+    "llm_calls": 0,
+    "llm_cost_usd": 0
+  },
+  {
+    "case": "A",
+    "label": "Clean: details and documents agree",
+    "expected": "Approve-level recommendation with no discrepancies or fraud flags",
+    "live": true,
+    "elapsed_s": 14.9,
+    "status": "awaiting_human_review",
+    "recommendation": "APPROVE",
+    "reasons": [
+      {
+        "code": "DEC-APP-001",
+        "text": "code='DEC-APP-001' category='SYNTHESIS' severity='INFO' description='Application satisfies all policy requirements: ELIGIBLE status, LOW risk profile (Score: 34.7/100), complete document evidence, and zero material anomalies or agent conflicts.' evidence='Eligibility: ELIGIBLE, Risk Tier: LOW (34.7/100), Anomalies: NONE' source_agent='DecisionReasoningAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Cross-source agreement (CONSISTENT) only for age, applicant_name, bank_balance, employer_name, employment_type, existing_emi, loan_amount, loan_tenure, monthly_income; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on both declared and documentary data.",
+    "discrepancies": [],
+    "verified_fields": {},
+    "unresolved_questions": [],
+    "fraud_severity": "NONE",
+    "fraud_flags": [],
+    "ratios": {
+      "dti_ratio": 24.59,
+      "emi_to_income_ratio": 24.59,
+      "loan_to_income_ratio": 0.53,
+      "liquidity_coverage_months": 13.7
+    },
+    "risk_score": 34.72,
+    "risk_category": "LOW",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 34.72,
+      "risk_category": "LOW",
+      "score_delta": 0.0,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {},
+      "note": "Documents agree with the declared model inputs."
+    },
+    "counterfactuals": [
+      "LOW would become MEDIUM if credit_score were 750 (declared 780), other inputs unchanged.",
+      "LOW would become MEDIUM if existing_emi were 21,000 (declared 8,000), other inputs unchanged."
+    ],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "fraud_investigation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "verification": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "financial_analysis": {
+        "status": "completed",
+        "provider": "gemini",
+        "error": null
+      },
+      "credit_risk": {
+        "status": "completed",
+        "provider": "groq",
+        "error": null
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": "gemini",
+        "error": null
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [],
+      "fraud_investigation": [],
+      "financial_analysis": [
+        "The debt-to-income ratio is calculated at 24.59%, which is within standard industry thresholds for personal lending.",
+        "Monthly disposable income is 46,637.97 INR after accounting for total obligations of 23,362.03 INR."
+      ],
+      "credit_risk": [
+        "The debt-to-income ratio is calculated at 24.59%, which is within standard industry thresholds for personal lending.",
+        "Monthly disposable income is 46,637.97 INR after accounting for total obligations of 23,362.03 INR."
+      ],
+      "underwriting_decision": [
+        "The debt-to-income ratio is calculated at 24.59%, which is within standard industry thresholds for personal lending.",
+        "Monthly disposable income is 46,637.97 INR after accounting for total obligations of 23,362.03 INR.",
+        "The applicant presents a self-declared credit score of 780. While the automated assessment suggests a low-risk profile, the current evide..."
+      ]
+    },
+    "llm_requests": [
+      {
+        "schema": "LLMFinancialReviewSchema",
+        "ok": true,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "1",
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 2.15,
+        "prompt_chars": 529,
+        "output": {
+          "overall_commentary": "The applicant demonstrates a stable financial profile with a monthly income of 95,000 INR and a debt-to-income ratio of 24.59%. The disposable income of 46,637.97 INR provides sufficient buffer for additional obligations.",
+          "observations": [
+            {
+              "metric_id": "DTI_RATIO",
+              "explanation": "The debt-to-income ratio is calculated at 24.59%, which is within standard industry thresholds for personal lending.",
+              "recommended_followup": "None required; ratio is within acceptable limits.",
+              "referenced_evidence_ids": [
+                "EV-d8636e0568",
+                "EV-f60de2e82a"
+              ]
+            },
+            {
+              "metric_id": "DISPOSABLE_INCOME",
+              "explanation": "Monthly disposable income is 46,637.97 INR after accounting for total obligations of 23,362.03 INR.",
+              "recommended_followup": "Verify consistency of monthly obligations against bank statements.",
+              "referenced_evidence_ids": [
+                "EV-edc971673e",
+                "EV-370b069674"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "schema": "LLMCreditRiskReviewSchema",
+        "ok": true,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 6.13,
+        "prompt_chars": 1405,
+        "output": {
+          "underwriter_explanation": "The RandomForest model assigns a low risk score of 34.72, largely driven by a strong credit score (780) and healthy debt\u2011to\u2011income and liquidity metrics. However, the score relies on an unverified self\u2011declared credit score, which introduces uncertainty about the applicant\u2019s true creditworthiness.",
+          "verification_recommendations": [
+            "Obtain an official credit bureau report to confirm the credit score and repayment history.",
+            "Request recent bank statements to verify the reported bank balance and monthly income.",
+            "Verify the debt\u2011to\u2011income ratio with actual loan statements.",
+            "Confirm the liquidity cushion by reviewing recent cash flow statements."
+          ],
+          "uncertainty_summary": "The credit score is self\u2011declared and unverified, creating material uncertainty about repayment discipline. No bureau or repayment history is available to corroborate the score.",
+          "referenced_evidence_ids": [
+            "EV-d8636e0568",
+            "EV-f60de2e82a",
+            "EV-edc971673e",
+            "EV-370b069674",
+            "EV-4647bd7533",
+            "EV-4a97bb4770",
+            "EV-e64298e8eb",
+            "EV-d9b72a5567",
+            "EV-8e91656bb3",
+            "EV-cc5353a5ac",
+            "EV-aedbe1e064",
+            "EV-8c7bfd83c3"
+          ]
+        }
+      },
+      {
+        "schema": "LLMDecisionSynthesisSchema",
+        "ok": true,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "1",
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 6.51,
+        "prompt_chars": 872,
+        "output": {
+          "executive_summary": "The applicant presents a self-declared credit score of 780. While the automated assessment suggests a low-risk profile, the current evidence set lacks independent verification of income or employment stability. The analysis relies on the provided evidence IDs without external validation of the applicant's financial standing.",
+          "cross_agent_conflicts": [
+            "Discrepancy between self-declared credit score and lack of independent bureau verification in provided evidence."
+          ],
+          "underwriter_questions": [
+            "Can you confirm the source of the 780 credit score as it is self-declared?",
+            "Are there additional documents available to verify the income levels stated in the application?",
+            "Why is there no independent verification of employment status within the provided evidence set?"
+          ],
+          "referenced_evidence_ids": [
+            "EV-d8636e0568",
+            "EV-f60de2e82a",
+            "EV-edc971673e",
+            "EV-370b069674",
+            "EV-4647bd7533",
+            "EV-4a97bb4770",
+            "EV-e64298e8eb",
+            "EV-d9b72a5567",
+            "EV-8e91656bb3",
+            "EV-cc5353a5ac",
+            "EV-aedbe1e064",
+            "EV-8c7bfd83c3"
+          ]
+        }
+      }
+    ],
+    "llm_calls": 6,
+    "llm_cost_usd": 0.00436438
+  },
+  {
+    "case": "B",
+    "label": "One mismatch: declared income higher than payslip and bank credit",
+    "expected": "Manual review that names the income mismatch (110,000 declared vs 82,000 documented)",
+    "live": false,
+    "elapsed_s": 0.1,
+    "status": "awaiting_human_review",
+    "recommendation": "MANUAL_REVIEW",
+    "reasons": [
+      {
+        "code": "DEC-ANOM-002",
+        "text": "code='DEC-ANOM-002' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%. Human verification required to resolve discrepancy.' evidence=\"Expected: INR 110,000.00 | Observed: INR 82,000.00 (Bank statement credit excerpt: 'Salary credit transaction: INR 82000.00')\" source_agent='FraudAnomalyAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%. Human verification required to resolve discrepancy.",
+      "Income divergence stress scenario: declared DTI=26.54%, extracted-salary stressed DTI=35.6% (divergence=25.45%).",
+      "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%).",
+      "Anomaly indicators require human investigation (indicators are not proof of fraud).",
+      "Cross-source agreement (CONSISTENT) only for age, applicant_name, bank_balance, employer_name, employment_type, existing_emi, loan_amount, loan_tenure; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required.",
+      "Specialist stages requiring completion/review: verification:requires_review, financial_analysis:requires_review, fraud_investigation:requires_review, credit_risk:requires_review."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on both declared and documentary data.",
+    "discrepancies": [
+      {
+        "field_id": "monthly_income",
+        "category": "INCOME",
+        "values": {
+          "declared": 110000.0,
+          "salary_credit@bank_statement.pdf": 82000.0,
+          "monthly_income@loan_application.pdf": 110000.0,
+          "net_salary@salary_slip.pdf": 82000.0
+        },
+        "explanation": "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%)."
+      }
+    ],
+    "verified_fields": {},
+    "unresolved_questions": [
+      "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%)."
+    ],
+    "fraud_severity": "MEDIUM",
+    "fraud_flags": [
+      {
+        "rule": "ANOM-INC-001",
+        "severity": "MEDIUM",
+        "text": "Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%."
+      }
+    ],
+    "ratios": {
+      "dti_ratio": 26.54,
+      "emi_to_income_ratio": 26.54,
+      "loan_to_income_ratio": 0.61,
+      "liquidity_coverage_months": 9.59
+    },
+    "risk_score": 42.68,
+    "risk_category": "MEDIUM",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 43.96,
+      "risk_category": "MEDIUM",
+      "score_delta": 1.28,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {
+        "monthly_income": "bank_statement.pdf"
+      },
+      "note": "Same model scored with documentary values; credit score stays self-declared. Context for the reviewer, not authoritative."
+    },
+    "counterfactuals": [
+      "MEDIUM would become LOW if credit_score were 765 (declared 745), other inputs unchanged.",
+      "MEDIUM would become LOW if monthly_income were 145,000 (declared 110,000), other inputs unchanged."
+    ],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "fraud_investigation": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "financial_analysis": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "verification": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "credit_risk": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [],
+      "fraud_investigation": [],
+      "financial_analysis": [],
+      "credit_risk": [],
+      "underwriting_decision": []
+    },
+    "llm_requests": [],
+    "llm_calls": 0,
+    "llm_cost_usd": 0
+  },
+  {
+    "case": "B",
+    "label": "One mismatch: declared income higher than payslip and bank credit",
+    "expected": "Manual review that names the income mismatch (110,000 declared vs 82,000 documented)",
+    "live": true,
+    "elapsed_s": 15.6,
+    "status": "awaiting_human_review",
+    "recommendation": "MANUAL_REVIEW",
+    "reasons": [
+      {
+        "code": "DEC-ANOM-002",
+        "text": "code='DEC-ANOM-002' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%. Human verification required to resolve discrepancy.' evidence=\"Expected: INR 110,000.00 | Observed: INR 82,000.00 (Bank statement credit excerpt: 'Salary credit transaction: INR 82000.00')\" source_agent='FraudAnomalyAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%. Human verification required to resolve discrepancy.",
+      "Income divergence stress scenario: declared DTI=26.54%, extracted-salary stressed DTI=35.6% (divergence=25.45%).",
+      "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%).",
+      "Is there an undisclosed secondary income source or an error in the application declaration?",
+      "Anomaly indicators require human investigation (indicators are not proof of fraud).",
+      "Cross-source agreement (CONSISTENT) only for age, applicant_name, bank_balance, employer_name, employment_type, existing_emi, loan_amount, loan_tenure; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required.",
+      "Specialist stages requiring completion/review: verification:requires_review, financial_analysis:requires_review, fraud_investigation:requires_review, credit_risk:requires_review."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on both declared and documentary data.",
+    "discrepancies": [
+      {
+        "field_id": "monthly_income",
+        "category": "INCOME",
+        "values": {
+          "declared": 110000.0,
+          "salary_credit@bank_statement.pdf": 82000.0,
+          "monthly_income@loan_application.pdf": 110000.0,
+          "net_salary@salary_slip.pdf": 82000.0
+        },
+        "explanation": "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%)."
+      }
+    ],
+    "verified_fields": {},
+    "unresolved_questions": [
+      "Declared monthly income (110,000.00) differs beyond 15% tolerance from: bank_statement.pdf=82,000.00 (diff=25.5%); salary_slip.pdf=82,000.00 (diff=25.5%).",
+      "Is there an undisclosed secondary income source or an error in the application declaration?"
+    ],
+    "fraud_severity": "MEDIUM",
+    "fraud_flags": [
+      {
+        "rule": "ANOM-INC-001",
+        "severity": "MEDIUM",
+        "text": "Income discrepancy detected: Declared monthly income (INR 110,000.00) materially exceeds verified bank statement recurring salary credit (INR 82,000.00) by 25.5%."
+      }
+    ],
+    "ratios": {
+      "dti_ratio": 26.54,
+      "emi_to_income_ratio": 26.54,
+      "loan_to_income_ratio": 0.61,
+      "liquidity_coverage_months": 9.59
+    },
+    "risk_score": 42.68,
+    "risk_category": "MEDIUM",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 43.96,
+      "risk_category": "MEDIUM",
+      "score_delta": 1.28,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {
+        "monthly_income": "bank_statement.pdf"
+      },
+      "note": "Same model scored with documentary values; credit score stays self-declared. Context for the reviewer, not authoritative."
+    },
+    "counterfactuals": [
+      "MEDIUM would become LOW if credit_score were 765 (declared 745), other inputs unchanged.",
+      "MEDIUM would become LOW if monthly_income were 145,000 (declared 110,000), other inputs unchanged."
+    ],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "financial_analysis": {
+        "status": "requires_review",
+        "provider": "gemini",
+        "error": null
+      },
+      "verification": {
+        "status": "requires_review",
+        "provider": "gemini",
+        "error": null
+      },
+      "fraud_investigation": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": null
+      },
+      "credit_risk": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": "INVALID_REQUEST"
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": "gemini",
+        "error": "STRUCTURED_OUTPUT_VALIDATION_ERROR"
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [
+        "The applicant's self-declared income is 34% higher than the income reflected in independent financial documents."
+      ],
+      "fraud_investigation": [
+        "The applicant\u2019s declared income does not align with the figures reported in the provided financial documents. This discrepancy could stem..."
+      ],
+      "financial_analysis": [
+        "A material divergence exists between the applicant's declared monthly income of INR 110,000.00 and the extracted net salary figures."
+      ],
+      "credit_risk": [
+        "A material divergence exists between the applicant's declared monthly income of INR 110,000.00 and the extracted net salary figures.",
+        "The applicant's self-declared income is 34% higher than the income reflected in independent financial documents."
+      ],
+      "underwriting_decision": [
+        "The applicant's self-declared income is 34% higher than the income reflected in independent financial documents.",
+        "A material divergence exists between the applicant's declared monthly income of INR 110,000.00 and the extracted net salary figures.",
+        "The applicant\u2019s declared income does not align with the figures reported in the provided financial documents. This discrepancy could stem..."
+      ]
+    },
+    "llm_requests": [
+      {
+        "schema": "LLMFinancialReviewSchema",
+        "ok": true,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "1",
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 1.85,
+        "prompt_chars": 652,
+        "output": {
+          "overall_commentary": "The applicant reports a monthly income of INR 110,000.00 with a calculated DTI of 26.54%. However, there is a significant discrepancy between the declared income and the extracted net salary data, which requires further verification to ensure the accuracy of the debt-to-income assessment.",
+          "observations": [
+            {
+              "metric_id": "income_verification",
+              "explanation": "A material divergence exists between the applicant's declared monthly income of INR 110,000.00 and the extracted net salary figures.",
+              "recommended_followup": "Request recent bank statements or salary slips to reconcile the income discrepancy.",
+              "referenced_evidence_ids": [
+                "EV-60fe13b439",
+                "EV-fb07e30c6f",
+                "EV-6278035310"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "schema": "LLMVerificationReviewSchema",
+        "ok": true,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "1",
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 2.85,
+        "prompt_chars": 795,
+        "output": {
+          "reviewer_summary": "The applicant's declared monthly income of 110,000 INR significantly exceeds the 82,000 INR verified through independent bank statements and salary slips. This discrepancy suggests an overstatement of income in the application, requiring further investigation into the source of the variance.",
+          "discrepancy_interpretations": [
+            {
+              "field_id": "monthly_income",
+              "contextual_explanation": "The applicant's self-declared income is 34% higher than the income reflected in independent financial documents.",
+              "recommended_followup_action": "Request an explanation for the income variance and verify if additional income sources exist.",
+              "unresolved_question": "Is there an undisclosed secondary income source or an error in the application declaration?",
+              "referenced_evidence_ids": [
+                "EV-60fe13b439",
+                "EV-fb07e30c6f",
+                "EV-6278035310"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "schema": "LLMFraudInvestigationSchema",
+        "ok": true,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 5.99,
+        "prompt_chars": 553,
+        "output": {
+          "investigation_summary": "The system flagged an income mismatch anomaly (ANOM-INC-001) with medium severity. No additional anomalies were reported. The evidence set includes 11 documents that may provide context for the income figures reported by the applicant.",
+          "interpretations": [
+            {
+              "anomaly_id": "ANOM-INC-001",
+              "interpretation": "The applicant\u2019s declared income does not align with the figures reported in the provided financial documents. This discrepancy could stem from reporting errors, outdated statements, or legitimate changes in earnings not yet reflected in the latest documents.",
+              "benign_alternatives": [
+                "1. The applicant recently received a salary increment or bonus that has not yet been updated in the official documents.",
+                "2. The applicant\u2019s income includes freelance or contract work that is not captured in the standard payroll statements.",
+                "3. The applicant\u2019s documents are outdated and reflect a prior salary level before a recent promotion."
+              ],
+              "recommended_steps": [
+                "1. Cross\u2011check the applicant\u2019s latest payslips and bank statements for the most recent salary deposits.",
+                "2. Request a recent employment verification letter or updated salary slip from the employer.",
+                "3. Verify the applicant\u2019s tax returns for the current fiscal year to confirm reported earnings."
+              ],
+              "referenced_evidence_ids": [
+                "EV-60fe13b439",
+                "EV-fb07e30c6f",
+                "EV-6278035310",
+                "EV-2978905a7c",
+                "EV-f9227732af",
+                "EV-e09373c566",
+                "EV-0aa99cfd46",
+                "EV-a66b346119",
+                "EV-ac820eeb5d",
+                "EV-b41b1a82a7",
+                "EV-bb8312770f",
+                "EV-d697ac84df"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "schema": "LLMCreditRiskReviewSchema",
+        "ok": false,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": "INVALID_REQUEST",
+        "seconds": 7.42,
+        "prompt_chars": 1646,
+        "output": null
+      },
+      {
+        "schema": "LLMDecisionSynthesisSchema",
+        "ok": false,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "1",
+        "key_rotations": 0,
+        "error": "STRUCTURED_OUTPUT_VALIDATION_ERROR",
+        "seconds": 1.92,
+        "prompt_chars": 1465,
+        "output": null
+      }
+    ],
+    "llm_calls": 9,
+    "llm_cost_usd": 0.00593518
+  },
+  {
+    "case": "C",
+    "label": "Many errors: income, EMI, balance, name and tenure all wrong",
+    "expected": "Never approve; reject or manual review listing every mismatch, with fraud indicators",
+    "live": false,
+    "elapsed_s": 0.1,
+    "status": "awaiting_human_review",
+    "recommendation": "REJECT",
+    "reasons": [
+      {
+        "code": "DEC-ANOM-004",
+        "text": "code='DEC-ANOM-004' category='ANOMALY' severity='BLOCKING' description='Documents contradict the declared identity and income and the application fails policy on its documented figures (MAX_POST_LOAN_DTI, REQUESTED_AMOUNT_WITHIN_CAPACITY). Decline recommended; a human underwriter must confirm.' evidence='ANOM-ID-001: expected Arjun Patil, observed Arun Patil; ANOM-INC-001: expected INR 150,000.00, observed INR 62,000.00' source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description=\"Cross-document discrepancy detected (ANOM-ID-001): Identity mismatch detected: Supporting document 'salary_slip' records name 'Arun Patil', which does not match declared applicant name 'Arjun Patil'. Human verification required to resolve discrepancy.\" evidence=\"Expected: Arjun Patil | Observed: Arun Patil (Extracted from salary_slip.pdf (Page 1): 'Name:\\nArun Patil')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 150,000.00) materially exceeds verified bank statement recurring salary credit (INR 62,000.00) by 58.7%. Human verification required to resolve discrepancy.' evidence=\"Expected: INR 150,000.00 | Observed: INR 62,000.00 (Bank statement credit excerpt: 'Salary credit transaction: INR 62000.00')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-FIN-001): Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring loan EMI debits (INR 21,000.00) exceeding declared existing obligations (INR 4,000.00) by INR 17,000.00. Human verification required to resolve discrepancy.' evidence=\"Expected: Declared EMI: INR 4,000.00 | Observed: Bank EMI Debits: INR 21,000.00 (Bank statement debit transaction: 'EMI auto-debit transaction: INR 21000.00')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-FIN-002): Bank balance inconsistency detected: Declared bank balance (INR 600,000.00) materially exceeds verified statement closing balance (INR 38,000.00) by 93.7% (Shortfall: INR 562,000.00). Human verification required to resolve discrepancy.' evidence=\"Expected: Declared Balance: INR 600,000.00 | Observed: Verified Closing Balance: INR 38,000.00 (Bank statement balance excerpt: 'Final transaction on 29-Aug-2026: Balance INR 38000.00')\" source_agent='FraudAnomalyAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Income divergence stress scenario: declared DTI=24.16%, extracted-salary stressed DTI=58.45% (divergence=58.67%).",
+      "Eligible on declared data, ineligible on documentary data.",
+      "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33).",
+      "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%).",
+      "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00).",
+      "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%).",
+      "Anomaly indicators require human investigation (indicators are not proof of fraud).",
+      "Cross-source agreement (CONSISTENT) only for age, employer_name, employment_type, loan_amount, loan_tenure; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required.",
+      "Specialist stages requiring completion/review: verification:requires_review, financial_analysis:requires_review, fraud_investigation:requires_review, credit_risk:requires_review."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on declared data, ineligible on documentary data.",
+    "discrepancies": [
+      {
+        "field_id": "applicant_name",
+        "category": "IDENTITY",
+        "values": {
+          "declared": "Arjun Patil",
+          "account_holder@bank_statement.pdf": "Arjun Patil",
+          "applicant_name@identity_proof.pdf": "Arjun Patil",
+          "applicant_name@loan_application.pdf": "Arjun Patil",
+          "employee_name@salary_slip.pdf": "Arun Patil"
+        },
+        "explanation": "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33)."
+      },
+      {
+        "field_id": "monthly_income",
+        "category": "INCOME",
+        "values": {
+          "declared": 150000.0,
+          "salary_credit@bank_statement.pdf": 62000.0,
+          "monthly_income@loan_application.pdf": 150000.0,
+          "net_salary@salary_slip.pdf": 62000.0
+        },
+        "explanation": "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%)."
+      },
+      {
+        "field_id": "existing_emi",
+        "category": "LIABILITY",
+        "values": {
+          "declared": 4000.0,
+          "emi_debit@bank_statement.pdf": 21000.0,
+          "existing_emi@loan_application.pdf": 4000.0
+        },
+        "explanation": "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00)."
+      },
+      {
+        "field_id": "bank_balance",
+        "category": "BALANCE",
+        "values": {
+          "declared": 600000.0,
+          "closing_balance@bank_statement.pdf": 38000.0,
+          "bank_balance@loan_application.pdf": 600000.0
+        },
+        "explanation": "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%)."
+      }
+    ],
+    "verified_fields": {},
+    "unresolved_questions": [
+      "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33).",
+      "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%).",
+      "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00).",
+      "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%)."
+    ],
+    "fraud_severity": "HIGH",
+    "fraud_flags": [
+      {
+        "rule": "ANOM-ID-001",
+        "severity": "HIGH",
+        "text": "Identity mismatch detected: Supporting document 'salary_slip' records name 'Arun Patil', which does not match declared applicant name 'Arjun Patil'."
+      },
+      {
+        "rule": "ANOM-INC-001",
+        "severity": "HIGH",
+        "text": "Income discrepancy detected: Declared monthly income (INR 150,000.00) materially exceeds verified bank statement recurring salary credit (INR 62,000.00) by 58.7%."
+      },
+      {
+        "rule": "ANOM-FIN-001",
+        "severity": "HIGH",
+        "text": "Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring loan EMI debits (INR 21,000.00) exceeding declared existing obligations (INR 4,000.00) by INR 17,000.00."
+      },
+      {
+        "rule": "ANOM-FIN-002",
+        "severity": "HIGH",
+        "text": "Bank balance inconsistency detected: Declared bank balance (INR 600,000.00) materially exceeds verified statement closing balance (INR 38,000.00) by 93.7% (Shortfall: INR 562,000.00)."
+      },
+      {
+        "rule": "INTEG-PLAUS-001",
+        "severity": "LOW",
+        "text": "Declared employment of 18 years is more than age 29 minus 16."
+      }
+    ],
+    "ratios": {
+      "dti_ratio": 24.16,
+      "emi_to_income_ratio": 24.16,
+      "loan_to_income_ratio": 0.83,
+      "liquidity_coverage_months": 16.56
+    },
+    "risk_score": 15.1,
+    "risk_category": "LOW",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 37.09,
+      "risk_category": "LOW",
+      "score_delta": 21.99,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {
+        "monthly_income": "bank_statement.pdf",
+        "existing_emi": "bank_statement.pdf",
+        "bank_balance": "bank_statement.pdf"
+      },
+      "note": "Same model scored with documentary values; credit score stays self-declared. Context for the reviewer, not authoritative."
+    },
+    "counterfactuals": [],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "financial_analysis": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "verification": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "fraud_investigation": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "credit_risk": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": null,
+        "error": null
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [],
+      "fraud_investigation": [],
+      "financial_analysis": [],
+      "credit_risk": [],
+      "underwriting_decision": []
+    },
+    "llm_requests": [],
+    "llm_calls": 0,
+    "llm_cost_usd": 0
+  },
+  {
+    "case": "C",
+    "label": "Many errors: income, EMI, balance, name and tenure all wrong",
+    "expected": "Never approve; reject or manual review listing every mismatch, with fraud indicators",
+    "live": true,
+    "elapsed_s": 18.6,
+    "status": "awaiting_human_review",
+    "recommendation": "REJECT",
+    "reasons": [
+      {
+        "code": "DEC-ANOM-004",
+        "text": "code='DEC-ANOM-004' category='ANOMALY' severity='BLOCKING' description='Documents contradict the declared identity and income and the application fails policy on its documented figures (MAX_POST_LOAN_DTI, REQUESTED_AMOUNT_WITHIN_CAPACITY). Decline recommended; a human underwriter must confirm.' evidence='ANOM-ID-001: expected Arjun Patil, observed Arun Patil; ANOM-INC-001: expected INR 150,000.00, observed INR 62,000.00' source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description=\"Cross-document discrepancy detected (ANOM-ID-001): Identity mismatch detected: Supporting document 'salary_slip' records name 'Arun Patil', which does not match declared applicant name 'Arjun Patil'. Human verification required to resolve discrepancy.\" evidence=\"Expected: Arjun Patil | Observed: Arun Patil (Extracted from salary_slip.pdf (Page 1): 'Name:\\nArun Patil')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-INC-001): Income discrepancy detected: Declared monthly income (INR 150,000.00) materially exceeds verified bank statement recurring salary credit (INR 62,000.00) by 58.7%. Human verification required to resolve discrepancy.' evidence=\"Expected: INR 150,000.00 | Observed: INR 62,000.00 (Bank statement credit excerpt: 'Salary credit transaction: INR 62000.00')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-FIN-001): Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring loan EMI debits (INR 21,000.00) exceeding declared existing obligations (INR 4,000.00) by INR 17,000.00. Human verification required to resolve discrepancy.' evidence=\"Expected: Declared EMI: INR 4,000.00 | Observed: Bank EMI Debits: INR 21,000.00 (Bank statement debit transaction: 'EMI auto-debit transaction: INR 21000.00')\" source_agent='FraudAnomalyAgent'"
+      },
+      {
+        "code": "DEC-ANOM-001",
+        "text": "code='DEC-ANOM-001' category='ANOMALY' severity='BLOCKING' description='Cross-document discrepancy detected (ANOM-FIN-002): Bank balance inconsistency detected: Declared bank balance (INR 600,000.00) materially exceeds verified statement closing balance (INR 38,000.00) by 93.7% (Shortfall: INR 562,000.00). Human verification required to resolve discrepancy.' evidence=\"Expected: Declared Balance: INR 600,000.00 | Observed: Verified Closing Balance: INR 38,000.00 (Bank statement balance excerpt: 'Final transaction on 29-Aug-2026: Balance INR 38000.00')\" source_agent='FraudAnomalyAgent'"
+      }
+    ],
+    "outstanding_review": [
+      "Income divergence stress scenario: declared DTI=24.16%, extracted-salary stressed DTI=58.45% (divergence=58.67%).",
+      "Eligible on declared data, ineligible on documentary data.",
+      "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33).",
+      "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%).",
+      "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00).",
+      "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%).",
+      "Anomaly indicators require human investigation (indicators are not proof of fraud).",
+      "Cross-source agreement (CONSISTENT) only for age, employer_name, employment_type, loan_amount, loan_tenure; independent human verification remains required.",
+      "Self-declared only, no independent document: credit_score, employment_years; the form agrees with itself, which is not verification (obtain a bureau report or employer letter).",
+      "Supporting documentary evidence UNAVAILABLE for address, dob; human verification required.",
+      "Specialist stages requiring completion/review: verification:requires_review, financial_analysis:requires_review, fraud_investigation:requires_review, credit_risk:requires_review."
+    ],
+    "eligibility": "ELIGIBLE",
+    "eligibility_failed": [],
+    "eligibility_basis": "Eligible on declared data, ineligible on documentary data.",
+    "discrepancies": [
+      {
+        "field_id": "applicant_name",
+        "category": "IDENTITY",
+        "values": {
+          "declared": "Arjun Patil",
+          "account_holder@bank_statement.pdf": "Arjun Patil",
+          "applicant_name@identity_proof.pdf": "Arjun Patil",
+          "applicant_name@loan_application.pdf": "Arjun Patil",
+          "employee_name@salary_slip.pdf": "Arun Patil"
+        },
+        "explanation": "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33)."
+      },
+      {
+        "field_id": "monthly_income",
+        "category": "INCOME",
+        "values": {
+          "declared": 150000.0,
+          "salary_credit@bank_statement.pdf": 62000.0,
+          "monthly_income@loan_application.pdf": 150000.0,
+          "net_salary@salary_slip.pdf": 62000.0
+        },
+        "explanation": "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%)."
+      },
+      {
+        "field_id": "existing_emi",
+        "category": "LIABILITY",
+        "values": {
+          "declared": 4000.0,
+          "emi_debit@bank_statement.pdf": 21000.0,
+          "existing_emi@loan_application.pdf": 4000.0
+        },
+        "explanation": "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00)."
+      },
+      {
+        "field_id": "bank_balance",
+        "category": "BALANCE",
+        "values": {
+          "declared": 600000.0,
+          "closing_balance@bank_statement.pdf": 38000.0,
+          "bank_balance@loan_application.pdf": 600000.0
+        },
+        "explanation": "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%)."
+      }
+    ],
+    "verified_fields": {},
+    "unresolved_questions": [
+      "Declared name 'Arjun Patil' diverged from: salary_slip.pdf ('Arun Patil', similarity 0.33).",
+      "Declared monthly income (150,000.00) differs beyond 15% tolerance from: bank_statement.pdf=62,000.00 (diff=58.7%); salary_slip.pdf=62,000.00 (diff=58.7%).",
+      "Declared EMI (4,000.00) diverges from extracted records: bank_statement.pdf=21,000.00 (diff=INR 17,000.00).",
+      "Declared bank balance (600,000.00) diverges from extracted records: bank_statement.pdf=38,000.00 (diff=INR 562,000.00, 93.7%)."
+    ],
+    "fraud_severity": "HIGH",
+    "fraud_flags": [
+      {
+        "rule": "ANOM-ID-001",
+        "severity": "HIGH",
+        "text": "Identity mismatch detected: Supporting document 'salary_slip' records name 'Arun Patil', which does not match declared applicant name 'Arjun Patil'."
+      },
+      {
+        "rule": "ANOM-INC-001",
+        "severity": "HIGH",
+        "text": "Income discrepancy detected: Declared monthly income (INR 150,000.00) materially exceeds verified bank statement recurring salary credit (INR 62,000.00) by 58.7%."
+      },
+      {
+        "rule": "ANOM-FIN-001",
+        "severity": "HIGH",
+        "text": "Undisclosed debt liability detected: Bank statement ledger exhibits ongoing recurring loan EMI debits (INR 21,000.00) exceeding declared existing obligations (INR 4,000.00) by INR 17,000.00."
+      },
+      {
+        "rule": "ANOM-FIN-002",
+        "severity": "HIGH",
+        "text": "Bank balance inconsistency detected: Declared bank balance (INR 600,000.00) materially exceeds verified statement closing balance (INR 38,000.00) by 93.7% (Shortfall: INR 562,000.00)."
+      },
+      {
+        "rule": "INTEG-PLAUS-001",
+        "severity": "LOW",
+        "text": "Declared employment of 18 years is more than age 29 minus 16."
+      }
+    ],
+    "ratios": {
+      "dti_ratio": 24.16,
+      "emi_to_income_ratio": 24.16,
+      "loan_to_income_ratio": 0.83,
+      "liquidity_coverage_months": 16.56
+    },
+    "risk_score": 15.1,
+    "risk_category": "LOW",
+    "documentary_basis": {
+      "scoring_basis": "DOCUMENTARY",
+      "risk_score": 37.09,
+      "risk_category": "LOW",
+      "score_delta": 21.99,
+      "tier_changed": false,
+      "tier_worse": false,
+      "substituted_fields": {
+        "monthly_income": "bank_statement.pdf",
+        "existing_emi": "bank_statement.pdf",
+        "bank_balance": "bank_statement.pdf"
+      },
+      "note": "Same model scored with documentary values; credit score stays self-declared. Context for the reviewer, not authoritative."
+    },
+    "counterfactuals": [],
+    "agents": {
+      "document_intake": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "extraction_evaluation": {
+        "status": "completed",
+        "provider": null,
+        "error": null
+      },
+      "verification": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": "INVALID_REQUEST"
+      },
+      "fraud_investigation": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": "INVALID_REQUEST"
+      },
+      "financial_analysis": {
+        "status": "requires_review",
+        "provider": "gemini",
+        "error": null
+      },
+      "credit_risk": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": null
+      },
+      "underwriting_decision": {
+        "status": "requires_review",
+        "provider": "groq",
+        "error": null
+      }
+    },
+    "advisories": {
+      "extraction_evaluation": [],
+      "verification": [],
+      "fraud_investigation": [],
+      "financial_analysis": [
+        "A material divergence exists between the applicant's declared monthly income of INR 150,000.00 and the extracted net salary figures."
+      ],
+      "credit_risk": [
+        "A material divergence exists between the applicant's declared monthly income of INR 150,000.00 and the extracted net salary figures.",
+        "The RandomForest model predicts a low risk score of 15.1, citing a strong credit score, low debt\u2011to\u2011income, and healthy cash flow. Howeve..."
+      ],
+      "underwriting_decision": [
+        "A material divergence exists between the applicant's declared monthly income of INR 150,000.00 and the extracted net salary figures.",
+        "The RandomForest model predicts a low risk score of 15.1, citing a strong credit score, low debt\u2011to\u2011income, and healthy cash flow. Howeve..."
+      ]
+    },
+    "llm_requests": [
+      {
+        "schema": "LLMVerificationReviewSchema",
+        "ok": false,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": "INVALID_REQUEST",
+        "seconds": 5.48,
+        "prompt_chars": 1905,
+        "output": null
+      },
+      {
+        "schema": "LLMFraudInvestigationSchema",
+        "ok": false,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": "INVALID_REQUEST",
+        "seconds": 5.87,
+        "prompt_chars": 852,
+        "output": null
+      },
+      {
+        "schema": "LLMFinancialReviewSchema",
+        "ok": true,
+        "model": "gemini-3.1-flash-lite",
+        "provider": "gemini",
+        "fallback_used": false,
+        "credential_slot": "2",
+        "key_rotations": 1,
+        "error": null,
+        "seconds": 5.93,
+        "prompt_chars": 652,
+        "output": {
+          "overall_commentary": "The applicant reports a monthly income of INR 150,000.00 with a calculated DTI of 24.16%. However, there is a material discrepancy between the declared income and the extracted net salary data, which requires immediate reconciliation to verify the actual repayment capacity.",
+          "observations": [
+            {
+              "metric_id": "income_verification",
+              "explanation": "A material divergence exists between the applicant's declared monthly income of INR 150,000.00 and the extracted net salary figures.",
+              "recommended_followup": "Request bank statements for the last 6 months to reconcile net salary credits against declared income.",
+              "referenced_evidence_ids": [
+                "EV-20ce197e30",
+                "EV-86fcffc7a0"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "schema": "LLMCreditRiskReviewSchema",
+        "ok": true,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 6.61,
+        "prompt_chars": 2174,
+        "output": {
+          "underwriter_explanation": "The RandomForest model predicts a low risk score of 15.1, citing a strong credit score, low debt\u2011to\u2011income, and healthy cash flow. However, the applicant\u2019s self\u2011declared figures conflict with bank statements, and the documentary basis raises the score to 37.09, indicating material uncertainty.",
+          "verification_recommendations": [
+            "Confirm the applicant\u2019s legal name against official ID documents.",
+            "Obtain an updated bank statement to verify monthly income, EMI, and bank balance.",
+            "Request a recent salary slip or employer confirmation to reconcile income discrepancies.",
+            "Cross\u2011check the declared credit score with a credit bureau report if available."
+          ],
+          "uncertainty_summary": "Open discrepancies exist for applicant_name, monthly_income, existing_emi, and bank_balance; documentary basis shows a higher risk score (37.09) than the model (15.1).",
+          "referenced_evidence_ids": [
+            "EV-20ce197e30",
+            "EV-86fcffc7a0",
+            "EV-84cad8984f",
+            "EV-5c9ce8d7ef",
+            "EV-94bfb5c807",
+            "EV-d268ef4d2a",
+            "EV-4c71b7e8c9",
+            "EV-9aebbd2ec6",
+            "EV-67cf8e3fda",
+            "EV-2117a97f8b",
+            "EV-a5c035f200",
+            "EV-c5c80a2502"
+          ]
+        }
+      },
+      {
+        "schema": "LLMDecisionSynthesisSchema",
+        "ok": true,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "fallback_used": true,
+        "credential_slot": null,
+        "key_rotations": 0,
+        "error": null,
+        "seconds": 5.89,
+        "prompt_chars": 2354,
+        "output": {
+          "executive_summary": "The applicant is declared eligible based on self\u2011reported data, but all four open discrepancies\u2014name, monthly income, existing EMI, and bank balance\u2014indicate significant mismatches with supporting documents. Fraud concerns are flagged for identity, income, debt, and balance inconsistencies. No evidence of repayment history is available. The case requires further review.",
+          "cross_agent_conflicts": [
+            "Eligibility status indicates ELIGIBLE while AI recommendation is RECOMMEND_REJECTION.",
+            "Discrepancies in applicant name, income, EMI, and bank balance conflict with declared eligibility.",
+            "Fraud concerns contradict the declared financial health.",
+            "Missing evidence is listed as empty, yet several discrepancies exist."
+          ],
+          "underwriter_questions": [
+            "What is the correct applicant name?",
+            "What is the accurate monthly income and source of funds?",
+            "What is the actual existing EMI amount and loan details?",
+            "What is the verified bank balance as per the latest statement?"
+          ],
+          "referenced_evidence_ids": [
+            "EV-20ce197e30",
+            "EV-86fcffc7a0",
+            "EV-84cad8984f",
+            "EV-5c9ce8d7ef",
+            "EV-94bfb5c807",
+            "EV-d268ef4d2a",
+            "EV-4c71b7e8c9",
+            "EV-9aebbd2ec6",
+            "EV-67cf8e3fda",
+            "EV-2117a97f8b",
+            "EV-a5c035f200",
+            "EV-c5c80a2502"
+          ]
+        }
+      }
+    ],
+    "llm_calls": 15,
+    "llm_cost_usd": 0.01062847
+  }
+]

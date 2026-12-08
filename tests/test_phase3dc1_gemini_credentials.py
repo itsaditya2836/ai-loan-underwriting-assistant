@@ -102,7 +102,7 @@ def test_missing_selected_slot_and_disabled_provider_never_initialize_sdk(
 
 
 def test_invalid_credential_slot_is_rejected(monkeypatch):
-    monkeypatch.setenv("GEMINI_CREDENTIAL_SLOT", "4")
+    monkeypatch.setenv("GEMINI_CREDENTIAL_SLOT", "5")
     with pytest.raises(ValidationError, match="gemini_credential_slot"):
         settings()
 
@@ -124,11 +124,14 @@ def test_settings_validation_error_omits_configured_credentials():
 
 
 @pytest.mark.parametrize(
-    ("status", "expected"),
-    [(401, LLMErrorCode.INVALID_API_KEY), (429, LLMErrorCode.RATE_LIMIT)],
+    ("status", "expected", "rotation"),
+    [
+        (401, LLMErrorCode.INVALID_API_KEY, True),
+        (429, LLMErrorCode.RATE_LIMIT, False),
+    ],
 )
 def test_provider_error_keeps_selected_key_and_omits_secret_body(
-    tmp_path, sdk, caplog, status, expected
+    tmp_path, sdk, caplog, status, expected, rotation
 ):
     constructor, client = sdk
     client.models.generate_content.side_effect = errors.APIError(
@@ -139,6 +142,7 @@ def test_provider_error_keeps_selected_key_and_omits_secret_body(
         gemini_api_key_2=SECOND,
         gemini_api_key_3=THIRD,
         gemini_credential_slot="2",
+        gemini_key_rotation_enabled=rotation,
     )
     manager = ProviderManager(config, budget_db_path=str(tmp_path / "budget.db"))
     result = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
@@ -191,3 +195,51 @@ def test_budget_and_usage_persist_across_slots_and_run_ids(tmp_path, sdk):
     for key in (PRIMARY, SECOND, THIRD):
         assert key not in repr(summary)
         assert key.encode() not in (tmp_path / "budget.db").read_bytes()
+
+
+def test_rate_limited_key_rotates_through_every_slot_then_cools_down(tmp_path, sdk):
+    constructor, client = sdk
+    client.models.generate_content.side_effect = errors.APIError(
+        429, {"error": {"message": "Quota exceeded"}}
+    )
+    config = settings(
+        gemini_api_key=PRIMARY,
+        gemini_api_key_2=SECOND,
+        gemini_api_key_3=THIRD,
+        gemini_credential_slot="2",
+    )
+    manager = ProviderManager(config, budget_db_path=str(tmp_path / "budget.db"))
+    result = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert result.error_code == LLMErrorCode.RATE_LIMIT.value
+    used = [call.kwargs["api_key"] for call in constructor.call_args_list]
+    assert used == [SECOND, THIRD, PRIMARY]
+    assert result.key_rotations == 2 and result.credential_slot == "1"
+    assert manager.get_case_budget_summary("SYNTHETIC")["active_calls"] == 3
+
+
+def test_rotation_uses_next_key_and_remembers_it(tmp_path, sdk):
+    constructor, client = sdk
+    ok = client.models.generate_content.return_value
+    client.models.generate_content.side_effect = [
+        errors.APIError(429, {"error": {"message": "Quota exceeded"}}),
+        ok,
+        ok,
+    ]
+    config = settings(gemini_api_key=PRIMARY, gemini_api_key_2=SECOND)
+    manager = ProviderManager(config, budget_db_path=str(tmp_path / "budget.db"))
+    first = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert first.success and first.credential_slot == "2" and first.key_rotations == 1
+    second = manager.generate_text("Synthetic prompt", application_id="SYNTHETIC")
+    assert second.success and second.credential_slot == "2"
+    assert second.key_rotations == 0
+    assert client.models.generate_content.call_count == 3
+
+
+def test_fourth_key_slot_is_supported(sdk):
+    constructor, _client = sdk
+    manager = ProviderManager(
+        settings(gemini_api_key_4=PRIMARY, gemini_credential_slot="4"),
+        use_persistent_budget=False,
+    )
+    assert manager.generate_text("Synthetic prompt").success
+    assert constructor.call_args.kwargs["api_key"] == PRIMARY
