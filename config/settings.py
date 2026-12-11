@@ -22,6 +22,9 @@ GROQ_MODEL = "openai/gpt-oss-20b"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 GroqReasoningEffort = Literal["low", "medium", "high"]
 LLMProviderProfile = Literal["gemini_only", "groq_only", "mixed"]
+# Shared accounts of the public demo. Their password is printed on the sign-in
+# card, so login throttling and lockout would only let one visitor lock out the rest.
+PUBLIC_DEMO_USERNAMES = ("demo_officer", "demo_underwriter", "demo_supervisor")
 
 
 class Settings(BaseSettings):
@@ -119,6 +122,15 @@ class Settings(BaseSettings):
     workbench_url: str = "http://localhost:8501"
     # Show the landing page before the sign-in card at the workbench entry point.
     streamlit_landing_first: bool = True
+
+    # --- Public demo (hosted showcase) ---
+    # Shows the shared demo accounts on the sign-in card and exempts only those
+    # accounts from login throttling and lockout. Every other account keeps both.
+    public_demo_mode: bool = False
+    # Published password of the shared demo accounts; at least 8 characters.
+    public_demo_password: str = ""
+    # Shown on the sign-in card so visitors know the data is not kept.
+    public_demo_reset_hours: int = Field(default=24, ge=0, le=720)
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -273,6 +285,14 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Return True when running in production mode."""
         return self.app_env.strip().lower() in {"prod", "production"}
+
+    def is_public_demo_account(self, username: Optional[str]) -> bool:
+        """Return True for a shared demo account whose password is published."""
+        return (
+            bool(self.public_demo_mode)
+            and len(self.public_demo_password or "") >= 8
+            and (username or "").strip() in PUBLIC_DEMO_USERNAMES
+        )
 
     def is_streamlit_auth_enforced(self) -> bool:
         """Return True when Streamlit must enforce login (always True in production)."""

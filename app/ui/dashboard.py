@@ -179,10 +179,43 @@ def _render_sidebar_theme_toggle() -> None:
     )
 
 
+def _sign_in(uname: str, pwd: str) -> None:
+    """Authenticate through the configured service; rerun on success."""
+    settings = get_settings()
+    if is_api_mode_enabled():
+        base_url = get_configured_api_base_url()
+        try:
+            client = UnderwritingApiClient(
+                base_url=base_url or "",
+                connect_timeout_seconds=settings.api_connect_timeout_seconds,
+                read_timeout_seconds=settings.api_read_timeout_seconds,
+            )
+            tokens = client.login(uname, pwd)
+            st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens["access_token"]
+            st.session_state[STATE_AUTH_REFRESH_TOKEN] = tokens["refresh_token"]
+            st.session_state.pop(STATE_API_CURRENT_USER, None)
+            st.rerun()
+        except ApiClientError as exc:
+            st.error(exc.message)
+        return
+    from app.auth.service import AuthenticationError, AuthService
+
+    try:
+        auth_svc = AuthService()
+        auth_svc.init_tables()
+        if not settings.is_production():
+            auth_svc.seed_default_admin()
+        tokens = auth_svc.login(uname, pwd)
+        st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens.access_token
+        st.session_state[STATE_AUTH_REFRESH_TOKEN] = tokens.refresh_token
+        st.session_state.pop(STATE_API_CURRENT_USER, None)
+        st.rerun()
+    except AuthenticationError as exc:
+        st.error(str(exc))
+
+
 def _render_sign_in_fields() -> None:
     """Render the credential inputs and authenticate through the configured service."""
-    api_mode = is_api_mode_enabled()
-    settings = get_settings()
     with st.form("workspace_credentials", border=False):
         uname = st.text_input(
             "Username", key="ui_login_username", autocomplete="username"
@@ -202,39 +235,42 @@ def _render_sign_in_fields() -> None:
     if submitted:
         if not uname.strip() or not pwd:
             st.warning("Please enter both username and password.")
-        elif api_mode:
-            base_url = get_configured_api_base_url()
-            try:
-                client = UnderwritingApiClient(
-                    base_url=base_url or "",
-                    connect_timeout_seconds=settings.api_connect_timeout_seconds,
-                    read_timeout_seconds=settings.api_read_timeout_seconds,
-                )
-                tokens = client.login(uname, pwd)
-                st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens["access_token"]
-                st.session_state[STATE_AUTH_REFRESH_TOKEN] = tokens["refresh_token"]
-                st.session_state.pop(STATE_API_CURRENT_USER, None)
-                st.rerun()
-            except ApiClientError as exc:
-                st.error(exc.message)
         else:
-            try:
-                from app.auth.service import (
-                    AuthenticationError,
-                    AuthService,
-                )
+            _sign_in(uname, pwd)
 
-                auth_svc = AuthService()
-                auth_svc.init_tables()
-                if not settings.is_production():
-                    auth_svc.seed_default_admin()
-                tokens = auth_svc.login(uname, pwd)
-                st.session_state[STATE_AUTH_ACCESS_TOKEN] = tokens.access_token
-                st.session_state[STATE_AUTH_REFRESH_TOKEN] = tokens.refresh_token
-                st.session_state.pop(STATE_API_CURRENT_USER, None)
-                st.rerun()
-            except AuthenticationError as exc:
-                st.error(str(exc))
+
+PUBLIC_DEMO_ROLES = (
+    ("demo_officer", "Loan officer", "Create cases, upload documents, run the agents"),
+    ("demo_underwriter", "Underwriter", "Review cases and record decisions"),
+    ("demo_supervisor", "Supervisor", "Oversee decisions and issue corrections"),
+)
+
+
+def _render_public_demo_accounts() -> None:
+    """Offer one-click sign-in to the shared demo accounts of the public demo."""
+    settings = get_settings()
+    password = settings.public_demo_password or ""
+    if not settings.is_public_demo_account(PUBLIC_DEMO_ROLES[0][0]):
+        return
+    reset_hours = settings.public_demo_reset_hours
+    reset_note = f" Everything resets every {reset_hours} hours." if reset_hours else ""
+    st.markdown("**Try the public demo**")
+    st.caption(
+        "Shared accounts with synthetic data. Do not upload real documents."
+        + reset_note
+    )
+    for username, label, help_text in PUBLIC_DEMO_ROLES:
+        if st.button(
+            f"Sign in as {label}",
+            key=f"ui_btn_demo_{username}",
+            help=help_text,
+            width="stretch",
+        ):
+            _sign_in(username, password)
+    st.caption(
+        f"Or type a username ({', '.join(u for u, _, _ in PUBLIC_DEMO_ROLES)}) "
+        f"with the password `{password}`."
+    )
 
 
 def _render_sidebar_session(auth_user: Optional[Any]) -> None:
@@ -276,14 +312,16 @@ def _render_unauthenticated_landing() -> None:
             '<div class="bank-page-title" role="heading" aria-level="1">Sign in</div>',
             unsafe_allow_html=True,
         )
-        st.info(
-            (
-                "Connected FastAPI Backend Mode is active. Use your workspace account."
-                if is_api_mode_enabled()
-                else "Authentication is required by default. Use your workspace account."
-            ),
-            icon=":material/lock:",
-        )
+        if not get_settings().public_demo_mode:
+            st.info(
+                (
+                    "Connected FastAPI Backend Mode is active. Use your workspace account."
+                    if is_api_mode_enabled()
+                    else "Authentication is required by default. Use your workspace account."
+                ),
+                icon=":material/lock:",
+            )
+        _render_public_demo_accounts()
         _render_sign_in_fields()
         st.caption(
             "AI output in this workbench is advisory. Credit decisions are made by authorised underwriters."

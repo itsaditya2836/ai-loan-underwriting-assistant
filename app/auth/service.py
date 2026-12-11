@@ -236,8 +236,13 @@ class AuthService:
         settings = get_settings()
         settings.validate_production_security()
 
+        # A shared public demo account has a published password: throttling it, or
+        # counting failures toward a lockout, would only let one visitor lock out
+        # everyone. A wrong password is still refused.
+        public_demo = settings.is_public_demo_account(username)
+
         # Rate limiting check (per-username + per-IP)
-        if self._is_rate_limited(username, ip_address=ip_address):
+        if not public_demo and self._is_rate_limited(username, ip_address=ip_address):
             user_for_lockout = self.get_user_by_username(username)
             if user_for_lockout and user_for_lockout.is_active:
                 self._increment_failed_logins(user_for_lockout.user_id)
@@ -255,7 +260,8 @@ class AuthService:
             raise AuthenticationError("Invalid credentials.")
 
         if not verify_password(password, user.password_hash):
-            self._increment_failed_logins(user.user_id)
+            if not public_demo:
+                self._increment_failed_logins(user.user_id)
             self._record_login_attempt(username, ip_address, success=False)
             raise AuthenticationError("Invalid credentials.")
 

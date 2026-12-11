@@ -23,6 +23,10 @@ Without the API, any static server works and the buttons fall back to the value 
 .venv/bin/python -m http.server 8790 -d landing
 ```
 
+## Host it on Vercel
+
+`vercel.json` and `build.sh` deploy this folder as a static site (Vercel project root: `landing`). Set `WORKBENCH_URL` to the hosted workbench's https address; the build points every Launch application link at `WORKBENCH_URL/?view=signin`. See [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md).
+
 ## Files
 
 | File | Purpose |
@@ -30,7 +34,8 @@ Without the API, any static server works and the buttons fall back to the value 
 | `index.html` | All sections, in page order. Every figure comes from the code or from test applicant APP9605 (`test-applicants/FINANCIAL_MISMATCH/APP9605.md`). |
 | `styles.css` | Design tokens at the top (`:root`), then sections in page order, then breakpoints (1080, 900, 640 px) and reduced motion. |
 | `main.js` | Navigation, scroll reveal, the hero case animation, the architecture explorer (node data in `NODES`, edges in `EDGES`), the How It Works stage card and the screenshot tabs. |
-| `landing-config.js` | Static default for the workbench URL. The API answers this path from settings. |
+| `landing-config.js` | Static default for the workbench URL. The API answers this path from settings; the Vercel build writes it from `WORKBENCH_URL`. |
+| `vercel.json`, `build.sh` | Vercel build: copies the page to `dist/` and sets the Launch links. |
 | `assets/screens/*.webp` | Workbench screenshots for the showcase: `overview`, `intake`, `case`, `documents`, `analysis`, `review`, `audit`. Capture at 1440 × 900. A missing file shows a note instead of a broken image. |
 
 ## Keeping it accurate

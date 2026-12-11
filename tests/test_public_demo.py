@@ -1,0 +1,199 @@
+"""Public demo deployment: shared accounts, sign-in card, seeding and bundles."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from app.auth.models import Role, UserCreate
+from app.auth.service import AuthenticationError, AuthService, reset_engine
+from config.settings import PUBLIC_DEMO_USERNAMES, Settings, get_settings
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_MAIN = str(ROOT / "app" / "main.py")
+DEMO_PASSWORD = "synthetic-demo-pass"
+
+
+@pytest.fixture
+def demo_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'demo.db'}")
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_DB_PATH", str(tmp_path / "cp.db"))
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "true")
+    monkeypatch.setenv("PUBLIC_DEMO_PASSWORD", DEMO_PASSWORD)
+    monkeypatch.setenv("STREAMLIT_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("STREAMLIT_LANDING_FIRST", "true")
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.delenv("DEMO_ADMIN_PASSWORD", raising=False)
+    get_settings.cache_clear()
+    reset_engine()
+    yield monkeypatch
+    get_settings.cache_clear()
+    reset_engine()
+
+
+def _auth_with(username: str, role: Role, password: str) -> AuthService:
+    auth = AuthService()
+    auth.init_tables()
+    auth.create_user(
+        UserCreate(
+            username=username,
+            full_name="Synthetic Person",
+            email=f"{username}@demo.invalid",
+            password=password,
+            role=role,
+        )
+    )
+    return auth
+
+
+def test_public_demo_accounts_need_mode_and_password() -> None:
+    off = Settings(_env_file=None)
+    assert not off.is_public_demo_account("demo_officer")
+    short = Settings(_env_file=None, public_demo_mode=True, public_demo_password="x")
+    assert not short.is_public_demo_account("demo_officer")
+    on = Settings(
+        _env_file=None, public_demo_mode=True, public_demo_password=DEMO_PASSWORD
+    )
+    assert all(on.is_public_demo_account(name) for name in PUBLIC_DEMO_USERNAMES)
+    assert not on.is_public_demo_account("demo_admin")
+    assert not on.is_public_demo_account("admin")
+
+
+def test_shared_demo_account_cannot_be_locked_out(demo_env) -> None:
+    auth = _auth_with("demo_officer", Role.LOAN_OFFICER, DEMO_PASSWORD)
+    for _ in range(get_settings().max_failed_login_attempts + 3):
+        with pytest.raises(AuthenticationError, match="Invalid credentials"):
+            auth.login("demo_officer", "wrong password", ip_address="127.0.0.1")
+    user = auth.get_user_by_username("demo_officer")
+    assert not user.is_locked and user.failed_login_count == 0
+    assert auth.login("demo_officer", DEMO_PASSWORD, ip_address="127.0.0.1")
+
+
+def test_other_accounts_keep_throttling_in_demo_mode(demo_env) -> None:
+    auth = _auth_with("demo_admin", Role.ADMINISTRATOR, "admin-secret-value")
+    limit = get_settings().login_rate_limit_max_attempts
+    for _ in range(limit):
+        with pytest.raises(AuthenticationError):
+            auth.login("demo_admin", "wrong password")
+    with pytest.raises(AuthenticationError, match="Too many"):
+        auth.login("demo_admin", "admin-secret-value")
+
+
+def _demo_buttons(at) -> list[str]:
+    return [b.key for b in at.button if (b.key or "").startswith("ui_btn_demo_")]
+
+
+def test_sign_in_card_offers_demo_accounts_and_signs_in(demo_env) -> None:
+    _auth_with("demo_underwriter", Role.UNDERWRITER, DEMO_PASSWORD)
+    at = AppTest.from_file(APP_MAIN)
+    at.query_params["view"] = "signin"
+    at.run(timeout=30)
+    assert not at.exception
+    assert _demo_buttons(at) == [
+        f"ui_btn_demo_{name}" for name in PUBLIC_DEMO_USERNAMES
+    ]
+    assert any(DEMO_PASSWORD in c.value for c in at.caption)
+
+    at.button(key="ui_btn_demo_demo_underwriter").click().run(timeout=30)
+    assert not at.exception
+    assert not any(b.key == "ui_btn_sign_in" for b in at.button)
+
+
+def test_sign_in_card_hides_demo_accounts_by_default(demo_env) -> None:
+    demo_env.setenv("PUBLIC_DEMO_MODE", "false")
+    get_settings.cache_clear()
+    at = AppTest.from_file(APP_MAIN)
+    at.query_params["view"] = "signin"
+    at.run(timeout=30)
+    assert not at.exception
+    assert _demo_buttons(at) == []
+
+
+def _run(script: str, *args: str, env: dict | None = None):
+    return subprocess.run(
+        [sys.executable, script, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**os.environ, **(env or {})},
+    )
+
+
+def test_seeder_refuses_outside_public_demo(tmp_path) -> None:
+    result = _run(
+        "deploy/seed_demo.py",
+        "users",
+        env={
+            "PUBLIC_DEMO_MODE": "false",
+            "DATABASE_URL": f"sqlite:///{tmp_path / 'x.db'}",
+        },
+    )
+    assert result.returncode != 0
+    assert "PUBLIC_DEMO_MODE" in result.stderr
+    assert not (tmp_path / "x.db").exists()
+
+
+def test_seeder_creates_shared_accounts_only(demo_env, tmp_path) -> None:
+    result = _run(
+        "deploy/seed_demo.py",
+        "users",
+        env={
+            "DATABASE_URL": f"sqlite:///{tmp_path / 'demo.db'}",
+            "PUBLIC_DEMO_MODE": "true",
+            "PUBLIC_DEMO_PASSWORD": DEMO_PASSWORD,
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    auth = AuthService()
+    names = {user.username for user in auth.list_users()}
+    assert names == set(PUBLIC_DEMO_USERNAMES)
+    assert auth.login("demo_supervisor", DEMO_PASSWORD)
+
+
+def test_landing_build_points_launch_links_at_workbench(tmp_path) -> None:
+    landing = tmp_path / "landing"
+    subprocess.run(["cp", "-R", str(ROOT / "landing"), str(landing)], check=True)
+    failed = subprocess.run(
+        ["sh", "build.sh"], cwd=landing, capture_output=True, text=True, env={}
+    )
+    assert failed.returncode != 0 and "WORKBENCH_URL" in failed.stderr
+
+    url = "https://someone-demo.hf.space"
+    built = subprocess.run(
+        ["sh", "build.sh"],
+        cwd=landing,
+        capture_output=True,
+        text=True,
+        env={"PATH": os.environ["PATH"], "WORKBENCH_URL": url},
+    )
+    assert built.returncode == 0, built.stderr
+    dist = landing / "dist"
+    assert f'"{url}/?view=signin"' in (dist / "landing-config.js").read_text()
+    html = (dist / "index.html").read_text()
+    assert "localhost:8501" not in html and f"{url}/?view=signin" in html
+    assert (dist / "assets" / "mark.svg").is_file()
+
+
+def test_space_bundle_has_the_app_and_no_secrets() -> None:
+    result = _run("deploy/push_to_space.py", "--dry-run")
+    assert result.returncode == 0, result.stderr
+    files = {line.strip() for line in result.stdout.splitlines()[1:]}
+    for needed in (
+        "Dockerfile",
+        "README.md",
+        "deploy/start.sh",
+        "deploy/seed_demo.py",
+        "models/risk_model.joblib",
+        "app/api/main.py",
+        "data/synthetic_data/applicants.json",
+    ):
+        assert needed in files, needed
+    assert not any(
+        name.startswith(("tests/", "docs/", ".github/")) or name.startswith(".env")
+        for name in files
+    )

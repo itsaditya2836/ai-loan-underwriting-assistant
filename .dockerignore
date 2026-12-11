@@ -1,0 +1,22 @@
+# Keep secrets, local data and dev tooling out of the image.
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+.venv/
+.git/
+.github/
+.pytest_cache/
+.ruff_cache/
+.vscode/
+.idea/
+**/__pycache__/
+**/*.pyc
+.DS_Store
+tests/
+docs/
+test-applicants/
+frontend/
+data/processed/
