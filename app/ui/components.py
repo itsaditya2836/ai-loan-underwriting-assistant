@@ -1088,6 +1088,46 @@ def risk_meter_html(score: Optional[float]) -> str:
     )
 
 
+def risk_gauge_html(score: Optional[float], tier: str = "", sub: str = "") -> str:
+    """Return a semicircle 0–100 risk gauge with the model's tier bands
+    (Low < 35, Medium < 55, Borderline < 72, High) and a needle."""
+    import math
+
+    from app.ui.viewmodels import RISK_BANDS
+
+    zone_colours = ("#BBF7D0", "#FED7AA", "#FDBA74", "#FECACA")
+    arc = "M20 120 A100 100 0 0 1 220 120"
+    zones = "".join(
+        f'<path d="{arc}" fill="none" stroke="{colour}" stroke-width="22" '
+        f'pathLength="100" stroke-dasharray="0 {lo:.0f} {hi - lo:.0f} 100"></path>'
+        for (lo, hi, _), colour in zip(RISK_BANDS, zone_colours)
+    )
+    needle = ""
+    big = "—"
+    if score is not None:
+        pos = max(0.0, min(100.0, float(score)))
+        theta = math.pi * (1 - pos / 100)
+        x = 120 + 80 * math.cos(theta)
+        y = 120 - 80 * math.sin(theta)
+        needle = (
+            f'<line x1="120" y1="120" x2="{x:.1f}" y2="{y:.1f}" stroke="currentColor" '
+            'stroke-width="5" stroke-linecap="round"></line>'
+            '<circle cx="120" cy="120" r="9" fill="currentColor"></circle>'
+        )
+        big = f"{pos:.1f}"
+    label = f"Risk score {big} out of 100" + (f", {tier}" if tier else "")
+    return (
+        '<div class="bento-gauge">'
+        f'<svg viewBox="0 0 240 134" role="img" aria-label="{_esc(label)}" '
+        'style="color: var(--bank-text)">'
+        f'<path d="{arc}" fill="none" stroke="var(--bank-neutral-bg)" stroke-width="22"></path>'
+        f"{zones}{needle}</svg>"
+        f'<div class="bento-big">{_esc(big)}<small> / 100</small></div>'
+        + (f'<div class="bento-sub">{_esc(sub)}</div>' if sub else "")
+        + "</div>"
+    )
+
+
 def checks_html(rows: Sequence[Tuple[str, str]]) -> str:
     """Return HTML for a pass/fail checklist. Each row is (state, text) with
     state one of ``pass``, ``fail``, ``warn`` or ``na``."""

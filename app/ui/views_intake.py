@@ -62,6 +62,7 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.workflow_progress import (
     start_workflow_with_progress,
     workflow_error_message,
@@ -198,7 +199,7 @@ def _render_intake_receipt() -> None:
     persisted = receipt.get("audit_persisted", False)
     err = receipt.get("audit_error")
 
-    with st.container(border=True):
+    with tile():
         if mode == "followup_upload":
             uploaded_names = list(receipt.get("uploaded_files") or [])
             files_preview = (
@@ -404,7 +405,7 @@ def render_new_application_view() -> None:
     # STEP 1 — Applicant Details
     # ==================================================================
     if current_step == 1:
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Step 1 of 4 — Applicant Details",
                 "Assign an application reference ID and enter core personal particulars",
@@ -484,7 +485,7 @@ def render_new_application_view() -> None:
     # STEP 2 — Financial Information
     # ==================================================================
     elif current_step == 2:
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Step 2 of 4 — Financial Information",
                 f"Applicant {draft.get('applicant_id')} ({draft.get('name') or 'Draft'}) — employment, income, liabilities, and credit terms",
@@ -666,7 +667,7 @@ def render_new_application_view() -> None:
         employment_type = str(draft.get("employment_type", "Salaried"))
         expected_docs = expected_documents_for_employment(employment_type)
 
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Step 3 of 4 — Supporting Documents (PDF Only)",
                 f"Upload required evidence for {employment_type} profile verification",
@@ -890,7 +891,7 @@ def render_new_application_view() -> None:
             validate_applicant_form_input(draft)
         )
 
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Step 4 of 4 — Review & Submit",
                 "Verify all applicant fields and uploaded PDFs before initiating multi-agent underwriting",

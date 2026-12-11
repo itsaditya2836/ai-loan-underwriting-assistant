@@ -69,6 +69,7 @@ from app.ui.state import (
     nav_parent,
     sidebar_pages_for_role,
 )
+from app.ui.theme import tile
 from app.ui.views_intake import render_new_application_view
 from app.ui.views_portfolio import (
     render_applications_directory_view,
@@ -263,7 +264,7 @@ def _render_sidebar_session(auth_user: Optional[Any]) -> None:
 
 def _render_unauthenticated_landing() -> None:
     """Put required sign-in on the main canvas, including on narrow screens."""
-    with st.container(key="sign_in", border=True):
+    with tile(key="sign_in"):
         _render_brand()
         st.markdown(
             '<div class="bank-page-title" role="heading" aria-level="1">Sign in</div>',

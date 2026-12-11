@@ -34,7 +34,6 @@ from app.ui.components import (
     format_compact_status,
     format_pipeline_status_display,
     format_risk_score_display,
-    outcome_html,
     render_alert_box,
     render_banking_table,
     render_empty_state,
@@ -42,6 +41,7 @@ from app.ui.components import (
     render_human_vs_ai_summary_panel,
     render_stage_path,
     risk_explanation_rows,
+    risk_gauge_html,
     risk_meter_html,
 )
 from app.ui.services import (
@@ -66,12 +66,14 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.viewmodels import (
     CaseView,
     Permissions,
     ai_advisory_note,
     ai_summary_view,
     applicant_facts,
+    bento_figures,
     build_case_view,
     count_rules,
     first_items,
@@ -377,17 +379,15 @@ def _render_header(
 
     left, right = st.columns([3.2, 1.4], vertical_alignment="bottom")
     with left:
-        meta = "".join(f"<span>{_esc(k)} <b>{_esc(v)}</b></span>" for k, v in view.meta)
+        # The applicant's name and request sit in the hero tile below; the
+        # header keeps the case id and status so every tab shows them.
         chips = chip(view.progress_label, view.progress_variant) + chip(
             view.review_label, view.review_variant
         )
         st.markdown(
             f'<div class="bank-case-head"><div>'
-            f'<div class="bank-case-title" role="heading" aria-level="1">'
-            f"{_esc(view.applicant_name)} "
-            f'<span class="bank-id">{_esc(view.application_id)}</span></div>'
-            f'<div class="bank-case-meta">{meta}</div></div>'
-            f'<div class="bank-chips">{chips}</div></div>',
+            f'<div class="bank-crumbs">Case <b>{_esc(view.application_id)}</b></div>'
+            f'<div class="bank-chips">{chips}</div></div></div>',
             unsafe_allow_html=True,
         )
     with right:
@@ -469,14 +469,9 @@ def _render_header(
     render_stage_path(view.stages)
 
 
-def _tile(label: str, head_html: str, sub: str, key: str) -> None:
-    with st.container(border=True, key=key):
-        st.markdown(
-            f'<div class="bank-tile"><div class="bank-label">{_esc(label)}</div>'
-            f'<div class="bank-tile-head">{head_html}</div>'
-            f'<div class="bank-sub">{_esc(sub)}</div></div>',
-            unsafe_allow_html=True,
-        )
+def _initials(name: str) -> str:
+    parts = [p for p in str(name or "").split() if p[:1].isalpha()]
+    return ("".join(p[0] for p in parts[:2]) or "?").upper()
 
 
 def _reason_lines_html(rows: List[Any]) -> str:
@@ -490,96 +485,192 @@ def _reason_lines_html(rows: List[Any]) -> str:
     return f'<div class="bank-reason-lines">{items}</div>'
 
 
+def _hero_html(view: CaseView) -> str:
+    """Black hero tile: who, what they asked for, and the AI's suggestion."""
+    pills = "".join(
+        f"<span>{_esc(v.title() if v.isupper() else v)}</span>" for _, v in view.meta
+    )
+    text, tone = view.flag_summary
+    lines = [p.strip().rstrip(".") for p in text.split(";") if p.strip()]
+    if view.in_progress:
+        rec_label, rec_tone, side = "Evaluating…", "info", "Agents are running"
+    elif not view.evaluated:
+        rec_label, rec_tone, side = "Not evaluated", "neutral", "Run the evaluation"
+    else:
+        rec_label, rec_tone = view.ai_label, view.ai_variant
+        side = (
+            "No flags"
+            if tone == "ok"
+            else f"{len(lines)} finding" + ("" if len(lines) == 1 else "s")
+        )
+    conf = (
+        f" · evidence agreement {view.ai_confidence:.0f}%"
+        if view.ai_confidence is not None and view.evaluated and not view.in_progress
+        else ""
+    )
+    return (
+        '<div class="bento-hero">'
+        '<div class="bento-hero-top">'
+        f'<div class="bento-avatar" aria-hidden="true">{_esc(_initials(view.applicant_name))}</div>'
+        f'<div><div class="bento-name" role="heading" aria-level="1">{_esc(view.applicant_name)}</div>'
+        f'<div class="bento-name-sub">{_esc(view.application_id)}</div></div></div>'
+        f'<div class="bento-pills">{pills}</div>'
+        f'<div class="bento-rec {_esc(rec_tone)}"><div>'
+        f'<div class="bento-rec-label">AI recommendation · advisory{_esc(conf)}</div>'
+        f'<div class="bento-rec-value">{_esc(rec_label)}</div></div>'
+        f'<div class="bento-rec-side">{_esc(side)}</div></div>'
+        "</div>"
+    )
+
+
+def _policy_tile_html(view: CaseView, policy: Dict[str, Any]) -> str:
+    if view.in_progress or not view.evaluated:
+        return (
+            '<div class="bento-tile"><div class="bento-tile-label">Policy checks</div>'
+            '<div class="bento-big">—</div><div class="bento-sub">'
+            f"{'Evaluating…' if view.in_progress else 'Not evaluated'}</div></div>"
+        )
+    status = str(policy["status"] or "")
+    tone = {"ELIGIBLE": "accent", "NOT_ELIGIBLE": "rose"}.get(status.upper(), "peach")
+    return (
+        f'<div class="bento-tile {tone}"><div class="bento-tile-label">Policy checks</div>'
+        f'<div class="bento-big">{_esc(format_compact_status(status))}</div>'
+        f'<div class="bento-sub">{_esc(policy["sub"])}</div></div>'
+    )
+
+
+def _foir_tile_html(view: CaseView, foir: Optional[Dict[str, Any]]) -> str:
+    head = '<div class="bento-tile-label"><span>Post-loan FOIR</span>'
+    if view.in_progress or not view.evaluated or not foir:
+        return (
+            f'<div class="bento-tile">{head}</div>'
+            '<div class="bento-big">—</div><div class="bento-sub">'
+            "All EMIs including this loan, over monthly income</div></div>"
+        )
+    value, cap = float(foir["value"]), float(foir["cap"])
+    width = max(2.0, min(100.0, value))
+    cls = "bad" if foir["over_cap"] else ("" if value > cap * 0.75 else "ok")
+    sub = "On documents" if foir["on_documents"] else "On form figures"
+    if foir["on_documents"] and foir.get("form") is not None:
+        sub += f" · form said {float(foir['form']):.1f}%"
+    return (
+        f'<div class="bento-tile">{head}<span>cap {cap:.0f}%</span></div>'
+        f'<div class="bento-big">{value:.1f}%</div>'
+        f'<div class="bento-bar"><span class="{cls}" style="width:{width:.1f}%"></span>'
+        f'<i style="left:{min(cap, 100):.1f}%"></i></div>'
+        f'<div class="bento-sub">{_esc(sub)}</div></div>'
+    )
+
+
+def _compare_html(rows: List[Dict[str, Any]]) -> str:
+    body = "".join(
+        '<div class="bento-cmp-row">'
+        f'<div class="bento-cmp-name">{_esc(r["label"])}'
+        f"<span>{_esc(r['form_text'])} → {_esc(r['doc_text'])}</span></div>"
+        '<div class="bento-cmp-bars">'
+        f'<span class="form" style="width:{r["form_pct"]}%"></span>'
+        f'<span class="doc" style="width:{r["doc_pct"]}%"></span></div>'
+        f'<div class="bento-cmp-delta">{_esc(r["delta"])}</div></div>'
+        for r in rows
+    )
+    legend = (
+        '<div class="bento-legend"><span><i style="background:var(--bank-border-strong)"></i>Form</span>'
+        '<span><i style="background:var(--bank-text)"></i>Documents</span></div>'
+    )
+    return f'<div class="bento-cmp">{body}{legend}</div>'
+
+
 def _render_decision_summary(
     view: CaseView,
     ctx: Optional[Dict[str, Any]] = None,
     state_summary: Optional[Dict[str, Any]] = None,
+    record: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Summary strip: the four facts an underwriter needs first, then the
-    reasons in one line each and the AI case summary, all above the tabs."""
-    divergence = None if view.in_progress else documentary_divergence(ctx)
+    """Case bento: who and what the AI suggests, the risk gauge, policy and
+    FOIR, then where the form and documents disagree, the reasons and the AI
+    summary, all above the tabs."""
+    pending = view.in_progress or not view.evaluated
+    divergence = None if pending else documentary_divergence(ctx)
     strip = summary_strip(ctx, divergence)
+    figures = (
+        bento_figures(record or {}, ctx)
+        if not pending
+        else {"foir": None, "compare": []}
+    )
     with st.container(key="case_decision_summary"):
-        c1, c2, c3, c4 = st.columns(4, gap="small")
+        c1, c2, c3 = st.columns([5, 4, 3], gap="small")
         with c1:
-            conf = (
-                f"Evidence agreement {view.ai_confidence:.0f}% (how far the sources agree)"
-                if view.ai_confidence is not None
-                else "Advisory only"
+            st.markdown(_hero_html(view), unsafe_allow_html=True)
+        with c2:
+            risk = strip["risk"]
+            if pending:
+                gauge = risk_gauge_html(
+                    None, "", "Evaluating…" if view.in_progress else "Not evaluated"
+                )
+                tier_chip = ""
+            else:
+                tier = format_compact_status(risk["tier"])
+                gauge = risk_gauge_html(risk["score"], tier, risk["sub"])
+                tier_chip = chip(tier)
+            st.markdown(
+                '<div class="bento-tile" style="min-height:300px">'
+                f'<div class="bento-tile-label"><span>Credit risk</span>{tier_chip}</div>'
+                f"{gauge}</div>",
+                unsafe_allow_html=True,
             )
-            _tile(
-                "AI recommendation · advisory",
-                outcome_html(view.ai_label, view.ai_variant),
-                conf,
-                "case_tile_ai",
-            )
-        if view.in_progress or not view.evaluated:
-            pending = "Evaluating…" if view.in_progress else "Not evaluated"
-            with c2:
-                _tile(
-                    "Policy eligibility", chip(pending, "info"), "—", "case_tile_policy"
-                )
-            with c3:
-                _tile("Credit risk", chip(pending, "info"), "—", "case_tile_risk")
-        else:
-            policy, risk = strip["policy"], strip["risk"]
-            with c2:
-                _tile(
-                    "Policy eligibility",
-                    chip(format_compact_status(policy["status"])),
-                    policy["sub"],
-                    "case_tile_policy",
-                )
-            with c3:
-                _tile(
-                    "Credit risk",
-                    chip(format_compact_status(risk["tier"]))
-                    + f' <span class="bank-tile-num">'
-                    f"{_esc(format_risk_score_display(risk['score']))}</span>",
-                    risk["sub"],
-                    "case_tile_risk",
-                )
-        with c4:
-            text, tone = view.flag_summary
-            lines = [p.strip().rstrip(".") for p in text.split(";") if p.strip()]
-            head = {"ok": "Clear", "warn": "Check", "bad": f"{len(lines)} finding(s)"}
-            _tile(
-                "Flags",
-                chip(
-                    head.get(tone, "Check"),
-                    {"ok": "success", "warn": "warning"}.get(tone, "danger"),
-                ),
-                " · ".join(lines),
-                "case_tile_flags",
+        with c3:
+            st.markdown(
+                '<div style="display:flex;flex-direction:column;gap:10px">'
+                + _policy_tile_html(view, strip["policy"])
+                + _foir_tile_html(view, figures["foir"])
+                + "</div>",
+                unsafe_allow_html=True,
             )
 
-        if view.in_progress:
-            reasons = '<div class="bank-sub">Reasons appear when the evaluation finishes.</div>'
-        else:
-            rows = top_reasons(ctx, limit=6) if ctx else list(view.top_reasons)
-            reasons = (
-                _reason_lines_html(rows)
-                if rows
-                else '<div class="bank-sub">No reason codes recorded for this evaluation.</div>'
+        left, right = st.columns([7, 5], gap="small")
+        with left:
+            if view.in_progress:
+                reasons = '<div class="bank-sub">Reasons appear when the evaluation finishes.</div>'
+            else:
+                rows = top_reasons(ctx, limit=6) if ctx else list(view.top_reasons)
+                reasons = (
+                    _reason_lines_html(rows)
+                    if rows
+                    else '<div class="bank-sub">No reason codes recorded for this evaluation.</div>'
+                )
+            compare = figures["compare"]
+            cmp_html = ""
+            if compare:
+                cmp_html = (
+                    '<div class="bank-card-title">What the form said vs what the documents show '
+                    f"{chip(f'{len(compare)} differ', 'danger')}</div>"
+                    f"{_compare_html(compare)}"
+                    '<div style="height:16px"></div>'
+                )
+            advisory = view.extra.get("ai_advisory_note")
+            advisory_html = ""
+            if advisory:
+                a_text, a_tone = advisory
+                advisory_html = (
+                    f'<div class="bank-flagline {a_tone}"><span>'
+                    f"{'&#10003;' if a_tone == 'ok' else '!'}</span>"
+                    f"<span>{_esc(a_text)}</span></div>"
+                )
+            st.markdown(
+                f'<div class="bento-tile">{cmp_html}'
+                '<div class="bank-card-title">Reasons '
+                '<span class="bank-sub" style="margin:0">click a line for the full text</span></div>'
+                f"{reasons}{advisory_html}</div>",
+                unsafe_allow_html=True,
             )
-        advisory = view.extra.get("ai_advisory_note")
-        advisory_html = ""
-        if advisory:
-            a_text, a_tone = advisory
-            advisory_html = (
-                f'<div class="bank-flagline {a_tone}"><span>'
-                f"{'&#10003;' if a_tone == 'ok' else '!'}</span>"
-                f"<span>{_esc(a_text)}</span></div>"
+        with right:
+            if view.evaluated and state_summary is not None:
+                _render_ai_summary(state_summary)
+            st.markdown(
+                '<div class="bank-notice" style="padding:0 6px">The AI recommendation is advisory. '
+                "An authorised underwriter makes and records the final credit decision.</div>",
+                unsafe_allow_html=True,
             )
-        st.markdown(
-            '<div class="bank-label">Reasons · click a line for the full text</div>'
-            f"{reasons}{advisory_html}"
-            '<div class="bank-notice">The AI recommendation is advisory. '
-            "An authorised underwriter makes and records the final credit decision.</div>",
-            unsafe_allow_html=True,
-        )
-    if view.evaluated and state_summary is not None:
-        _render_ai_summary(state_summary)
 
 
 # ---------------------------------------------------------------------------
@@ -593,14 +684,14 @@ def _fact(label: str, value: str) -> str:
 
 def _render_ai_summary(state_summary: Optional[Dict[str, Any]]) -> None:
     text, caption = ai_summary_view(state_summary)
-    with st.container(border=True, key="case_ai_summary"):
-        st.markdown(
-            '<div class="bank-card-title">AI case summary '
-            f"{chip('Advisory', 'info')}</div>"
-            + (f'<div class="bank-ai-summary">{_esc(text)}</div>' if text else ""),
-            unsafe_allow_html=True,
-        )
-        st.caption(caption)
+    st.markdown(
+        '<div class="bento-tile" style="height:auto">'
+        '<div class="bank-card-title">AI summary '
+        f"{chip('Advisory', 'info')}</div>"
+        + (f'<div class="bank-ai-summary">{_esc(text)}</div>' if text else "")
+        + f'<div class="bento-sub">{_esc(caption)}</div></div>',
+        unsafe_allow_html=True,
+    )
 
 
 def _same_cell(label: str) -> str:
@@ -627,7 +718,7 @@ def _render_summary_tab(
     if divergence:
         render_alert_box(divergence["title"], divergence["text"], variant="warning")
     c1, c2, c3 = st.columns(3, gap="medium")
-    with c1, st.container(border=True):
+    with c1, tile():
         facts = applicant_facts(record, ctx)
         if any(doc is not None for _, _, doc in facts):
             rows = "".join(
@@ -652,7 +743,7 @@ def _render_summary_tab(
         )
     if view.in_progress:
         return
-    with c2, st.container(border=True):
+    with c2, tile():
         failed, total = count_rules(ctx)
         status = str((ctx or {}).get("eligibility_status") or "UNAVAILABLE")
         head = chip(format_compact_status(status))
@@ -682,7 +773,7 @@ def _render_summary_tab(
             + (checks_html(checks) if checks else ""),
             unsafe_allow_html=True,
         )
-    with c3, st.container(border=True):
+    with c3, tile():
         tier = str((ctx or {}).get("risk_category") or "UNAVAILABLE")
         score = (ctx or {}).get("risk_score")
         risk = (ctx or {}).get("risk") or {}
@@ -771,7 +862,7 @@ def _render_review_tab(
             variant="warning",
         )
         if case_summary.get("source_run_id"):
-            with st.container(border=True):
+            with tile():
                 st.markdown("**Record the follow-up and return the case for review**")
                 handler = st.text_input(
                     "Handler",
@@ -1063,7 +1154,7 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
             f"The workflow checkpoint is saved, but audit sync reports {thread_state.get('legacy_sync_status')}. Open the Analysis tab to recover it.",
             variant="warning",
         )
-    _render_decision_summary(view, loaded["ctx"], shown_summary)
+    _render_decision_summary(view, loaded["ctx"], shown_summary, record)
     if view.in_progress and client is not None and loaded["thread_id"]:
         _watch_running_evaluation(client, loaded["thread_id"])
 

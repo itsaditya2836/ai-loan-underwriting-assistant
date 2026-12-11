@@ -83,6 +83,7 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.workflow_progress import (
     start_workflow_with_progress,
     workflow_error_message,
@@ -908,7 +909,7 @@ def render_document_review_view(*, embedded: bool = False) -> None:
                 err_lines,
                 variant="danger",
             )
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Document Package Inventory (Original & Supplementary)",
                 "Server-persisted document provenance, processing status, and workflow incorporation state",
@@ -1092,7 +1093,7 @@ def render_document_review_view(*, embedded: bool = False) -> None:
     for d in docs_found:
         found_by_type.setdefault(str(d.get("document_type", "unknown")), []).append(d)
 
-    with st.container(border=True):
+    with tile():
         render_section_heading(
             "Required Document Checklist",
             "Extraction & category coverage across mandatory applicant document requirements",
@@ -1223,7 +1224,7 @@ def render_document_review_view(*, embedded: bool = False) -> None:
         doc_inv = invalid_fields_map.get(fname, [])
         doc_amb = ambiguous_fields_map.get(fname, [])
 
-        with st.container(border=True):
+        with tile():
             top_l, top_r = st.columns([3.0, 1.4], vertical_alignment="center")
             doc_origin = str(doc.get("origin_type") or "ORIGINAL").upper()
             origin_tone = "purple" if doc_origin == "SUPPLEMENTARY" else "neutral"
