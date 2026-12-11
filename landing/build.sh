@@ -2,7 +2,7 @@
 # Vercel build for the static landing page (Vercel project root: landing/).
 # Copies the page into dist/ and points every "Launch application" link at the
 # hosted workbench, read from the WORKBENCH_URL environment variable, e.g.
-#   WORKBENCH_URL=https://someone-loan-underwriting.hf.space
+#   WORKBENCH_URL=https://loan-underwriting-demo.onrender.com
 # Links open the workbench's sign-in card (?view=signin) directly.
 set -eu
 cd "$(dirname "$0")"

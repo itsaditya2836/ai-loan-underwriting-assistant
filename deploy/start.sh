@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Entry point of the public demo container (Hugging Face Docker Space).
+# Entry point of the public demo container (Render free web service).
 #
-# One container runs both servers:
-#   - Streamlit workbench on $PORT (7860, the Space's public port)
+# One process (deploy/serve.py) runs both servers, to fit in 512 MB:
+#   - Streamlit workbench on $PORT (Render sets it; 7860 locally)
 #   - FastAPI on 127.0.0.1:$API_PORT, reachable only from inside the container
 # Streamlit calls the API server-side, so the API never needs a public port.
 #
 # Each cycle wipes the data folder, seeds the demo accounts and cases, and runs
 # both servers. A new cycle starts every PUBLIC_DEMO_RESET_HOURS (0: never),
-# or at once if either server stops.
+# or at once if the server process stops. Render also wipes the disk whenever
+# a free service sleeps, so every wake-up starts from fresh demo data.
 set -uo pipefail
 
 PORT="${PORT:-7860}"
@@ -18,7 +19,7 @@ RESET_HOURS="${PUBLIC_DEMO_RESET_HOURS:-24}"
 
 random_secret() { python -c 'import secrets; print(secrets.token_urlsafe(48))'; }
 
-# Space secrets win. Without them, fresh random values for this container's
+# Host secrets win. Without them, fresh random values for this container's
 # life: sessions then end on restart, which a demo can live with.
 export JWT_SECRET_KEY="${JWT_SECRET_KEY:-$(random_secret)}"
 export DEFAULT_ADMIN_PASSWORD="${DEFAULT_ADMIN_PASSWORD:-$(random_secret)}"
@@ -40,28 +41,18 @@ while true; do
   mkdir -p "${DOCUMENTS_BASE_DIR}"
   python deploy/seed_demo.py users || echo "[start] user seeding failed"
 
-  python -m uvicorn app.api.main:app --host 127.0.0.1 --port "${API_PORT}" \
-    --log-level warning &
-  api=$!
+  python deploy/serve.py &
+  app=$!
   python deploy/seed_demo.py cases &
   seeder=$!
-  python -m streamlit run app/main.py \
-    --server.port "${PORT}" \
-    --server.address 0.0.0.0 \
-    --server.headless true \
-    --server.enableXsrfProtection false \
-    --server.enableCORS false \
-    --server.maxUploadSize 25 \
-    --browser.gatherUsageStats false &
-  ui=$!
-  pids=("$api" "$seeder" "$ui")
+  pids=("$app" "$seeder")
 
   if [ "${RESET_HOURS}" -gt 0 ] 2>/dev/null; then
     sleep "$((RESET_HOURS * 3600))" &
     pids+=("$!")
-    wait -n "$api" "$ui" "$!"
+    wait -n "$app" "$!"
   else
-    wait -n "$api" "$ui"
+    wait -n "$app"
   fi
   echo "[start] restarting with fresh demo data"
   stop_all

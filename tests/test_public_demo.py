@@ -163,7 +163,7 @@ def test_landing_build_points_launch_links_at_workbench(tmp_path) -> None:
     )
     assert failed.returncode != 0 and "WORKBENCH_URL" in failed.stderr
 
-    url = "https://someone-demo.hf.space"
+    url = "https://someone-demo.onrender.com"
     built = subprocess.run(
         ["sh", "build.sh"],
         cwd=landing,
@@ -179,21 +179,22 @@ def test_landing_build_points_launch_links_at_workbench(tmp_path) -> None:
     assert (dist / "assets" / "mark.svg").is_file()
 
 
-def test_space_bundle_has_the_app_and_no_secrets() -> None:
-    result = _run("deploy/push_to_space.py", "--dry-run")
-    assert result.returncode == 0, result.stderr
-    files = {line.strip() for line in result.stdout.splitlines()[1:]}
-    for needed in (
-        "Dockerfile",
-        "README.md",
-        "deploy/start.sh",
-        "deploy/seed_demo.py",
-        "models/risk_model.joblib",
-        "app/api/main.py",
-        "data/synthetic_data/applicants.json",
-    ):
-        assert needed in files, needed
-    assert not any(
-        name.startswith(("tests/", "docs/", ".github/")) or name.startswith(".env")
-        for name in files
-    )
+def test_docker_image_leaves_out_secrets_and_dev_files() -> None:
+    ignored = (ROOT / ".dockerignore").read_text().split()
+    for pattern in (".env", "*.db", ".venv/", ".git/", "tests/"):
+        assert pattern in ignored, pattern
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert 'CMD ["bash", "deploy/start.sh"]' in dockerfile
+    assert "GEMINI_ENABLED=false" in dockerfile and "GROQ_ENABLED=false" in dockerfile
+
+
+def test_render_blueprint_runs_the_free_docker_service() -> None:
+    import yaml
+
+    blueprint = yaml.safe_load((ROOT / "render.yaml").read_text())
+    (service,) = blueprint["services"]
+    assert service["runtime"] == "docker" and service["plan"] == "free"
+    assert service["healthCheckPath"] == "/_stcore/health"
+    env = {item["key"]: item for item in service["envVars"]}
+    assert env["JWT_SECRET_KEY"] == {"key": "JWT_SECRET_KEY", "generateValue": True}
+    assert all("value" not in item for item in env.values())

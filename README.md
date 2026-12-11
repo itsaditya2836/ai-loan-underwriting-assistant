@@ -75,7 +75,7 @@ Then run the backend and the frontend in two terminals:
 
 Open http://127.0.0.1:18782. Demo passwords are in `$DEMO_DIR/demo-passwords.json`. Sign in as `demo_officer` to submit a case and as `demo_underwriter` to review it. The demo runs fully offline in its own workspace and needs no API keys. [Full runbook](docs/demo/FINAL_DEMO_RUNBOOK.md)
 
-To host it publicly (landing page on Vercel, workbench on a Hugging Face Docker Space), see [Deploying the public demo](docs/DEPLOYMENT.md). `docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo` runs the same container locally.
+To host it publicly (landing page on Vercel, workbench as a free Docker web service on Render), see [Deploying the public demo](docs/DEPLOYMENT.md). `docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo` runs the same container locally.
 
 ## Tests
 

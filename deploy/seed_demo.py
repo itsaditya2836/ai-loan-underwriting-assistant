@@ -1,7 +1,8 @@
 """Seed the hosted public demo with shared accounts and a few synthetic cases.
 
-The Space's disk is not kept between restarts, so the container seeds a fresh
-database on every start (see ``deploy/start.sh``):
+The host's disk is not kept between restarts (Render wipes it whenever a free
+service sleeps), so the container seeds a fresh database on every start (see
+``deploy/start.sh``):
 
 - ``users``: the three shared demo accounts with the published
   PUBLIC_DEMO_PASSWORD, plus ``demo_admin`` only when the DEMO_ADMIN_PASSWORD

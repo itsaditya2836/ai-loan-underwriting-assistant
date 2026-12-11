@@ -1,20 +1,21 @@
 # Public demo image: FastAPI + Streamlit + Tesseract OCR in one container.
-# Built by the Hugging Face Docker Space (see docs/DEPLOYMENT.md); runs anywhere
-# Docker does: docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo
+# Built by Render from render.yaml (see docs/DEPLOYMENT.md); runs anywhere Docker
+# does: docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo
 FROM python:3.14-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# Hugging Face runs Space containers as user 1000.
+# Run as an unprivileged user.
 RUN useradd -m -u 1000 user
 USER user
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MALLOC_ARENA_MAX=2
 WORKDIR /home/user/app
 
 # Runtime dependencies only: the test and lint tools stay out of the image.
@@ -25,7 +26,8 @@ RUN grep -vE '^(pytest|black|ruff)([^a-z_-]|$)' requirements.txt > requirements-
 COPY --chown=user . .
 
 # Public demo defaults. Secrets (JWT_SECRET_KEY, DEMO_ADMIN_PASSWORD) come from
-# the Space settings; start.sh generates random ones when they are absent.
+# the host's environment; start.sh generates random ones when they are absent.
+# PORT is the local default; Render sets its own.
 ENV APP_ENV=production \
     PUBLIC_DEMO_MODE=true \
     PUBLIC_DEMO_PASSWORD=demo-underwriting \
