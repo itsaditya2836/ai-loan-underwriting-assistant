@@ -27,7 +27,10 @@ COPY --chown=user . .
 
 # Public demo defaults. Secrets (JWT_SECRET_KEY, DEMO_ADMIN_PASSWORD) come from
 # the host's environment; start.sh generates random ones when they are absent.
-# PORT is the local default; Render sets its own.
+# PORT is the local default; Render sets its own. On the free Groq tier a
+# 429 (refused, not billed) still counts against the per-case call cap, so a
+# rate-limited evaluation can use the 10-call default up before the decision
+# agent runs. 40 leaves room for re-runs of the same case.
 ENV APP_ENV=production \
     PUBLIC_DEMO_MODE=true \
     PUBLIC_DEMO_PASSWORD=demo-underwriting \
@@ -37,6 +40,7 @@ ENV APP_ENV=production \
     GEMINI_ENABLED=false \
     GROQ_ENABLED=false \
     LLM_FALLBACK_ENABLED=false \
+    LLM_MAX_CALLS_PER_CASE=40 \
     CORS_ALLOWED_ORIGINS=http://127.0.0.1:7860 \
     PORT=7860
 
