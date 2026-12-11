@@ -138,9 +138,8 @@ def test_credit_score_is_not_listed_as_a_document_figure():
     }
     banner = documentary_divergence(ctx)
     assert "credit_score" not in banner["text"]
-    assert (
-        "different figures for: bank balance, existing EMI, monthly income."
-        in (banner["text"])
+    assert "different figures for: bank balance, existing EMI, monthly income." in (
+        banner["text"]
     )
     assert "training median (706)" in banner["text"]
 

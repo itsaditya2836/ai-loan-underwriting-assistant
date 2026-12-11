@@ -251,9 +251,7 @@ class LangGraphUnderwritingOrchestrator(
         records = (
             raw
             if isinstance(raw, list)
-            else list(raw.values())
-            if isinstance(raw, dict)
-            else []
+            else list(raw.values()) if isinstance(raw, dict) else []
         )
         for item in records:
             if isinstance(item, dict) and item.get("applicant_id") == application_id:

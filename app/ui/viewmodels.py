@@ -1062,9 +1062,11 @@ def applicant_facts(
             (
                 "Post-loan FOIR, all EMIs incl. this loan",
                 f"{foir:.1f}%",
-                f"{foir_doc:.1f}%"
-                if foir_doc is not None and (income_d or emi_d)
-                else None,
+                (
+                    f"{foir_doc:.1f}%"
+                    if foir_doc is not None and (income_d or emi_d)
+                    else None
+                ),
             )
         )
     return rows + [
