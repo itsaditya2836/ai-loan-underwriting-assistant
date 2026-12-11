@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Loan Underwriting Assistant · Multi-agent decision support for underwriters</title>
+  <meta name="description" content="An AI-assisted loan underwriting workbench that reads applicant documents, checks them against the application, runs deterministic policy and a local risk model, and hands a traceable recommendation to a human underwriter.">
+  <meta name="theme-color" content="#0B0E29">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="landing-config.js"></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<!-- ============================================================ NAV -->
+<header class="nav" data-nav>
+  <div class="nav__inner wrap">
+    <a class="brand" href="#overview" aria-label="Loan Underwriting Assistant, back to top">
+      <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="7" fill="#3730A3"/>
+        <path d="M9 10.5h14M9 15.5h9" stroke="#E7E8FB" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#E8B04B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand__name">Loan Underwriting <span class="brand__sub">Assistant</span></span>
+    </a>
+    <nav class="nav__links" aria-label="Sections" id="nav-menu">
+      <a href="#overview">Overview</a>
+      <a href="#features">Features</a>
+      <a href="#architecture">AI Architecture</a>
+      <a href="#how-it-works">How It Works</a>
+      <a href="#technology">Technology</a>
+      <a href="#about">About</a>
+      <a class="btn btn--light nav__cta-mobile" href="http://localhost:8501" data-workbench-link>Launch application</a>
+    </nav>
+    <a class="btn btn--light btn--sm nav__cta" href="http://localhost:8501" data-workbench-link>
+      Launch application
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="nav-menu" data-nav-toggle>
+      <span class="sr-only">Open menu</span>
+      <span class="nav__toggle-bar"></span><span class="nav__toggle-bar"></span>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ============================================================ HERO -->
+<section class="hero" id="overview" aria-labelledby="hero-title">
+  <div class="hero__bg" aria-hidden="true"></div>
+  <div class="wrap hero__grid">
+    <div class="hero__copy">
+      <p class="eyebrow eyebrow--dark">Multi-agent decision support for loan underwriting</p>
+      <h1 id="hero-title" class="hero__title">Intelligent underwriting. <em>Informed decisions.</em></h1>
+      <p class="hero__lede">An AI-powered loan underwriting assistant that combines intelligent document processing, multi-agent reasoning, financial analysis, fraud detection and human oversight to support transparent and efficient lending decisions.</p>
+      <div class="hero__actions">
+        <a class="btn btn--light" href="http://localhost:8501" data-workbench-link>
+          Launch application
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="btn btn--ghost-dark" href="#how-it-works">Explore how it works</a>
+      </div>
+      <dl class="hero__facts">
+        <div><dt>LangGraph workflow</dt><dd>with checkpoints</dd></div>
+        <div><dt>6 specialist agents</dt><dd>rules first, LLM advice optional</dd></div>
+        <div><dt>Human review</dt><dd>required before any decision</dd></div>
+      </dl>
+    </div>
+
+    <!-- Hero visual: one real synthetic case moving through the workflow -->
+    <figure class="case-demo" data-case-demo aria-labelledby="case-demo-cap">
+      <div class="case-demo__head">
+        <div>
+          <span class="mono case-demo__id">APP9605</span>
+          <span class="case-demo__name">Priya Kulkarni · synthetic</span>
+        </div>
+        <span class="case-demo__live" data-demo-status>Reading documents</span>
+      </div>
+
+      <ol class="case-demo__path" aria-hidden="true">
+        <li data-step="1">Intake</li>
+        <li data-step="2">Verify</li>
+        <li data-step="3">Analyse</li>
+        <li data-step="4">Recommend</li>
+        <li data-step="5">Review</li>
+      </ol>
+
+      <div class="case-demo__body">
+        <ul class="case-demo__docs" aria-label="Uploaded documents">
+          <li data-doc="1"><span class="doc-ico" aria-hidden="true"></span><span class="mono">loan_application.pdf</span><span class="doc-tag">loan_application</span></li>
+          <li data-doc="2"><span class="doc-ico" aria-hidden="true"></span><span class="mono">identity_proof.pdf</span><span class="doc-tag">identity_proof</span></li>
+          <li data-doc="3"><span class="doc-ico" aria-hidden="true"></span><span class="mono">salary_slip.pdf</span><span class="doc-tag">salary_slip</span></li>
+          <li data-doc="4"><span class="doc-ico" aria-hidden="true"></span><span class="mono">bank_statement.pdf</span><span class="doc-tag">bank_statement</span></li>
+        </ul>
+
+        <div class="case-demo__findings">
+          <div class="cmp-head mono" aria-hidden="true"><span></span><span>Form</span><span>Documents</span></div>
+          <div class="cmp-row" data-row="1">
+            <span class="cmp-label">Monthly income</span>
+            <span class="mono">₹1,25,000</span>
+            <span class="mono cmp-doc">₹98,000</span>
+            <span class="flag">ANOM-INC-001</span>
+          </div>
+          <div class="cmp-row" data-row="2">
+            <span class="cmp-label">Existing EMI</span>
+            <span class="mono">₹8,000</span>
+            <span class="mono cmp-doc">₹21,000</span>
+            <span class="flag flag--high">ANOM-FIN-001</span>
+          </div>
+          <div class="cmp-row" data-row="3">
+            <span class="cmp-label">Bank balance</span>
+            <span class="mono">₹4,20,000</span>
+            <span class="mono cmp-doc">₹1,45,000</span>
+            <span class="flag flag--high">ANOM-FIN-002</span>
+          </div>
+          <div class="cmp-row cmp-row--metric" data-row="4">
+            <span class="cmp-label">Post-loan DTI</span>
+            <span class="mono">32.2%</span>
+            <span class="mono cmp-doc">41.1%</span>
+            <span class="flag flag--info">stress test</span>
+          </div>
+          <div class="cmp-row cmp-row--metric" data-row="5">
+            <span class="cmp-label">Risk model</span>
+            <span class="mono">LOW 33.0</span>
+            <span class="mono cmp-doc">MEDIUM 51.3</span>
+            <span class="flag flag--info">Random Forest</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="case-demo__verdict" data-verdict>
+        <div>
+          <span class="verdict__label">Recommendation</span>
+          <strong class="verdict__value">Manual review</strong>
+        </div>
+        <p class="verdict__note">Eligible on both bases. Three document mismatches block approval.</p>
+        <span class="verdict__human"><span class="dot" aria-hidden="true"></span>Waiting for an underwriter</span>
+      </div>
+      <figcaption id="case-demo-cap" class="case-demo__cap">Figures from test applicant APP9605 in <span class="mono">test-applicants/</span>, measured offline with LLMs off.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================================================ PROBLEM -->
+<section class="section problem" aria-labelledby="problem-title">
+  <div class="wrap split">
+    <div class="split__aside">
+      <p class="eyebrow">The problem</p>
+      <h2 id="problem-title" class="h2">Underwriting is mostly <em>reconciliation.</em></h2>
+      <p class="lede">Before anyone judges credit risk, someone has to read every document, copy the numbers out, and notice where they disagree with the application. That work is slow, repetitive and easy to get wrong.</p>
+    </div>
+    <ol class="problem__list">
+      <li class="reveal">
+        <span class="problem__n mono">01</span>
+        <div><h3>Manual document verification</h3><p>Salary slips, bank statements, IDs and application forms are read by hand, one PDF at a time, often from scans.</p></div>
+        <code class="problem__ev">application · ID · payslip · statement</code>
+      </li>
+      <li class="reveal">
+        <span class="problem__n mono">02</span>
+        <div><h3>Time-consuming financial assessment</h3><p>EMI, debt-to-income and repayment capacity have to be recalculated for every case, and again whenever new evidence arrives.</p></div>
+        <code class="problem__ev">EMI = P·r(1+r)ⁿ / ((1+r)ⁿ−1)</code>
+      </li>
+      <li class="reveal">
+        <span class="problem__n mono">03</span>
+        <div><h3>Inconsistent information across documents</h3><p>The form says one thing and the payslip says another. Small differences hide inside large dossiers.</p></div>
+        <code class="problem__ev">₹1,25,000 declared ≠ ₹98,000 paid</code>
+      </li>
+      <li class="reveal">
+        <span class="problem__n mono">04</span>
+        <div><h3>Fraud and anomaly detection</h3><p>Undisclosed loans, edited PDFs and balances that do not add up are hard to spot by eye.</p></div>
+        <code class="problem__ev">EMI auto-debit ₹21,000 not declared</code>
+      </li>
+      <li class="reveal">
+        <span class="problem__n mono">05</span>
+        <div><h3>Complex credit risk evaluation</h3><p>Risk depends on many interacting factors, and a score built on self-declared data can look safer than the evidence allows.</p></div>
+        <code class="problem__ev">LOW on form · MEDIUM on documents</code>
+      </li>
+      <li class="reveal">
+        <span class="problem__n mono">06</span>
+        <div><h3>Limited transparency</h3><p>When a decision is questioned later, it is hard to show which evidence, rule or person produced it.</p></div>
+        <code class="problem__ev">who decided, on what evidence?</code>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================================================ SOLUTION -->
+<section class="section solution" aria-labelledby="solution-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">The approach</p>
+      <h2 id="solution-title" class="h2">Decision support, with authority <em>kept where it belongs.</em></h2>
+      <p class="lede">The assistant layers five kinds of intelligence. Each layer is allowed to do some things and is explicitly prevented from doing others. Every number comes from code that can be re-run. Language models only explain. A person makes the decision.</p>
+    </div>
+
+    <div class="layers" role="list">
+      <div class="layer layer--human reveal" role="listitem">
+        <div class="layer__name"><span class="layer__key layer__key--human" aria-hidden="true"></span>Human underwriter</div>
+        <p class="layer__can"><b>Decides.</b> Approves, rejects, asks for more evidence or returns the case for investigation.</p>
+        <p class="layer__cannot">Cannot review a case they submitted themselves (Maker-Checker).</p>
+      </div>
+      <div class="layer layer--llm reveal" role="listitem">
+        <div class="layer__name"><span class="layer__key layer__key--llm" aria-hidden="true"></span>LLM advisory <span class="layer__opt">optional</span></div>
+        <p class="layer__can"><b>Explains.</b> Summarises findings and suggests follow-up questions, citing known evidence IDs.</p>
+        <p class="layer__cannot">Cannot change a calculation, severity, score or eligibility result. Ungrounded advice is withheld.</p>
+      </div>
+      <div class="layer layer--ml reveal" role="listitem">
+        <div class="layer__name"><span class="layer__key layer__key--ml" aria-hidden="true"></span>Machine learning</div>
+        <p class="layer__can"><b>Estimates risk.</b> A local Random Forest scores 15 contract features into LOW, MEDIUM or HIGH.</p>
+        <p class="layer__cannot">Cannot load unless its SHA-256 matches the reviewed model file.</p>
+      </div>
+      <div class="layer layer--rules reveal" role="listitem">
+        <div class="layer__name"><span class="layer__key layer__key--rules" aria-hidden="true"></span>Deterministic rules</div>
+        <p class="layer__can"><b>Owns the numbers.</b> EMI, DTI, FOIR, 12 eligibility rules, anomaly rules and the recommendation precedence.</p>
+        <p class="layer__cannot">Cannot treat an anomaly as proof of fraud. Indicators go to a reviewer.</p>
+      </div>
+      <div class="layer layer--docs reveal" role="listitem">
+        <div class="layer__name"><span class="layer__key layer__key--docs" aria-hidden="true"></span>Document intelligence</div>
+        <p class="layer__can"><b>Reads evidence.</b> Classifies PDFs, uses native text or Tesseract OCR, extracts fields with their source.</p>
+        <p class="layer__cannot">Cannot read a file whose bytes differ from the SHA-256 committed at upload.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ CAPABILITIES -->
+<section class="section capabilities" id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Core capabilities</p>
+      <h2 id="features-title" class="h2">From a folder of PDFs to a case <em>a reviewer can trust.</em></h2>
+    </div>
+
+    <!-- Chapter 1: document intelligence -->
+    <article class="chapter reveal" aria-labelledby="ch1">
+      <div class="chapter__text">
+        <p class="chapter__num mono">01 · Document intelligence</p>
+        <h3 id="ch1" class="h3">Read every document, and know where each value came from.</h3>
+        <dl class="cap-list">
+          <div><dt>Processing and classification</dt><dd>PDFs are validated, hashed and sorted into loan application, identity proof, salary slip, income statement or bank statement. Text-based PDFs are read directly with PyMuPDF; scans go through Tesseract OCR.</dd></div>
+          <div><dt>Information extraction</dt><dd>Income, EMIs, balances, employer and identity fields are extracted with an evidence reference, so every value points back to a document.</dd></div>
+          <div><dt>Extraction evaluation</dt><dd>A specialist checks coverage against the required set for the employment type and flags missing, ambiguous or conflicting fields before anything else runs.</dd></div>
+        </dl>
+      </div>
+      <div class="chapter__visual">
+        <div class="extract-card" aria-label="Example: fields extracted from a salary slip">
+          <div class="extract-card__doc">
+            <div class="extract-card__docbar"><span class="mono">salary_slip.pdf</span><span class="pill pill--det">salary_slip</span></div>
+            <div class="extract-card__page" aria-hidden="true">
+              <span class="ln w70"></span><span class="ln w40"></span>
+              <span class="ln w90 hl" data-hl="1"></span><span class="ln w60"></span>
+              <span class="ln w80"></span><span class="ln w50 hl" data-hl="2"></span><span class="ln w30"></span>
+            </div>
+            <p class="extract-card__mode mono">native text · SHA-256 verified</p>
+          </div>
+          <table class="extract-card__table">
+            <caption class="sr-only">Extracted fields</caption>
+            <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
+            <tbody>
+              <tr><td>employer</td><td>Synthetic Horizon</td><td class="mono">salary_slip</td></tr>
+              <tr><td>net_pay</td><td class="mono">98,000</td><td class="mono">salary_slip</td></tr>
+              <tr><td>salary_credit</td><td class="mono">98,000</td><td class="mono">bank_statement</td></tr>
+              <tr><td>emi_debit</td><td class="mono">21,000</td><td class="mono">bank_statement</td></tr>
+              <tr class="is-missing"><td>address</td><td>no evidence</td><td class="mono">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+
+    <!-- Chapter 2: verification and analysis -->
+    <article class="chapter chapter--wide reveal" aria-labelledby="ch2">
+      <div class="chapter__text chapter__text--row">
+        <div>
+          <p class="chapter__num mono">02 · Verification and analysis</p>
+          <h3 id="ch2" class="h3">Compare the form with the evidence, then do the maths twice.</h3>
+        </div>
+        <p class="chapter__intro">Cross-document verification, fraud screening and financial analysis run as three parallel specialists. Credit risk is scored on the declared figures and again on what the documents support, so a strong-looking form cannot hide a weaker file.</p>
+      </div>
+      <div class="analysis-grid">
+        <div class="panel">
+          <p class="panel__title">Cross-document verification</p>
+          <div class="bars" role="img" aria-label="Form versus documents: income 1,25,000 versus 98,000; existing EMI 8,000 versus 21,000; bank balance 4,20,000 versus 1,45,000">
+            <div class="bar-row"><span>Income</span><div class="bar"><i style="--w:100%"></i><i class="doc" style="--w:78%"></i></div></div>
+            <div class="bar-row"><span>Existing EMI</span><div class="bar"><i style="--w:38%"></i><i class="doc" style="--w:100%"></i></div></div>
+            <div class="bar-row"><span>Balance</span><div class="bar"><i style="--w:100%"></i><i class="doc" style="--w:35%"></i></div></div>
+            <div class="bars__legend"><span class="k k--form"></span>Form <span class="k k--doc"></span>Documents</div>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="panel__title">Fraud and anomaly detection</p>
+          <ul class="codes">
+            <li><span class="mono">NAME_MISMATCH</span><span class="mono">EMPLOYER_MISMATCH</span></li>
+            <li><span class="mono is-on">INCOME_MISMATCH</span><span class="mono is-on">UNDISCLOSED_LIABILITY</span></li>
+            <li><span class="mono is-on">BALANCE_MISMATCH</span><span class="mono">STATEMENT_ARITHMETIC</span></li>
+            <li><span class="mono">DOCUMENT_INTEGRITY</span><span class="mono">IMPLAUSIBLE_PROFILE</span></li>
+          </ul>
+          <p class="panel__note">Rule families in <span class="mono">app/fraud/</span>. Highlighted: what fired for APP9605. PDF producer, dates and re-save layers are recorded as indicators, never as proof.</p>
+        </div>
+        <div class="panel">
+          <p class="panel__title">Financial analysis</p>
+          <div class="calc">
+            <div class="calc__row"><span>Proposed EMI</span><span class="mono">₹15,00,000 · 60 mo · 10.5%</span></div>
+            <div class="calc__row"><span>DTI on declared income</span><span class="mono calc__big">32.2%</span></div>
+            <div class="calc__row"><span>DTI on documented salary</span><span class="mono calc__big calc__warn">41.1%</span></div>
+          </div>
+          <p class="panel__note">Amortised EMI at the benchmark rate, existing-obligation DTI, post-loan FOIR and an income stress test.</p>
+        </div>
+        <div class="panel">
+          <p class="panel__title">Credit risk assessment</p>
+          <div class="gauge" role="img" aria-label="Risk score 33.0 LOW on the form figures and 51.3 MEDIUM on the document figures">
+            <svg viewBox="0 0 200 112" aria-hidden="true">
+              <path d="M16 100a84 84 0 0 1 168 0" fill="none" stroke="var(--line)" stroke-width="12" stroke-linecap="round"/>
+              <path d="M16 100a84 84 0 0 1 168 0" fill="none" stroke="var(--indigo)" stroke-width="12" stroke-linecap="round" pathLength="100" stroke-dasharray="51.3 100" class="gauge__arc"/>
+              <line x1="100" y1="100" x2="100" y2="30" stroke="var(--ink)" stroke-width="2" transform="rotate(-30.6 100 100)" class="gauge__form"/>
+            </svg>
+            <div class="gauge__vals"><span><b class="mono">33.0</b> LOW · form</span><span><b class="mono">51.3</b> MEDIUM · documents</span></div>
+          </div>
+          <p class="panel__note">Random Forest over a versioned 15-feature contract. The credit score is self-declared, so it is held at the training median when documents contradict income or EMI.</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- Chapter 3: decision and governance -->
+    <article class="chapter chapter--flip reveal" aria-labelledby="ch3">
+      <div class="chapter__text">
+        <p class="chapter__num mono">03 · Decision and governance</p>
+        <h3 id="ch3" class="h3">A recommendation that shows its working, and a record of who acted on it.</h3>
+        <dl class="cap-list">
+          <div><dt>AI-assisted underwriting</dt><dd>The decision specialist applies eligibility policy and a fixed precedence (contradictions first, then missing and unverified evidence) to recommend Approve, Reject or Manual review.</dd></div>
+          <div><dt>Explainable recommendations</dt><dd>Each outcome carries reason codes, blocking factors and the supporting and adverse evidence. An optional AI case summary is kept only when it is grounded in known evidence.</dd></div>
+          <div><dt>Human review and auditability</dt><dd>The workflow pauses for an authorised underwriter. Every review action, agent execution and state snapshot is appended to the audit history.</dd></div>
+        </dl>
+      </div>
+      <div class="chapter__visual">
+        <div class="rec-card">
+          <div class="rec-card__top">
+            <span class="eyebrow">Recommendation</span>
+            <span class="rec-card__outcome">Manual review</span>
+          </div>
+          <ul class="rec-card__reasons">
+            <li><span class="mono tag tag--block">DEC-ANOM-001</span>High-severity anomaly: undisclosed EMI and balance gap</li>
+            <li><span class="mono tag tag--block">DEC-ANOM-002</span>Declared income not supported by salary slip</li>
+            <li><span class="mono tag">ELIGIBLE</span>No policy rule fails on either basis</li>
+          </ul>
+          <ol class="ledger" aria-label="Audit history (illustrative order of events)">
+            <li><span class="mono">agent</span>credit_risk completed</li>
+            <li><span class="mono">agent</span>underwriting_decision completed</li>
+            <li><span class="mono">review</span>START_REVIEW by underwriter</li>
+            <li class="is-next"><span class="mono">review</span>REQUEST_ADDITIONAL_INFO, APPROVE, REJECT …</li>
+          </ol>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ============================================================ ARCHITECTURE -->
+<section class="section arch" id="architecture" aria-labelledby="arch-title">
+  <div class="arch__bg" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="section-head section-head--dark">
+      <p class="eyebrow eyebrow--dark">Multi-agent architecture</p>
+      <h2 id="arch-title" class="h2">One graph. Shared state. <em>Clear lines of authority.</em></h2>
+      <p class="lede">The workflow is a LangGraph <span class="mono">StateGraph</span>. A deterministic orchestrator starts each case, local services read the documents, and six specialists write their sections of one typed case state. Select any node to see what it owns and what it is not allowed to change.</p>
+    </div>
+
+    <div class="arch__legend" role="group" aria-label="Component types">
+      <span><i class="lg lg--det"></i>Deterministic</span>
+      <span><i class="lg lg--hyb"></i>Hybrid: rules plus optional LLM advice</span>
+      <span><i class="lg lg--human"></i>Human</span>
+      <label class="switch"><input type="checkbox" data-llm-toggle> <span>Show LLM advisory paths</span></label>
+    </div>
+
+    <div class="arch__layout">
+      <div class="graph" data-graph>
+        <svg class="graph__edges" data-graph-edges aria-hidden="true"></svg>
+
+        <div class="g-row">
+          <button class="node node--det" data-node="orchestrator" data-edges="intake"><span class="node__k mono">initialize_case</span><span class="node__t">Central Orchestrator</span><span class="node__s">Workflow coordination · no LLM calls</span></button>
+        </div>
+
+        <div class="g-row">
+          <div class="g-group" data-node-group="intake" id="g-intake">
+            <span class="g-group__label mono">document_intake · local services</span>
+            <div class="g-group__inner">
+              <button class="node node--det node--sm" data-node="classify"><span class="node__t">Processing and classification</span><span class="node__s">PyMuPDF · Tesseract OCR</span></button>
+              <button class="node node--det node--sm" data-node="extract"><span class="node__t">Information extraction</span><span class="node__s">fields with evidence IDs</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="g-row">
+          <button class="node node--hyb" data-node="extraction_eval" data-llm><span class="node__k mono">extraction_evaluation</span><span class="node__t">Extraction Evaluation</span></button>
+        </div>
+
+        <div class="g-row g-row--three">
+          <span class="g-par mono" aria-hidden="true">parallel</span>
+          <button class="node node--hyb" data-node="verification" data-llm><span class="node__k mono">verification</span><span class="node__t">Data and Document Verification</span></button>
+          <button class="node node--hyb" data-node="fraud" data-llm><span class="node__k mono">fraud_investigation</span><span class="node__t">Fraud Investigation</span></button>
+          <button class="node node--hyb" data-node="financial" data-llm><span class="node__k mono">financial_analysis</span><span class="node__t">Financial Analysis</span></button>
+        </div>
+
+        <div class="g-row">
+          <button class="node node--join" data-node="join"><span class="node__k mono">specialist_join</span></button>
+        </div>
+
+        <div class="g-row">
+          <button class="node node--hyb" data-node="risk" data-llm><span class="node__k mono">credit_risk</span><span class="node__t">Credit Risk Assessment</span><span class="node__s">local Random Forest</span></button>
+        </div>
+
+        <div class="g-row">
+          <button class="node node--hyb" data-node="decision" data-llm><span class="node__k mono">underwriting_decision</span><span class="node__t">Underwriting and Final Assessment</span></button>
+        </div>
+
+        <div class="g-row">
+          <button class="node node--human" data-node="review"><span class="node__k mono">human_review_interrupt</span><span class="node__t">Human review</span><span class="node__s">workflow pauses here</span></button>
+        </div>
+
+        <div class="g-row g-row--end">
+          <button class="node node--det node--sm" data-node="supplementary"><span class="node__k mono">supplementary_intake</span><span class="node__s">new evidence re-enters</span></button>
+          <button class="node node--det node--sm" data-node="finalize"><span class="node__k mono">finalize_workflow</span><span class="node__s">END</span></button>
+          <button class="node node--det node--sm" data-node="post_review"><span class="node__k mono">post_review_<wbr>verification</span><span class="node__s">on approve</span></button>
+        </div>
+
+        <aside class="g-side" aria-label="Shared services">
+          <button class="node node--state" data-node="state"><span class="node__t">Typed case state</span><span class="node__s">Pydantic · read and written by every node</span></button>
+          <button class="node node--llm" data-node="provider"><span class="node__t">ProviderManager</span><span class="node__s">Groq · Gemini · budget ledger</span></button>
+          <button class="node node--store" data-node="store"><span class="node__t">SQLite</span><span class="node__s">checkpoints · snapshots · audit</span></button>
+        </aside>
+      </div>
+
+      <div class="inspector" data-inspector aria-live="polite">
+        <p class="inspector__kind mono" data-i="kind"></p>
+        <h3 class="inspector__title" data-i="title"></h3>
+        <p class="inspector__node mono" data-i="node"></p>
+        <p class="inspector__body" data-i="body"></p>
+        <dl class="inspector__facts">
+          <div><dt>Reads</dt><dd data-i="in"></dd></div>
+          <div><dt>Writes</dt><dd data-i="out"></dd></div>
+          <div><dt>Safeguard</dt><dd data-i="guard"></dd></div>
+          <div><dt>LLM</dt><dd data-i="llm"></dd></div>
+        </dl>
+        <a class="inspector__src mono" data-i="src" href="#" target="_blank" rel="noopener">source</a>
+      </div>
+    </div>
+
+    <div class="arch__notes">
+      <div><h3>Shared state, not chat between agents</h3><p>Specialists never message each other. Each reads typed case state and writes its own section; LangGraph joins the three parallel branches before risk scoring.</p></div>
+      <div><h3>Optional, pinned, budgeted LLM calls</h3><p>The orchestrator fixes a provider route for the run. Calls are reserved against a per-case budget, requested as structured output and validated against Pydantic schemas before use.</p></div>
+      <div><h3>Resumable by design</h3><p>Checkpoints let a paused case resume after review, after supplementary documents, or after authorised conflict reconciliation, without re-running finished work.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ HOW IT WORKS -->
+<section class="section how" id="how-it-works" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title" class="h2">Follow one case <em>from upload to audit.</em></h2>
+      <p class="lede">The steps below are the real sequence in the connected application, shown with the figures for synthetic applicant APP9605.</p>
+    </div>
+
+    <div class="how__layout">
+      <div class="how__stage" aria-hidden="true">
+        <div class="stage-card" data-stage-card>
+          <div class="stage-card__top">
+            <span class="mono">APP9605</span>
+            <span class="stage-card__who" data-stage-who>Loan officer</span>
+          </div>
+          <div class="stage-card__path"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="stage-card__n mono" data-stage-n>01 / 08</p>
+          <p class="stage-card__title" data-stage-title>Application submitted</p>
+          <pre class="stage-card__state mono" data-stage-state></pre>
+        </div>
+      </div>
+
+      <ol class="how__steps">
+        <li class="step" data-step-i="0" data-who="Loan officer" data-title="Application submitted" data-state="applicant      APP9605
+income         ₹1,25,000 / month
+existing_emi   ₹8,000
+loan           ₹15,00,000 · 60 months
+documents      4 PDFs · SHA-256 committed">
+          <span class="step__n mono">01</span>
+          <h3>Applicant information and document submission</h3>
+          <p>A loan officer signs in and fills the application form, then uploads the PDFs. The upload service checks each file's structure and size, stages it privately and commits a manifest with its SHA-256 hash.</p>
+        </li>
+        <li class="step" data-step-i="1" data-who="Document services" data-title="Evidence extracted" data-state="salary_slip     net pay      98,000
+bank_statement  salary in    98,000
+bank_statement  EMI debit    21,000
+bank_statement  closing   1,45,000
+evaluation      address, DOB: no evidence">
+          <span class="step__n mono">02</span>
+          <h3>Document processing and information extraction</h3>
+          <p>Processing reads a verified copy of each committed file, classifies it, uses native text or OCR, and extracts fields with their source. Extraction Evaluation reports gaps against the required document set.</p>
+        </li>
+        <li class="step" data-step-i="2" data-who="Verification agent" data-title="Discrepancies found" data-state="income        form 1,25,000  docs 98,000
+existing_emi  form 8,000     docs 21,000
+bank_balance  form 4,20,000  docs 1,45,000
+identity      consistent">
+          <span class="step__n mono">03</span>
+          <h3>Data verification and inconsistency detection</h3>
+          <p>The verification specialist compares the declared profile with the documents and records each discrepancy. Agreement between sources is kept separate from a human's authorised verification.</p>
+        </li>
+        <li class="step" data-step-i="3" data-who="Fraud + Financial agents" data-title="Anomalies and ratios" data-state="ANOM-INC-001  income        MEDIUM
+ANOM-FIN-001  undisclosed EMI  HIGH
+ANOM-FIN-002  balance          HIGH
+DTI           32.2% declared → 41.1% documented">
+          <span class="step__n mono">04</span>
+          <h3>Fraud investigation and financial analysis</h3>
+          <p>In parallel, anomaly rules look for mismatched income, hidden liabilities, balance gaps and document-integrity signals, while financial analysis computes EMI, DTI, FOIR and a stress test on documented income.</p>
+        </li>
+        <li class="step" data-step-i="4" data-who="Credit risk agent" data-title="Risk scored twice" data-state="model     risk_model_rf_v2 (hash checked)
+form      LOW     33.0
+documents MEDIUM  51.3">
+          <span class="step__n mono">05</span>
+          <h3>Credit risk assessment</h3>
+          <p>A local Random Forest scores the 15-feature contract on the declared figures and on the documented ones. Optional LLM advice may describe the factors but cannot change the score.</p>
+        </li>
+        <li class="step" data-step-i="5" data-who="Decision agent" data-title="Recommendation ready" data-state="recommendation  MANUAL_REVIEW
+eligibility     ELIGIBLE on both bases
+blocking        DEC-ANOM-001, DEC-ANOM-002
+ai_summary      grounded or withheld">
+          <span class="step__n mono">06</span>
+          <h3>AI-assisted underwriting recommendation</h3>
+          <p>The decision specialist applies the eligibility rules and the evidence precedence, and produces a recommendation with reason codes. An AI case summary is added only when it cites known evidence.</p>
+        </li>
+        <li class="step" data-step-i="6" data-who="Underwriter" data-title="Paused for a person" data-state="review    PENDING → IN_REVIEW
+actions   START_REVIEW · APPROVE · REJECT
+          REQUEST_ADDITIONAL_INFO
+          RETURN_FOR_INVESTIGATION
+rule      submitter cannot review">
+          <span class="step__n mono">07</span>
+          <h3>Human review and final decision</h3>
+          <p>The graph stops at a review interrupt. An underwriter who did not submit the case reviews the evidence and acts. Asking for more documents sends the case back through extraction evaluation with the new files.</p>
+        </li>
+        <li class="step" data-step-i="7" data-who="Audit store" data-title="Recorded, append-only" data-state="agent_execution_audit  one row per node
+case_state_snapshots   per checkpoint
+human_review_events    who, action, reason
+document_dossier_events uploads and recovery">
+          <span class="step__n mono">08</span>
+          <h3>Audit trail and case history</h3>
+          <p>Agent executions, state snapshots, review actions and document events are appended to SQLite. The case Activity tab and the Audit History page show who did what, when and why.</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ SHOWCASE -->
+<section class="section showcase" aria-labelledby="show-title">
+  <div class="wrap">
+    <div class="section-head section-head--center">
+      <p class="eyebrow">Inside the workbench</p>
+      <h2 id="show-title" class="h2">The application, <em>as it runs today.</em></h2>
+      <p class="lede">Screenshots of the Streamlit workbench connected to the FastAPI backend, using the synthetic test applicants.</p>
+    </div>
+
+    <div class="frame">
+      <div class="frame__bar">
+        <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="frame__url mono" data-shot-url>localhost · Overview</span>
+      </div>
+      <div class="frame__tabs" role="tablist" aria-label="Application screens" data-shot-tabs>
+        <button role="tab" aria-selected="true" aria-controls="shot-panel" id="tab-overview" data-shot="overview">Dashboard</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-intake" data-shot="intake" tabindex="-1">Applicant intake</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-case" data-shot="case" tabindex="-1">Case summary</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-documents" data-shot="documents" tabindex="-1">Documents</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-analysis" data-shot="analysis" tabindex="-1">Agent analysis</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-review" data-shot="review" tabindex="-1">Review workspace</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-audit" data-shot="audit" tabindex="-1">Audit history</button>
+      </div>
+      <div class="frame__view" role="tabpanel" id="shot-panel" aria-labelledby="tab-overview" tabindex="0">
+        <img data-shot-img src="assets/screens/overview.webp" width="1440" height="900" alt="" loading="lazy" decoding="async">
+      </div>
+    </div>
+    <p class="frame__caption" data-shot-caption></p>
+  </div>
+</section>
+
+<!-- ============================================================ RESPONSIBLE AI -->
+<section class="section trust" aria-labelledby="trust-title">
+  <div class="wrap split">
+    <div class="split__aside">
+      <p class="eyebrow">Responsible AI</p>
+      <h2 id="trust-title" class="h2">The AI recommends. <em>A person decides.</em></h2>
+      <p class="lede">No automated output in this system is a lending decision. The recommendation, the workflow status, the review status and the human decision are stored as four separate values, and loan execution is outside the system's authority.</p>
+      <p class="trust__repo">Each safeguard below is enforced in code. Paths are relative to the repository.</p>
+    </div>
+    <ul class="trust__list">
+      <li class="reveal"><h3>Human-in-the-loop</h3><p>The graph pauses at <span class="mono">human_review_interrupt</span>; review is never skipped in the standard demo.</p><code>app/orchestration/langgraph_workflow.py</code></li>
+      <li class="reveal"><h3>Explainable recommendations</h3><p>Every outcome lists reason codes and blocking factors in plain language.</p><code>app/decision/</code></li>
+      <li class="reveal"><h3>Evidence-based assessment</h3><p>LLM advice may cite only known evidence IDs. Ungrounded advice is withheld, not shown.</p><code>app/agents/advisory_grounding.py</code></li>
+      <li class="reveal"><h3>Deterministic policy safeguards</h3><p>Eligibility, calculations and anomaly severity are code. Advice cannot overwrite them.</p><code>app/eligibility/ · app/fraud/</code></li>
+      <li class="reveal"><h3>Document inconsistency detection</h3><p>Form and documents are compared field by field; contradictions outrank everything else.</p><code>app/document_processing/verification_status.py</code></li>
+      <li class="reveal"><h3>Traceable agent outputs</h3><p>Each node's execution, inputs and provenance are recorded with its case state snapshot.</p><code>agent_execution_audit</code></li>
+      <li class="reveal"><h3>Audit trails</h3><p>Review events and document events are append-only. Corrections add history instead of rewriting it.</p><code>human_review_events</code></li>
+      <li class="reveal"><h3>Role-based access control</h3><p>Four roles, JWT sessions with rotating refresh tokens, ownership checks and Maker-Checker separation.</p><code>app/auth/permissions.py</code></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ TECHNOLOGY -->
+<section class="section tech" id="technology" aria-labelledby="tech-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Technology</p>
+      <h2 id="tech-title" class="h2">Built on a <em>small, verifiable</em> stack.</h2>
+      <p class="lede">Every item below is in <span class="mono">requirements.txt</span> or the code. Nothing here needs a cloud service to run; the LLM providers are optional.</p>
+    </div>
+    <div class="stack">
+      <div class="stack__row reveal"><h3>Frontend</h3><p><b>Streamlit</b> workbench with a custom theme. This page: HTML, CSS and vanilla JavaScript, no build step.</p></div>
+      <div class="stack__row reveal"><h3>Backend and API</h3><p><b>FastAPI</b> on <b>Uvicorn</b>, versioned <span class="mono">/api/v1</span> routes, <b>Pydantic</b> v2 and pydantic-settings, <b>httpx</b> client in the workbench.</p></div>
+      <div class="stack__row reveal"><h3>Multi-agent orchestration</h3><p><b>LangGraph</b> <span class="mono">StateGraph</span> with parallel branches, interrupts and <b>langgraph-checkpoint-sqlite</b>.</p></div>
+      <div class="stack__row reveal"><h3>Large language models</h3><p><b>Groq</b> (<span class="mono">openai/gpt-oss-20b</span>, OpenAI-compatible SDK) and <b>Google Gemini</b> (<span class="mono">gemini-3.1-flash-lite</span>, google-genai), behind one ProviderManager with structured output and a budget ledger.</p></div>
+      <div class="stack__row reveal"><h3>Machine learning</h3><p><b>scikit-learn</b> RandomForestClassifier, <b>pandas</b>, <b>NumPy</b>. Model file pinned by SHA-256 and a versioned feature contract.</p></div>
+      <div class="stack__row reveal"><h3>Document intelligence and OCR</h3><p><b>PyMuPDF</b> for PDFs, <b>Tesseract</b> through pytesseract and <b>Pillow</b> for scans, <b>ReportLab</b> for the synthetic test documents.</p></div>
+      <div class="stack__row reveal"><h3>Database</h3><p><b>SQLite</b> with <b>SQLAlchemy</b> 2 and <b>Alembic</b> (8 migrations); a separate SQLite file for LangGraph checkpoints.</p></div>
+      <div class="stack__row reveal"><h3>Authentication and security</h3><p><b>JWT</b> via python-jose with rotating refresh tokens, <b>Argon2id</b> password hashing, RBAC, login rate limiting, security headers.</p></div>
+      <div class="stack__row reveal"><h3>Testing and evaluation</h3><p><b>pytest</b> offline suite (<span class="mono">1,088</span> tests collected), <b>Ruff</b>, <b>Black</b>, schema-parity and model-hash checks in <b>GitHub Actions</b>, a repeated cross-validation model benchmark.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ APPLICATIONS -->
+<section class="section uses" aria-labelledby="uses-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Real-world applications</p>
+      <h2 id="uses-title" class="h2">Where an assistant like this <em>could</em> help.</h2>
+    </div>
+    <p class="uses__notice"><b>Today this is a prototype.</b> It runs locally on synthetic applicants and synthetic training data. The scenarios below are potential uses, not deployments. Real applicant processing would need real-data validation, a live credit bureau integration (only a sandbox interface exists) and a regulatory and security review.</p>
+    <div class="uses__table" role="table" aria-label="Potential users and how the assistant could help">
+      <div class="uses__row uses__row--head" role="row"><span role="columnheader">Who</span><span role="columnheader">What it could help with</span><span role="columnheader">Built today that supports it</span></div>
+      <div class="uses__row reveal" role="row"><span role="cell"><b>Banks</b></span><span role="cell">Retail loan desks that need consistent document checks and a defensible record for every case.</span><span role="cell">Reason codes, append-only audit, Maker-Checker</span></div>
+      <div class="uses__row reveal" role="row"><span role="cell"><b>NBFCs</b></span><span role="cell">High volumes of salaried and self-employed applicants with mixed document quality.</span><span role="cell">OCR for scans, required-document sets by employment type</span></div>
+      <div class="uses__row reveal" role="row"><span role="cell"><b>Digital lending platforms</b></span><span role="cell">An API-first underwriting step behind an online application form.</span><span role="cell">FastAPI <span class="mono">/api/v1</span> with JWT and RBAC</span></div>
+      <div class="uses__row reveal" role="row"><span role="cell"><b>Credit assessment teams</b></span><span role="cell">Spotting form-versus-document gaps and hidden obligations before credit committee.</span><span role="cell">Verification and anomaly rules, documentary risk basis</span></div>
+      <div class="uses__row reveal" role="row"><span role="cell"><b>Loan underwriters</b></span><span role="cell">Less copying numbers out of PDFs, more time judging the case.</span><span role="cell">Extraction with evidence links, review workspace</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ ABOUT + CTA -->
+<section class="cta" id="about" aria-labelledby="cta-title">
+  <div class="cta__bg" aria-hidden="true"></div>
+  <div class="wrap cta__inner">
+    <div class="cta__about">
+      <p class="eyebrow eyebrow--dark">About the project</p>
+      <p>AI Loan Underwriting Assistant is an AIML engineering mini project: <i>a multi-agent agentic AI system for faster loan processing</i>. It is a local engineering prototype. All applicants, documents and model training data are synthetic, and the model metrics apply only to that synthetic data.</p>
+    </div>
+    <h2 id="cta-title" class="cta__title">From complex documents to <em>informed lending decisions.</em></h2>
+    <div class="cta__actions">
+      <a class="btn btn--light" href="http://localhost:8501" data-workbench-link>Launch application
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="btn btn--ghost-dark" href="#architecture">Explore the architecture</a>
+      <a class="btn btn--ghost-dark" href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        View on GitHub</a>
+    </div>
+    <p class="cta__hint">The workbench asks you to sign in. Accounts are created by an administrator or by the offline demo launcher.</p>
+  </div>
+</section>
+</main>
+
+<!-- ============================================================ FOOTER -->
+<footer class="footer">
+  <div class="wrap footer__grid">
+    <div class="footer__brand">
+      <a class="brand" href="#overview">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="7" fill="#3730A3"/>
+          <path d="M9 10.5h14M9 15.5h9" stroke="#E7E8FB" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#E8B04B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="brand__name">Loan Underwriting <span class="brand__sub">Assistant</span></span>
+      </a>
+      <p>A multi-agent decision-support prototype for loan underwriting: document intelligence, deterministic policy, a local risk model, optional LLM advice and mandatory human review.</p>
+    </div>
+    <nav aria-label="Footer: sections">
+      <h3>Explore</h3>
+      <a href="#overview">Overview</a><a href="#features">Features</a><a href="#architecture">AI Architecture</a><a href="#how-it-works">How It Works</a><a href="#technology">Technology</a>
+    </nav>
+    <nav aria-label="Footer: documentation">
+      <h3>Documentation</h3>
+      <a href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant" target="_blank" rel="noopener">GitHub repository</a>
+      <a href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant/blob/main/docs/architecture/PROJECT_ARCHITECTURE.md" target="_blank" rel="noopener">System architecture</a>
+      <a href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant/blob/main/docs/PROVIDER_ARCHITECTURE.md" target="_blank" rel="noopener">LLM providers</a>
+      <a href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant/blob/main/docs/SECURITY_AND_LIMITATIONS.md" target="_blank" rel="noopener">Security and limits</a>
+      <a href="https://github.com/itsaditya2836/ai-loan-underwriting-assistant/blob/main/docs/STATUS.md" target="_blank" rel="noopener">Project status</a>
+    </nav>
+    <nav aria-label="Footer: technology">
+      <h3>Built with</h3>
+      <span>FastAPI · Streamlit</span><span>LangGraph · Pydantic</span><span>scikit-learn</span><span>PyMuPDF · Tesseract</span><span>SQLite · Alembic</span>
+    </nav>
+  </div>
+  <div class="wrap footer__base">
+    <p>Academic project: AIML engineering mini project. Synthetic data only; not for real lending decisions.</p>
+    <a href="#overview" class="footer__top">Back to top ↑</a>
+  </div>
+</footer>
+</body>
+</html>
