@@ -200,7 +200,7 @@ def test_divergence_banner_leads_with_documentary_figures():
     }
     view = documentary_divergence(ctx)
     assert view["doc_status"] == "INELIGIBLE" and view["doc_risk_category"] == "MEDIUM"
-    assert "MAX_DTI_RATIO" in view["text"] and "monthly_income" in view["text"]
+    assert "MAX_DTI_RATIO" in view["text"] and "monthly income" in view["text"]
 
 
 def test_no_banner_when_documents_agree():

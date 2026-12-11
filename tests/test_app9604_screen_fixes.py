@@ -201,7 +201,7 @@ def test_summary_card_shows_form_and_document_figures_side_by_side():
     assert facts["Monthly income"] == ("₹58,000", "₹39,000")
     assert facts["Existing EMI"] == ("₹9,000", "₹17,500")
     assert facts["Bank balance"] == ("₹85,000", "₹12,500")
-    assert facts["Debt-to-income (current EMIs)"] == ("15.5%", "44.9%")
+    assert facts["Debt-to-income, existing EMIs only"] == ("15.5%", "44.9%")
     assert facts["Credit score"] == ("595 (self-declared)", None)
     plain = applicant_facts(record, {})
     assert all(doc is None for _, _, doc in plain)
@@ -284,7 +284,9 @@ def _progress_script():
 
         def get_thread_state(self, thread_id):
             self.polls += 1
-            return {"state_summary": {"agent_statuses": {"document_intake": "completed"}}}
+            return {
+                "state_summary": {"agent_statuses": {"document_intake": "completed"}}
+            }
 
     client = FakeClient(fail=st.session_state.get("fail", False))
     try:

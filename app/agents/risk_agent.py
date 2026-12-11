@@ -391,8 +391,9 @@ class CreditRiskAgent(BaseHybridAgent):
             stressed_status = str(stressed_scenario.get("status") or "")
             if stressed_status == "MATERIAL_DIVERGENCE":
                 stressed_msg = (
-                    f"Stressed-income review context: declared DTI={stressed_scenario.get('declared_dti_ratio')}%, "
-                    f"extracted-salary stressed DTI={stressed_scenario.get('stressed_dti_ratio')}% "
+                    "Stressed-income review context, post-loan FOIR: "
+                    f"{stressed_scenario.get('declared_dti_ratio')}% on the declared income, "
+                    f"{stressed_scenario.get('stressed_dti_ratio')}% on the documented salary "
                     f"(divergence={stressed_scenario.get('percentage_divergence')}%, "
                     f"sources={', '.join(stressed_scenario.get('source_documents') or [])}). "
                     "Authoritative ML risk score preserved pending human reconciliation."
@@ -604,33 +605,84 @@ class CreditRiskAgent(BaseHybridAgent):
 
     _INCOME_STABILITY_PREFIX = "Salaried corporate employment provides"
 
+    # Protective factors that quote a declared financial figure, keyed by the
+    # figure. When the documents contradict that figure the strength is not
+    # credited (prefix -> short label for the explanatory risk factor).
+    _FIGURE_STRENGTHS: Dict[str, Dict[str, str]] = {
+        "monthly_income": {
+            "Healthy post-loan debt-to-income": "healthy post-loan FOIR",
+            "Conservative loan-to-annual-income": "low loan-to-income exposure",
+            "High monthly earnings": "high monthly earnings",
+            "Comfortable net disposable income": "comfortable disposable income",
+        },
+        "existing_emi": {
+            "Healthy post-loan debt-to-income": "healthy post-loan FOIR",
+            "Robust liquidity cushion": "liquidity cushion",
+            "Comfortable net disposable income": "comfortable disposable income",
+        },
+        "bank_balance": {
+            "Robust liquidity cushion": "liquidity cushion",
+        },
+    }
+    _FIELD_LABELS = {
+        "monthly_income": "income",
+        "existing_emi": "existing EMI",
+        "bank_balance": "bank balance",
+    }
+
     def _qualify_income_stability(
         self, risk_res: RiskResult, ver_raw: Dict[str, Any]
     ) -> RiskResult:
-        """Do not credit "predictable salaried cash flow" when the documents
-        contradict the declared income. Text only; the score is unchanged."""
-        income_disputed = any(
-            str(d.get("field_id")) == "monthly_income"
+        """Do not credit strengths that rest on form figures the documents
+        contradict (salaried cash-flow stability, earnings, FOIR, liquidity,
+        disposable income). Text only; the score is unchanged."""
+        disputed = {
+            str(d.get("field_id"))
             for d in ver_raw.get("discrepancies") or []
             if isinstance(d, dict)
-        )
-        if not income_disputed:
+        }
+        prefixes: Dict[str, str] = {}
+        for field in ("monthly_income", "existing_emi", "bank_balance"):
+            if field in disputed:
+                prefixes.update(self._FIGURE_STRENGTHS[field])
+        income_disputed = "monthly_income" in disputed
+        kept: List[str] = []
+        dropped_labels: List[str] = []
+        salaried_dropped = False
+        for factor in risk_res.protective_factors:
+            if income_disputed and factor.startswith(self._INCOME_STABILITY_PREFIX):
+                salaried_dropped = True
+                continue
+            label = next(
+                (lab for pre, lab in prefixes.items() if factor.startswith(pre)),
+                None,
+            )
+            if label is None:
+                kept.append(factor)
+            elif label not in dropped_labels:
+                dropped_labels.append(label)
+        if not salaried_dropped and not dropped_labels:
             return risk_res
-        kept = [
-            f
-            for f in risk_res.protective_factors
-            if not f.startswith(self._INCOME_STABILITY_PREFIX)
-        ]
-        if len(kept) == len(risk_res.protective_factors):
-            return risk_res
+        added: List[str] = []
+        if salaried_dropped:
+            added.append(
+                "Salaried employment is declared, but the documents do not "
+                "support the declared income, so cash-flow stability is unconfirmed."
+            )
+        if dropped_labels:
+            fields = ", ".join(
+                self._FIELD_LABELS[f]
+                for f in ("monthly_income", "existing_emi", "bank_balance")
+                if f in disputed
+            )
+            added.append(
+                f"Not credited as strengths: {', '.join(dropped_labels)}. They use "
+                f"the form's {fields}, which the documents contradict."
+            )
         return risk_res.model_copy(
             update={
                 "protective_factors": kept,
-                "risk_factors": [
-                    *risk_res.risk_factors,
-                    "Salaried employment is declared, but the documents do not "
-                    "support the declared income, so cash-flow stability is unconfirmed.",
-                ],
+                "risk_factors": [*risk_res.risk_factors, *added],
             }
         )
 

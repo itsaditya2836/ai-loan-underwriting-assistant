@@ -708,6 +708,7 @@ def build_safe_state_summary(
             policy_version=elig_outcome.policy_version,
             max_eligible_amount=elig_outcome.max_eligible_amount,
             dti_ratio=elig_outcome.dti_ratio,
+            post_loan_dti_ratio=elig_outcome.post_loan_dti_ratio,
             rule_results=[
                 SafeEligibilityRuleSummary(
                     rule_id=r.rule_id,
@@ -738,6 +739,7 @@ def build_safe_state_summary(
         if doc_outcome is not None:
             safe_elig.documentary_status = doc_outcome.status.value
             safe_elig.documentary_dti_ratio = doc_outcome.dti_ratio
+            safe_elig.documentary_post_loan_dti_ratio = doc_outcome.post_loan_dti_ratio
             safe_elig.documentary_rules_failed = list(doc_outcome.rules_failed or [])
         if dec_state.eligibility_basis:
             safe_elig.basis_statement = scrub_and_mask_sensitive_text(

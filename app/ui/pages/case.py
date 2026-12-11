@@ -538,6 +538,12 @@ def _render_ai_summary(state_summary: Optional[Dict[str, Any]]) -> None:
         st.caption(caption)
 
 
+def _same_cell(label: str) -> str:
+    """Placeholder for a row whose documents do not give another figure."""
+    text = "not in documents" if label.startswith("Credit score") else "same"
+    return f"<span class=bank-sub>{text}</span>"
+
+
 def _render_summary_tab(
     view: CaseView,
     record: Dict[str, Any],
@@ -564,7 +570,7 @@ def _render_summary_tab(
             rows = "".join(
                 f'<tr class="{"bank-mismatch" if doc is not None else ""}">'
                 f"<td>{_esc(label)}</td><td>{_esc(form)}</td>"
-                f"<td>{_esc(doc) if doc is not None else '<span class=bank-sub>same</span>'}</td></tr>"
+                f"<td>{_esc(doc) if doc is not None else _same_cell(label)}</td></tr>"
                 for label, form, doc in facts
             )
             body = (

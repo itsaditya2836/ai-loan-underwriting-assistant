@@ -17,6 +17,7 @@ Rules kept here:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -181,6 +182,22 @@ def review_state(status: Any) -> Tuple[str, str, str]:
     return raw, label, tone
 
 
+_FLAG_ID = re.compile(r"\((ANOM-[A-Z]+-\d{3})\)")
+
+
+def reason_code_label(code: Any, description: Any = "") -> str:
+    """A reason code, plus the anomaly flag it was raised for.
+
+    One DEC-ANOM code covers every flag of the same severity, so three flags
+    give the same code twice; the flag id tells the rows apart."""
+    label = str(code or "REASON")
+    if label.startswith("DEC-ANOM-"):
+        match = _FLAG_ID.search(str(description or ""))
+        if match:
+            return f"{label} · {match.group(1)}"
+    return label
+
+
 def top_reasons(
     ctx: Optional[Mapping[str, Any]], limit: int = 3
 ) -> List[Tuple[str, str]]:
@@ -192,7 +209,7 @@ def top_reasons(
         if isinstance(r, Mapping):
             text = str(r.get("description") or "").strip()
             if text:
-                rows.append((str(r.get("code") or "REASON"), text))
+                rows.append((reason_code_label(r.get("code"), text), text))
     if not rows:
         for msg in ctx.get("review_reasons") or []:
             if str(msg).strip():
@@ -712,16 +729,30 @@ def applicant_facts(
         emi = _num(doc_values.get("existing_emi", record.get("existing_emi")))
         if income and emi is not None:
             dti_doc = f"{emi / income * 100:.1f}%"
+    foir = _num(elig.get("post_loan_dti_ratio"))
+    foir_doc = _num(elig.get("documentary_post_loan_dti_ratio"))
     score = record.get("credit_score")
-    return [
+    rows: List[Tuple[str, str, Optional[str]]] = [
         ("Monthly income", income_f, income_d),
         ("Existing EMI", emi_f, emi_d),
         ("Bank balance", bal_f, bal_d),
         (
-            "Debt-to-income (current EMIs)",
+            "Debt-to-income, existing EMIs only",
             f"{dti:.1f}%" if dti is not None else "—",
             dti_doc,
         ),
+    ]
+    if foir is not None:
+        rows.append(
+            (
+                "Post-loan FOIR, all EMIs incl. this loan",
+                f"{foir:.1f}%",
+                f"{foir_doc:.1f}%"
+                if foir_doc is not None and (income_d or emi_d)
+                else None,
+            )
+        )
+    return rows + [
         ("Credit score", f"{score} (self-declared)" if score else "—", None),
         (
             "Employment",

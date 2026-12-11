@@ -239,12 +239,37 @@ _DECISION_SYSTEM_PROMPT = (
     "Summarize alignment/conflicts across specialist reports and pose concise questions for the human reviewer. "
     "executive_summary is the case summary the underwriter reads first: 3 to 5 plain sentences giving the "
     "ai_recommendation and the policy and risk facts behind it, each open discrepancy between the form and "
-    "the documents, and what the underwriter should verify next. Use only facts in the payload. "
+    "the documents, and what the underwriter should verify next. Use only facts in the payload, "
+    "and do not mention evidence ids in executive_summary. "
     "NEVER authorize loan disbursement, NEVER declare fraud, NEVER treat CONSISTENT declarations as human-verified, "
     "NEVER suppress missing evidence or discrepancies: name every open discrepancy field in the summary or questions. "
     "The credit score is self-declared; never mention repayment history or a bureau report. "
+    "When risk_scores gives a score on the document figures, quote both scores and say which figures each uses. "
     "ONLY reference provided evidence_ids."
 )
+
+
+def _risk_scores_line(sections: Dict[str, Any]) -> str:
+    """The risk tier on the form figures and, when the documents moved it,
+    on the document figures, so the summary never quotes only the form score."""
+    from app.schemas.case_state import CreditRiskState
+
+    try:
+        risk = CreditRiskState.model_validate(
+            sections.get("credit_risk", {}) or {}
+        ).ml_risk_result
+    except Exception:
+        return "Unavailable"
+    if risk is None:
+        return "Unavailable"
+    line = f"{risk.risk_category.value} {risk.risk_score:.1f}/100 on the form figures"
+    doc = risk.documentary_basis or {}
+    if doc.get("risk_score") is not None and doc.get("substituted_fields"):
+        line += (
+            f"; {doc.get('risk_category')} {float(doc['risk_score']):.1f}/100 on the "
+            "document figures (the documents contradict the form)"
+        )
+    return line
 
 
 _STATUS_SEVERITY_RANK: Dict[AgentLifecycleStatus, int] = {
@@ -579,9 +604,10 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
             if isinstance(stressed, dict) and stressed.get("human_review_required"):
                 if stressed.get("status") == "MATERIAL_DIVERGENCE":
                     stress_msg = (
-                        f"Income divergence stress scenario: declared DTI={stressed.get('declared_dti_ratio')}%, "
-                        f"extracted-salary stressed DTI={stressed.get('stressed_dti_ratio')}% "
-                        f"(divergence={stressed.get('percentage_divergence')}%)."
+                        "Income stress test, post-loan FOIR (all EMIs including the new loan): "
+                        f"{stressed.get('declared_dti_ratio')}% on the declared income, "
+                        f"{stressed.get('stressed_dti_ratio')}% on the documented salary "
+                        f"(income gap {stressed.get('percentage_divergence')}%)."
                     )
                 else:
                     stress_msg = f"Documentary salary reliability alert ({stressed.get('status')}): requires human review."
@@ -964,6 +990,7 @@ class UnderwritingDecisionAgent(BaseHybridAgent):
                 "risk_summary": sanitize_untrusted_text(
                     payload.credit_risk_summary or "Unavailable", 140
                 ),
+                "risk_scores": _risk_scores_line(sections),
                 "discrepancies_count": len(payload.outstanding_discrepancies),
                 "open_discrepancies": compact_discrepancies(
                     payload.outstanding_discrepancies
