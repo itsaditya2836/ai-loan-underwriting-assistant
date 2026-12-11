@@ -271,13 +271,21 @@ def _run_evaluation(client: Any, chosen_id: str, record: Dict[str, Any]) -> None
             store_workflow_snapshot(chosen_id, resp["thread_id"], resp)
             st.rerun()
         except ApiClientError as exc:
-            if exc.kind != "conflict":
+            if exc.kind not in {"conflict", "timeout"}:
                 render_alert_box(
                     "Evaluation could not start", exc.message, variant="danger"
                 )
                 return
             # 409: an evaluation is already running for this case. Show it
-            # instead of starting a duplicate.
+            # instead of starting a duplicate. A read timeout means the request
+            # reached the server, which keeps evaluating after the browser stops
+            # waiting, so it is shown the same way rather than as an error.
+            notice = (
+                "The evaluation is still running on the server. This page "
+                "updates when it finishes."
+                if exc.kind == "timeout"
+                else "Showing the evaluation already in progress."
+            )
             try:
                 rows = client.list_threads(application_id=chosen_id, limit=5).get(
                     "threads", []
@@ -287,9 +295,7 @@ def _run_evaluation(client: Any, chosen_id: str, record: Dict[str, Any]) -> None
                     store_workflow_snapshot(
                         chosen_id, tid, client.get_thread_state(tid)
                     )
-                    st.session_state[_NOTICE_KEY] = (
-                        "Showing the evaluation already in progress."
-                    )
+                    st.session_state[_NOTICE_KEY] = notice
                     st.rerun()
             except ApiClientError:
                 pass
@@ -481,8 +487,13 @@ def _render_decision_summary(view: CaseView) -> None:
         with c_reasons:
             text, tone = view.flag_summary
             icon = {"ok": "&#10003;", "warn": "!", "bad": "&#9888;"}.get(tone, "")
+            reasons = (
+                '<div class="bank-sub">Reasons appear when the evaluation finishes.</div>'
+                if view.in_progress
+                else reasons_html(view.top_reasons)
+            )
             st.markdown(
-                f'<div class="bank-label">Top reasons</div>{reasons_html(view.top_reasons)}'
+                f'<div class="bank-label">Top reasons</div>{reasons}'
                 f'<div class="bank-flagline {tone}"><span>{icon}</span><span>{_esc(text)}</span></div>',
                 unsafe_allow_html=True,
             )
@@ -507,6 +518,13 @@ def _render_summary_tab(
 ) -> None:
     elig = (ctx or {}).get("eligibility") or {}
     dti = elig.get("dti_ratio")
+    if view.in_progress:
+        render_alert_box(
+            "Evaluation in progress",
+            "Policy eligibility, credit risk and debt-to-income appear when the "
+            "agents finish. Live AI calls can take a minute or two.",
+            variant="info",
+        )
     divergence = documentary_divergence(ctx)
     if divergence:
         render_alert_box(divergence["title"], divergence["text"], variant="warning")
@@ -516,7 +534,10 @@ def _render_summary_tab(
             ("Monthly income", format_amount(record.get("monthly_income"))),
             ("Existing EMI", format_amount(record.get("existing_emi"))),
             ("Credit score", str(record.get("credit_score") or "—")),
-            ("Debt-to-income", f"{dti:.1f}%" if isinstance(dti, (int, float)) else "—"),
+            (
+                "Debt-to-income (current EMIs)",
+                f"{dti:.1f}%" if isinstance(dti, (int, float)) else "—",
+            ),
             (
                 "Employment",
                 f"{record.get('employment_years', '—')} yrs · {record.get('employment_type', '—')}",
@@ -528,6 +549,8 @@ def _render_summary_tab(
             f'<div class="bank-facts">{"".join(_fact(k, v) for k, v in facts)}</div>',
             unsafe_allow_html=True,
         )
+    if view.in_progress:
+        return
     with c2, st.container(border=True):
         failed, total = count_rules(ctx)
         status = str((ctx or {}).get("eligibility_status") or "UNAVAILABLE")
@@ -812,6 +835,20 @@ def _render_activity_tab(chosen_id: str, loaded: Dict[str, Any], role: Any) -> N
 # ---------------------------------------------------------------------------
 
 
+@st.fragment(run_every=5)
+def _watch_running_evaluation(client: Any, thread_id: str) -> None:
+    """Poll a running workflow and reload the page once it leaves 'Running'."""
+    try:
+        state = client.get_thread_state(thread_id)
+    except ApiClientError:
+        return
+    if workflow_execution_summary(state)["execution_status"] not in {
+        "Running",
+        "Not started",
+    }:
+        st.rerun(scope="app")
+
+
 def render_case_page(default_tab: Optional[str] = None) -> None:
     """Render the Case page for the selected application."""
     api_mode = is_api_mode_enabled()
@@ -886,6 +923,8 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
             variant="warning",
         )
     _render_decision_summary(view)
+    if view.in_progress and client is not None and loaded["thread_id"]:
+        _watch_running_evaluation(client, loaded["thread_id"])
 
     requested = st.session_state.pop(_CASE_TAB_KEY, None)
     tab = default_tab or "Summary"

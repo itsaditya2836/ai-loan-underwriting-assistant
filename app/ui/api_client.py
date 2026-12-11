@@ -133,6 +133,7 @@ class UnderwritingApiClient:
         refresh_token: Optional[str] = None,
         connect_timeout_seconds: float = 5.0,
         read_timeout_seconds: float = 30.0,
+        workflow_read_timeout_seconds: float = 300.0,
         on_tokens_updated: Optional[Callable[[str, str], None]] = None,
         on_auth_invalidated: Optional[Callable[[], None]] = None,
         client_factory: Optional[Callable[..., httpx.Client]] = None,
@@ -149,14 +150,21 @@ class UnderwritingApiClient:
         self.refresh_token = refresh_token
         self.connect_timeout_seconds = max(0.5, float(connect_timeout_seconds))
         self.read_timeout_seconds = max(1.0, float(read_timeout_seconds))
+        # Starting or resuming a workflow runs every specialist synchronously,
+        # LLM calls included, so it gets its own, longer read timeout. With the
+        # 30 s default a live run that waits on a slow provider timed out in the
+        # browser while the server finished the evaluation (APP9601).
+        self.workflow_read_timeout_seconds = max(
+            self.read_timeout_seconds, float(workflow_read_timeout_seconds)
+        )
         self._on_tokens_updated = on_tokens_updated
         self._on_auth_invalidated = on_auth_invalidated
         self._client_factory = client_factory
 
-    def _build_client(self) -> httpx.Client:
+    def _build_client(self, read_timeout: Optional[float] = None) -> httpx.Client:
         """Instantiate configured httpx.Client with connect/read timeouts."""
         timeout = httpx.Timeout(
-            timeout=self.read_timeout_seconds,
+            timeout=read_timeout or self.read_timeout_seconds,
             connect=self.connect_timeout_seconds,
         )
         factory = self._client_factory or _CUSTOM_CLIENT_FACTORY
@@ -177,6 +185,7 @@ class UnderwritingApiClient:
         files: Optional[Any] = None,
         require_auth: bool = True,
         allow_token_refresh: bool = True,
+        long_running: bool = False,
     ) -> Any:
         """Execute HTTP request cleanly with token scrubbing and 401 refresh handling.
 
@@ -201,7 +210,9 @@ class UnderwritingApiClient:
         secrets = self._secrets()
 
         try:
-            with self._build_client() as client:
+            with self._build_client(
+                self.workflow_read_timeout_seconds if long_running else None
+            ) as client:
                 response = client.request(
                     method=method.upper(),
                     url=path,
@@ -263,6 +274,7 @@ class UnderwritingApiClient:
                         files=files,
                         require_auth=require_auth,
                         allow_token_refresh=False,
+                        long_running=long_running,
                     )
             if self._on_auth_invalidated is not None:
                 self._on_auth_invalidated()
@@ -384,6 +396,7 @@ class UnderwritingApiClient:
             "POST",
             f"/api/v1/workflows/applications/{applicant_id}/start",
             json=body,
+            long_running=True,
         )
 
     def list_threads(
@@ -426,11 +439,14 @@ class UnderwritingApiClient:
             "POST",
             f"/api/v1/workflows/threads/{thread_id}/resume",
             json=payload,
+            long_running=True,
         )
 
     def recover_thread(self, thread_id: str) -> Dict[str, Any]:
         """Recover a failed/unsynced workflow thread legacy projection."""
-        return self._request("POST", f"/api/v1/workflows/threads/{thread_id}/recover")
+        return self._request(
+            "POST", f"/api/v1/workflows/threads/{thread_id}/recover", long_running=True
+        )
 
     def reprocess_thread(
         self,
@@ -447,6 +463,7 @@ class UnderwritingApiClient:
             "POST",
             f"/api/v1/workflows/threads/{thread_id}/reprocess",
             json=body,
+            long_running=True,
         )
 
     def resolve_document_conflict(
@@ -633,6 +650,7 @@ def build_ui_api_client(
         refresh_token=resolved_refresh,
         connect_timeout_seconds=settings.api_connect_timeout_seconds,
         read_timeout_seconds=settings.api_read_timeout_seconds,
+        workflow_read_timeout_seconds=settings.api_workflow_read_timeout_seconds,
         on_tokens_updated=_on_tokens_updated,
         on_auth_invalidated=clear_authenticated_ui_session,
     )

@@ -82,6 +82,11 @@ class ProviderManager:
         self._slot_lock = Lock()
         self._slot_cooldown_until: Dict[str, float] = {}
         self._preferred_gemini_slot: Optional[str] = None
+        # Gemini models that just failed for capacity (503 or timeout). Capacity
+        # is per model, so while one cools down, later specialists in the same
+        # workflow go straight to the sibling capacity model instead of paying
+        # another timeout and two budget attempts on a model that is overloaded.
+        self._model_cooldown_until: Dict[str, float] = {}
         self._factory_context = local()
         self._case_call_counts: Dict[str, int] = {}
         self._case_estimated_costs: Dict[str, float] = {}
@@ -896,9 +901,22 @@ class ProviderManager:
 
         Every attempt reserves budget, so rotation stays inside the per-case call cap.
         """
-        primary, error = self._run_primary_with_rotation(request)
-        if error is not None and request.allow_fallback:
-            primary, error = self._try_gemini_capacity_model(request, primary, error)
+        skipped = self._route_around_cooling_model(request)
+        if skipped is not None:
+            primary, error = skipped
+        else:
+            primary, error = self._run_primary_with_rotation(request)
+            if (
+                error is not None
+                and error.error_code in self._CAPACITY_ERRORS
+                and self._targets_gemini(request)
+                and primary.model == self.settings.gemini_model
+            ):
+                self._cool_down_model(primary.model)
+            if error is not None and request.allow_fallback:
+                primary, error = self._try_gemini_capacity_model(
+                    request, primary, error
+                )
         if (
             error is None
             or not request.allow_fallback
@@ -963,6 +981,58 @@ class ProviderManager:
         if retry_error is None:
             return response, None
         return primary, error
+
+    # A 503 or a timeout on a Gemini model means the model is overloaded, not
+    # that the key or the request is wrong. Either one cools the model down;
+    # only a 503 retries the same request on the capacity model at once.
+    _CAPACITY_ERRORS = frozenset(
+        {LLMErrorCode.SERVICE_UNAVAILABLE, LLMErrorCode.TIMEOUT}
+    )
+
+    def _cool_down_model(self, model: str) -> None:
+        seconds = float(self.settings.gemini_model_cooldown_seconds)
+        if seconds <= 0:
+            return
+        with self._slot_lock:
+            self._model_cooldown_until[model] = time.monotonic() + seconds
+
+    def _model_cooling(self, model: str) -> bool:
+        with self._slot_lock:
+            until = self._model_cooldown_until.get(model, 0.0)
+            if until and until <= time.monotonic():
+                self._model_cooldown_until.pop(model, None)
+                return False
+            return until > 0.0
+
+    def _route_around_cooling_model(
+        self, request: LLMGenerationRequest
+    ) -> Optional[tuple[LLMGenerationResponse, Optional[LLMProviderError]]]:
+        """Send a Gemini request straight to the capacity model while the
+        configured model is cooling down after a capacity failure.
+
+        Returns None when the request should take the normal primary path.
+        """
+        capacity_model = (self.settings.gemini_capacity_fallback_model or "").strip()
+        primary_model = (self.settings.gemini_model or "").strip()
+        if (
+            not request.allow_fallback
+            or not capacity_model
+            or not self._targets_gemini(request)
+            or capacity_model == primary_model
+        ):
+            return None
+        requested = (request.model_override or "").strip() or primary_model
+        if requested != primary_model or not self._model_cooling(primary_model):
+            return None
+        reason = (
+            f"gemini ({primary_model}) failed for capacity earlier in this "
+            f"workflow and is cooling down; routed to {capacity_model}."
+        )
+        logger.warning("Gemini capacity routing: %s", reason)
+        routed = request.model_copy(
+            update={"provider_override": "gemini", "model_override": capacity_model}
+        )
+        return self._run_primary_with_rotation(routed, fallback_reason=reason)
 
     def _run_primary_with_rotation(
         self,

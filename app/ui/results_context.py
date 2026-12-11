@@ -135,6 +135,14 @@ def _context_from_workflow_state(thread_state: Dict[str, Any]) -> Dict[str, Any]
 
     elig_raw = summary.get("eligibility")
     risk_raw = summary.get("risk")
+    execution = workflow_execution_summary(thread_state)
+    # While the agents run, the projection has no recommendation, eligibility
+    # or risk yet. Flag it so screens show progress instead of the defaults
+    # below (MANUAL_REVIEW, 0 % confidence, UNAVAILABLE), which read as a result.
+    in_progress = execution["execution_status"] in {
+        "Running",
+        "Not started",
+    } and not summary.get("recommendation")
 
     return {
         "source_mode": "langgraph",
@@ -145,7 +153,8 @@ def _context_from_workflow_state(thread_state: Dict[str, Any]) -> Dict[str, Any]
         or ReviewStatus.PENDING.value,
         "run_id": thread.get("latest_run_id"),
         "pipeline_status": pipe_status,
-        **workflow_execution_summary(thread_state),
+        **execution,
+        "in_progress": in_progress,
         "duration_ms": 0.0,
         "audit_persisted": bool(thread_state.get("legacy_projection_synced")),
         "audit_error": None,
