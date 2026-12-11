@@ -25,12 +25,14 @@ DOCS = {"monthly_income": 98000, "existing_emi": 21000, "bank_balance": 145000}
 
 def test_palettes_share_keys_and_primary_text_contrasts():
     assert set(THEME_PALETTES["light"]) == set(THEME_PALETTES["dark"])
-    assert THEME_PALETTES["light"]["bg"] == "#EFEFEC"
+    # Midnight Indigo, shared with the landing page.
+    assert THEME_PALETTES["light"]["bg"] == "#F6F5F1"
+    assert THEME_PALETTES["light"]["primary"] == "#3730A3"
     assert THEME_PALETTES["light"]["on_primary"] == "#FFFFFF"
-    # Dark mode's primary is lime, so its button text must be dark.
-    assert THEME_PALETTES["dark"]["on_primary"] == "#111111"
+    # Dark mode's primary is a soft indigo, so its button text must be dark.
+    assert THEME_PALETTES["dark"]["on_primary"] == "#0B0E29"
     css = _variables(THEME_PALETTES["dark"])
-    for name in ("on-primary", "accent", "hero-bg", "hero-text", "peach"):
+    for name in ("on-primary", "accent", "hero-bg", "hero-text", "peach", "sidebar-bg"):
         assert f"--bank-{name}:" in css
 
 

@@ -157,7 +157,7 @@ def _render_brand() -> None:
     st.markdown(
         """
         <div class="bank-brand">
-            <div class="bank-brand-mark" aria-hidden="true">LU</div>
+            <div class="bank-brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#3730A3"/><path d="M9 10.5h14M9 15.5h9" stroke="#E7E8FB" stroke-width="2.2" stroke-linecap="round"/><path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#E8B04B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div>
                 <div class="bank-brand-name">Loan Underwriting</div>
                 <div class="bank-brand-sub">Decision-support workbench</div>

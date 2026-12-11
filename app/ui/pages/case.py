@@ -534,7 +534,7 @@ def _policy_tile_html(view: CaseView, policy: Dict[str, Any]) -> str:
             f"{'Evaluating…' if view.in_progress else 'Not evaluated'}</div></div>"
         )
     status = str(policy["status"] or "")
-    tone = {"ELIGIBLE": "accent", "NOT_ELIGIBLE": "rose"}.get(status.upper(), "peach")
+    tone = {"ELIGIBLE": "green", "NOT_ELIGIBLE": "rose"}.get(status.upper(), "peach")
     return (
         f'<div class="bento-tile {tone}"><div class="bento-tile-label">Policy checks</div>'
         f'<div class="bento-big">{_esc(format_compact_status(status))}</div>'
@@ -578,7 +578,7 @@ def _compare_html(rows: List[Dict[str, Any]]) -> str:
     )
     legend = (
         '<div class="bento-legend"><span><i style="background:var(--bank-border-strong)"></i>Form</span>'
-        '<span><i style="background:var(--bank-text)"></i>Documents</span></div>'
+        '<span><i style="background:var(--bank-primary)"></i>Documents</span></div>'
     )
     return f'<div class="bento-cmp">{body}{legend}</div>'
 

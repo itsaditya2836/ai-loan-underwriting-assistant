@@ -4,9 +4,10 @@ One place for colour, type and spacing. Components reference the CSS
 variables defined here (``--bank-*``) and never hard-code colours, so the
 light and dark themes stay in step.
 
-The look: rounded tiles of mixed sizes on a warm grey ground, a black
-"hero" tile for the case, lime for the primary accent and soft peach, rose
-and green tiles for status. Type is Plus Jakarta Sans (set in config.toml).
+The look follows the landing page (``landing/``): Midnight Indigo. A night
+sidebar, warm paper ground, white tiles of mixed sizes, indigo for primary
+actions and selection, and green, amber and coral washes for status. Type
+is Geist with Geist Mono for identifiers (set in config.toml).
 """
 
 from __future__ import annotations
@@ -18,130 +19,143 @@ import streamlit as st
 from app.ui.state import STATE_UI_THEME
 
 # Semantic colours keep one meaning in both palettes: green = approve /
-# verified, rose = reject / blocking, peach = manual review / warning,
-# sky = in progress / info, grey = pending. Black (light) or lime (dark) is
-# used only for navigation, primary actions and selection, never for a
-# decision outcome.
+# verified, coral = reject / blocking, amber = manual review / warning,
+# indigo = in progress / info, grey = pending. Indigo is used only for
+# navigation, primary actions and selection, never for a decision outcome.
 THEME_PALETTES: Dict[str, Dict[str, str]] = {
     "light": {
-        "bg": "#EFEFEC",
+        "bg": "#F6F5F1",
         "surface": "#FFFFFF",
-        "surface_alt": "#F7F7F5",
-        "surface_hover": "#F4F4F2",
-        "border": "#E4E4E0",
-        "border_strong": "#D4D4CF",
-        "text": "#111111",
-        "text_secondary": "#3F3F46",
-        "muted": "#5B5B63",
-        "primary": "#111111",
-        "primary_hover": "#2A2A2E",
-        "primary_soft": "#ECFCCB",
-        "primary_text": "#111111",
+        "surface_alt": "#FAF9F6",
+        "surface_hover": "#F1EFE9",
+        "border": "#E2DFD5",
+        "border_strong": "#D3CFC3",
+        "text": "#13152C",
+        "text_secondary": "#3B3E57",
+        "muted": "#676A80",
+        "primary": "#3730A3",
+        "primary_hover": "#4C46C4",
+        "primary_soft": "#E9E9F8",
+        "primary_text": "#3730A3",
         "on_primary": "#FFFFFF",
-        "accent": "#D9F99D",
-        "accent_text": "#111111",
-        "peach": "#FED7AA",
-        "hero_bg": "#111111",
-        "hero_text": "#FAFAFA",
-        "hero_muted": "#A1A1AA",
-        "hero_chip": "#262626",
+        "accent": "#E9E9F8",
+        "accent_text": "#2A2580",
+        "peach": "#F5E6CC",
+        "hero_bg": "#0B0E29",
+        "hero_text": "#ECEDF8",
+        "hero_muted": "#A9ADCC",
+        "hero_chip": "#1A2050",
         # Case hero tinted by the AI recommendation: a soft shade of the
         # verdict card's own hue, dark text on top.
-        "hero_tone_success": "#ECFCCB",
-        "hero_tone_warning": "#FFEDD5",
-        "hero_tone_danger": "#FEE2E2",
-        "hero_tone_neutral": "#F4F4F5",
-        "hero_tone_text": "#111111",
-        "hero_tone_muted": "#57534E",
+        "hero_tone_success": "#E3F1EA",
+        "hero_tone_warning": "#F8ECD6",
+        "hero_tone_danger": "#FBE7E2",
+        "hero_tone_neutral": "#EEECE5",
+        "hero_tone_text": "#13152C",
+        "hero_tone_muted": "#3B3E57",
         "hero_tone_chip": "rgba(255,255,255,0.75)",
-        "teal": "#0E7490",
-        "teal_soft": "#ECFEFF",
-        "amber": "#C2410C",
-        "coral": "#B91C1C",
-        "purple": "#6D28D9",
-        "success_bg": "#E6F9D2",
-        "success_border": "#C5EE9A",
-        "success_fg": "#2F6B0B",
-        "warning_bg": "#FFEDD5",
-        "warning_border": "#FED7AA",
-        "warning_fg": "#9A3412",
-        "danger_bg": "#FEE2E2",
-        "danger_border": "#FECACA",
-        "danger_fg": "#991B1B",
-        "info_bg": "#E0F2FE",
-        "info_border": "#BAE6FD",
-        "info_fg": "#075985",
-        "purple_bg": "#F3E8FF",
-        "purple_border": "#E9D5FF",
-        "purple_fg": "#6B21A8",
-        "teal_bg": "#E6FAF8",
-        "teal_border": "#A7EDE4",
-        "teal_fg": "#0F5F58",
-        "neutral_bg": "#F4F4F2",
-        "neutral_border": "#E4E4E0",
-        "neutral_fg": "#3F3F46",
+        "teal": "#1E6B5F",
+        "teal_soft": "#E4F2EF",
+        "amber": "#9A6213",
+        "coral": "#B33F2C",
+        "purple": "#4447C2",
+        "success_bg": "#E3F1EA",
+        "success_border": "#BFE0D1",
+        "success_fg": "#1F6A4E",
+        "warning_bg": "#F8ECD6",
+        "warning_border": "#EDD3A4",
+        "warning_fg": "#8A5A12",
+        "danger_bg": "#FBE7E2",
+        "danger_border": "#F2C5BA",
+        "danger_fg": "#A33A27",
+        "info_bg": "#E9E9F8",
+        "info_border": "#CFD0F3",
+        "info_fg": "#3730A3",
+        "purple_bg": "#ECECFC",
+        "purple_border": "#D4D5FA",
+        "purple_fg": "#4447C2",
+        "teal_bg": "#E4F2EF",
+        "teal_border": "#BCDDD6",
+        "teal_fg": "#1E6B5F",
+        "neutral_bg": "#EEECE5",
+        "neutral_border": "#E2DFD5",
+        "neutral_fg": "#3B3E57",
         "shadow": "0 1px 2px rgba(17, 17, 17, 0.04)",
+        "sidebar_bg": "#0B0E29",
+        "sidebar_surface": "#12173A",
+        "sidebar_hover": "#1A2050",
+        "sidebar_line": "rgba(176, 182, 255, 0.13)",
+        "sidebar_text": "#ECEDF8",
+        "sidebar_muted": "#A9ADCC",
+        "sidebar_active": "#3730A3",
         "input_bg": "#FFFFFF",
         "grid_filter": "none",
         "color_scheme": "light",
     },
     "dark": {
-        "bg": "#0B0B0C",
-        "surface": "#161617",
-        "surface_alt": "#1C1C1E",
-        "surface_hover": "#232326",
-        "border": "#27272A",
-        "border_strong": "#3A3A3F",
-        "text": "#F4F4F5",
-        "text_secondary": "#D4D4D8",
-        "muted": "#A1A1AA",
-        "primary": "#D9F99D",
-        "primary_hover": "#BEF264",
-        "primary_soft": "rgba(217, 249, 157, 0.12)",
-        "primary_text": "#D9F99D",
-        "on_primary": "#111111",
-        "accent": "#D9F99D",
-        "accent_text": "#111111",
-        "peach": "#FDBA74",
-        "hero_bg": "#1F1F22",
-        "hero_text": "#FAFAFA",
-        "hero_muted": "#A1A1AA",
-        "hero_chip": "#2E2E33",
-        "hero_tone_success": "#1E2B12",
-        "hero_tone_warning": "#3A2413",
-        "hero_tone_danger": "#3B1718",
-        "hero_tone_neutral": "#1F1F22",
-        "hero_tone_text": "#FAFAFA",
-        "hero_tone_muted": "#D4D4D8",
+        "bg": "#0B0E29",
+        "surface": "#12173A",
+        "surface_alt": "#161C45",
+        "surface_hover": "#1A2050",
+        "border": "#232A5C",
+        "border_strong": "#2F3770",
+        "text": "#ECEDF8",
+        "text_secondary": "#C9CCEA",
+        "muted": "#A9ADCC",
+        "primary": "#8E93F0",
+        "primary_hover": "#A5A9F5",
+        "primary_soft": "#1F2560",
+        "primary_text": "#A5A9F5",
+        "on_primary": "#0B0E29",
+        "accent": "#8E93F0",
+        "accent_text": "#0B0E29",
+        "peach": "#E7B865",
+        "hero_bg": "#1A2050",
+        "hero_text": "#ECEDF8",
+        "hero_muted": "#A9ADCC",
+        "hero_chip": "#232A5C",
+        "hero_tone_success": "#10302A",
+        "hero_tone_warning": "#33270F",
+        "hero_tone_danger": "#3A1A1A",
+        "hero_tone_neutral": "#161C45",
+        "hero_tone_text": "#ECEDF8",
+        "hero_tone_muted": "#C9CCEA",
         "hero_tone_chip": "rgba(255,255,255,0.10)",
-        "teal": "#5EEAD4",
+        "teal": "#7FD6C4",
         "teal_soft": "#0F2E2B",
-        "amber": "#FDBA74",
-        "coral": "#FCA5A5",
-        "purple": "#D8B4FE",
-        "success_bg": "rgba(163, 230, 53, 0.13)",
-        "success_border": "rgba(163, 230, 53, 0.36)",
-        "success_fg": "#BEF264",
-        "warning_bg": "rgba(251, 146, 60, 0.14)",
-        "warning_border": "rgba(251, 146, 60, 0.38)",
-        "warning_fg": "#FDBA74",
-        "danger_bg": "rgba(248, 113, 113, 0.14)",
-        "danger_border": "rgba(248, 113, 113, 0.40)",
-        "danger_fg": "#FCA5A5",
-        "info_bg": "rgba(56, 189, 248, 0.14)",
-        "info_border": "rgba(56, 189, 248, 0.38)",
-        "info_fg": "#7DD3FC",
-        "purple_bg": "rgba(192, 132, 252, 0.16)",
-        "purple_border": "rgba(192, 132, 252, 0.40)",
-        "purple_fg": "#D8B4FE",
-        "teal_bg": "rgba(45, 212, 191, 0.14)",
-        "teal_border": "rgba(45, 212, 191, 0.38)",
-        "teal_fg": "#5EEAD4",
-        "neutral_bg": "#1F1F22",
-        "neutral_border": "#303035",
-        "neutral_fg": "#D4D4D8",
+        "amber": "#E7B865",
+        "coral": "#F09A88",
+        "purple": "#B4B6F8",
+        "success_bg": "rgba(111, 207, 165, 0.13)",
+        "success_border": "rgba(111, 207, 165, 0.36)",
+        "success_fg": "#6FCFA5",
+        "warning_bg": "rgba(231, 184, 101, 0.14)",
+        "warning_border": "rgba(231, 184, 101, 0.38)",
+        "warning_fg": "#E7B865",
+        "danger_bg": "rgba(240, 154, 136, 0.14)",
+        "danger_border": "rgba(240, 154, 136, 0.40)",
+        "danger_fg": "#F09A88",
+        "info_bg": "rgba(142, 147, 240, 0.16)",
+        "info_border": "rgba(142, 147, 240, 0.40)",
+        "info_fg": "#A5A9F5",
+        "purple_bg": "rgba(180, 182, 248, 0.16)",
+        "purple_border": "rgba(180, 182, 248, 0.40)",
+        "purple_fg": "#B4B6F8",
+        "teal_bg": "rgba(127, 214, 196, 0.14)",
+        "teal_border": "rgba(127, 214, 196, 0.38)",
+        "teal_fg": "#7FD6C4",
+        "neutral_bg": "#161C45",
+        "neutral_border": "#2A3168",
+        "neutral_fg": "#C9CCEA",
         "shadow": "0 1px 2px rgba(0, 0, 0, 0.4)",
-        "input_bg": "#121213",
+        "sidebar_bg": "#070920",
+        "sidebar_surface": "#12173A",
+        "sidebar_hover": "#1A2050",
+        "sidebar_line": "rgba(176, 182, 255, 0.13)",
+        "sidebar_text": "#ECEDF8",
+        "sidebar_muted": "#A9ADCC",
+        "sidebar_active": "#4C46C4",
+        "input_bg": "#0E1233",
         # st.dataframe draws on a canvas with the static (light) config theme,
         # which CSS colours cannot reach; invert it in the dark theme.
         "grid_filter": "invert(0.9) hue-rotate(180deg)",
@@ -193,6 +207,13 @@ def _variables(t: Dict[str, str]) -> str:
         "hero_tone_muted": "hero-tone-muted",
         "hero_tone_chip": "hero-tone-chip",
         "input_bg": "input-bg",
+        "sidebar_bg": "sidebar-bg",
+        "sidebar_surface": "sidebar-surface",
+        "sidebar_hover": "sidebar-hover",
+        "sidebar_line": "sidebar-line",
+        "sidebar_text": "sidebar-text",
+        "sidebar_muted": "sidebar-muted",
+        "sidebar_active": "sidebar-active",
         "grid_filter": "grid-filter",
     }
     lines = [f"--bank-{css}: {t[key]};" for key, css in names.items()]
@@ -213,7 +234,7 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 [data-testid="stMainBlockContainer"], .block-container {
   padding-top: 1.6rem !important; padding-bottom: 3rem !important; max-width: 1320px;
 }
-h1, h2, h3, h4 { color: var(--bank-text) !important; letter-spacing: -0.02em; font-weight: 750 !important; }
+h1, h2, h3, h4 { color: var(--bank-text) !important; letter-spacing: -0.025em; font-weight: 650 !important; }
 p, li, label, span, div { font-variant-numeric: tabular-nums; }
 a { color: var(--bank-primary-text); }
 [data-testid="stCaptionContainer"], .stCaption, small { color: var(--bank-muted) !important; }
@@ -554,7 +575,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bank-checks { list-style: none; margin: 0; padding: 0; }
 .bank-checks li { display: flex; align-items: flex-start; gap: 9px; padding: 6px 0; font-size: 0.86rem; color: var(--bank-text); border-bottom: 1px dashed var(--bank-border); }
 .bank-checks li:last-child { border-bottom: 0; }
-.bank-check-icon { width: 18px; height: 18px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 800; margin-top: 1px; }
+.bank-check-icon { width: 18px; height: 18px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; margin-top: 1px; }
 .bank-check-icon.pass { background: var(--bank-success-bg); color: var(--bank-success-fg); border: 1px solid var(--bank-success-border); }
 .bank-check-icon.fail { background: var(--bank-danger-bg); color: var(--bank-danger-fg); border: 1px solid var(--bank-danger-border); }
 .bank-check-icon.warn { background: var(--bank-warning-bg); color: var(--bank-warning-fg); border: 1px solid var(--bank-warning-border); }
@@ -587,7 +608,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
    --------------------------------------------------------------- */
 :root { --bank-r-sm: 8px; --bank-r-md: 12px; --bank-r-lg: 18px; --bank-r-xl: 22px; }
 [data-testid="stMainBlockContainer"], .block-container { max-width: 1360px; padding-top: 1.4rem !important; }
-.bank-case-title, .bank-page-title, .banking-title { font-weight: 800 !important; letter-spacing: -0.025em; }
+.bank-case-title, .bank-page-title, .banking-title { font-weight: 700 !important; letter-spacing: -0.025em; }
 
 /* Bordered containers become tiles: white, no outline, large radius.
    tile() in this module adds the .bento-mark element they key on. */
@@ -601,9 +622,9 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
   border-color: transparent !important; border-radius: var(--bank-r-xl) !important; box-shadow: none;
 }
 .banking-kpi-card { padding: 18px 20px; }
-.banking-kpi-value { font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; }
+.banking-kpi-value { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; }
 [data-testid="stMetric"] { padding: 18px 20px; }
-[data-testid="stMetricValue"] { font-size: 2rem !important; font-weight: 800 !important; letter-spacing: -0.03em; }
+[data-testid="stMetricValue"] { font-size: 2rem !important; font-weight: 700 !important; letter-spacing: -0.03em; }
 [data-testid="stExpander"] details { overflow: hidden; }
 [data-testid="stExpander"] summary { padding: 0.85rem 1.1rem !important; }
 [data-testid="stAlert"] { border-radius: var(--bank-r-lg) !important; border: 0 !important; }
@@ -619,8 +640,9 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 [data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] p,
 [data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] span,
 [data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p { color: var(--bank-on-primary) !important; }
-.bank-brand-mark { background: var(--bank-accent); color: var(--bank-accent-text) !important; border-radius: 10px; }
-.bank-brand-name { font-weight: 800; letter-spacing: -0.02em; }
+.bank-brand-mark { background: transparent; border-radius: 8px; overflow: hidden; }
+.bank-brand-mark svg { width: 100%; height: 100%; display: block; }
+.bank-brand-name { font-weight: 700; letter-spacing: -0.02em; }
 .bank-avatar { background: var(--bank-accent); border-color: transparent; color: var(--bank-accent-text) !important; font-weight: 700; }
 .bank-account { border-top: 0; background: var(--bank-surface); border-radius: var(--bank-r-lg); padding: 12px 14px; }
 /* Sidebar layout: compact header, full-width nav pills, one left edge for
@@ -643,12 +665,35 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 [data-testid="stSidebar"] .bank-brand-name, [data-testid="stSidebar"] .bank-brand-sub,
 [data-testid="stSidebar"] .bank-account-name, [data-testid="stSidebar"] .bank-account-role {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-[data-testid="stSidebar"] .bank-brand-name { font-size: 0.92rem; }
+[data-testid="stSidebar"] .bank-brand-name { font-size: 0.9rem; font-weight: 650; letter-spacing: -0.01em; }
 [data-testid="stSidebar"] .bank-brand-sub { font-size: 0.7rem; line-height: 1.3; white-space: normal; }
 [data-testid="stSidebar"] .bank-brand-mark, [data-testid="stSidebar"] .bank-avatar { flex: none; width: 32px; height: 32px; }
 [data-testid="stSidebar"] .bank-account > div { min-width: 0; }
 
-/* Buttons: 12px radius, black primary (lime in dark). */
+/* Sidebar: midnight indigo, as on the landing page, in both themes. */
+[data-testid="stSidebar"] { background: var(--bank-sidebar-bg) !important; border-right: 1px solid var(--bank-sidebar-line) !important; }
+[data-testid="stSidebar"] * { color: var(--bank-sidebar-muted); }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] p,
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] span { color: var(--bank-sidebar-muted) !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover { background: var(--bank-sidebar-hover) !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover p { color: var(--bank-sidebar-text) !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"],
+[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) { background: var(--bank-sidebar-active) !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] p,
+[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] span,
+[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p { color: var(--bank-sidebar-text) !important; }
+[data-testid="stSidebar"] .bank-brand-name, [data-testid="stSidebar"] .bank-account-name { color: var(--bank-sidebar-text) !important; }
+[data-testid="stSidebar"] .bank-brand-sub, [data-testid="stSidebar"] .bank-account-role { color: var(--bank-sidebar-muted) !important; }
+[data-testid="stSidebar"] .bank-brand-mark { background: transparent; padding: 0; border-radius: 8px; overflow: hidden; }
+[data-testid="stSidebar"] .bank-brand-mark svg { width: 100%; height: 100%; display: block; }
+[data-testid="stSidebar"] .bank-account { background: var(--bank-sidebar-surface); border: 1px solid var(--bank-sidebar-line); }
+[data-testid="stSidebar"] .bank-avatar { background: var(--bank-sidebar-active); color: var(--bank-sidebar-text) !important; }
+[data-testid="stSidebar"] .stButton button p, [data-testid="stSidebar"] .stButton button span,
+[data-testid="stSidebar"] [data-testid="stCheckbox"] p, [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { color: var(--bank-sidebar-muted) !important; }
+[data-testid="stSidebar"] .stButton button:hover p, [data-testid="stSidebar"] .stButton button:hover span { color: var(--bank-sidebar-text) !important; }
+[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebarCollapseButton"] span { color: var(--bank-sidebar-muted) !important; }
+
+/* Buttons: 12px radius, indigo primary (soft indigo in dark). */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button,
 [data-testid="stPopover"] > div > button {
   border-radius: var(--bank-r-md) !important; min-height: 42px; font-weight: 650 !important;
@@ -684,7 +729,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 
 /* Chips: softer pills without outlines. */
 .banking-pill, .bank-chip { border-color: transparent; padding: 3px 10px; }
-.bank-outcome { border-color: transparent; border-radius: var(--bank-r-md); padding: 6px 14px; font-weight: 800; }
+.bank-outcome { border-color: transparent; border-radius: var(--bank-r-md); padding: 6px 14px; font-weight: 700; }
 .bank-id { border: 0; border-radius: var(--bank-r-sm); }
 
 /* Case progress: a row of pills. */
@@ -705,34 +750,36 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-hero.tone-info, .bento-hero.tone-neutral { --bank-hero-bg: var(--bank-hero-tone-neutral); }
 .bento-hero[class*="tone-"] .bento-avatar { background: var(--bank-surface); color: var(--bank-text) !important; }
 .bento-hero-top { display: flex; align-items: center; gap: 12px; }
-.bento-avatar { width: 50px; height: 50px; border-radius: 16px; background: var(--bank-peach); color: #111 !important; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.05rem; flex: none; }
-.bento-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; }
+.bento-avatar { width: 50px; height: 50px; border-radius: 16px; background: var(--bank-peach); color: #13152C !important; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; flex: none; }
+.bento-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
 .bento-name-sub { font-size: 0.82rem; color: var(--bank-hero-muted) !important; }
 .bento-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .bento-pills span { background: var(--bank-hero-chip); border-radius: 999px; padding: 5px 11px; font-size: 0.8rem; }
 .bento-rec { border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; margin-top: auto; }
-.bento-rec, .bento-rec * { color: #111 !important; }
-.bento-rec.warning { background: #FDBA74; }
-.bento-rec.danger { background: #FCA5A5; }
-.bento-rec.success { background: #D9F99D; }
-.bento-hero.tone-success .bento-rec.success { background: #BEF264; }
-.bento-rec.info, .bento-rec.neutral { background: #E4E4E7; }
+.bento-rec, .bento-rec * { color: #13152C !important; }
+.bento-rec.warning { background: #E7B865; }
+.bento-rec.danger { background: #E89C8B; }
+.bento-rec.success { background: #9FD8BC; }
+.bento-hero.tone-success .bento-rec.success { background: #84CBA8; }
+.bento-rec.info, .bento-rec.neutral { background: #D9DAF5; }
 .bento-rec-label { font-size: 0.74rem; font-weight: 650; opacity: 0.8; }
-.bento-rec-value { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+.bento-rec-value { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 .bento-rec-side { margin-left: auto; font-size: 0.8rem; font-weight: 650; text-align: right; max-width: 45%; }
 .bento-tile { background: var(--bank-surface); border-radius: var(--bank-r-xl); padding: 18px 20px; box-sizing: border-box; height: 100%; }
 .bento-tile.accent { background: var(--bank-accent); }
 .bento-tile.accent, .bento-tile.accent * { color: var(--bank-accent-text) !important; }
 .bento-tile.peach { background: var(--bank-warning-bg); }
 .bento-tile.rose { background: var(--bank-danger-bg); }
+.bento-tile.green { background: var(--bank-success-bg); }
+.bento-tile.green, .bento-tile.green .bento-big { color: var(--bank-text); }
 .bento-tile-label { font-size: 0.82rem; font-weight: 650; color: var(--bank-text-secondary); display: flex; justify-content: space-between; gap: 8px; }
-.bento-big { font-size: 2.3rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; margin-top: 6px; color: var(--bank-text); }
+.bento-big { font-size: 2.3rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; margin-top: 6px; color: var(--bank-text); }
 .bento-big small { font-size: 1rem; font-weight: 650; color: var(--bank-muted); letter-spacing: 0; }
 .bento-sub { font-size: 0.8rem; color: var(--bank-text-secondary); margin-top: 4px; line-height: 1.35; }
 .bento-bar { height: 12px; border-radius: 999px; background: var(--bank-neutral-bg); overflow: hidden; margin-top: 10px; position: relative; }
-.bento-bar > span { display: block; height: 100%; border-radius: 999px; background: repeating-linear-gradient(135deg, #FDBA74 0 5px, #FED7AA 5px 10px); }
-.bento-bar > span.ok { background: repeating-linear-gradient(135deg, #A3E635 0 5px, #D9F99D 5px 10px); }
-.bento-bar > span.bad { background: repeating-linear-gradient(135deg, #F87171 0 5px, #FECACA 5px 10px); }
+.bento-bar > span { display: block; height: 100%; border-radius: 999px; background: repeating-linear-gradient(135deg, #E0A94A 0 5px, #F3DDB1 5px 10px); }
+.bento-bar > span.ok { background: repeating-linear-gradient(135deg, #4FA683 0 5px, #BFE0D1 5px 10px); }
+.bento-bar > span.bad { background: repeating-linear-gradient(135deg, #D9634D 0 5px, #F2C5BA 5px 10px); }
 .bento-bar > i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bank-text); }
 .bento-gauge { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .bento-gauge svg { width: 100%; max-width: 230px; height: auto; }
@@ -744,8 +791,8 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-cmp-bars { display: flex; flex-direction: column; gap: 5px; }
 .bento-cmp-bars span { height: 10px; border-radius: 999px; display: block; min-width: 4px; }
 .bento-cmp-bars .form { background: var(--bank-border-strong); }
-.bento-cmp-bars .doc { background: var(--bank-text); }
-.bento-cmp-delta { font-size: 0.84rem; font-weight: 800; text-align: right; color: var(--bank-danger-fg); }
+.bento-cmp-bars .doc { background: var(--bank-primary); }
+.bento-cmp-delta { font-size: 0.84rem; font-weight: 700; text-align: right; color: var(--bank-danger-fg); }
 .bento-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.76rem; color: var(--bank-muted); }
 .bento-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .bento-doc-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -800,6 +847,21 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 
 /* Sign-in */
 .st-key-sign_in { max-width: 420px; margin: 8vh auto 0; background: var(--bank-surface); border: 0; border-radius: var(--bank-r-xl); padding: 28px 28px 18px; }
+/* Sign-in: the landing page's night backdrop behind the card. */
+[data-testid="stAppViewContainer"]:has(.st-key-sign_in) {
+  background:
+    radial-gradient(ellipse 60% 50% at 70% 0%, rgba(76, 70, 196, 0.38), transparent 70%),
+    radial-gradient(rgba(176, 182, 255, 0.14) 1px, transparent 1px) 0 0 / 22px 22px,
+    #0B0E29 !important;
+}
+[data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stHeader"],
+[data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stMain"] { background: transparent !important; }
+[data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stToolbar"] * { color: #A9ADCC !important; }
+.st-key-sign_in { box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.55); border: 1px solid rgba(176, 182, 255, 0.18) !important; }
+.st-key-sign_in .bank-brand-mark { background: transparent; padding: 0; overflow: hidden; border-radius: 8px; }
+.st-key-sign_in .bank-brand-mark svg { width: 100%; height: 100%; display: block; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) { background: var(--bank-info-bg) !important; color: var(--bank-info-fg) !important; }
+[data-testid="stAlertContentInfo"], [data-testid="stAlertContentInfo"] p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) [data-testid="stAlertDynamicIcon"] { color: var(--bank-info-fg) !important; }
 """
 
 
