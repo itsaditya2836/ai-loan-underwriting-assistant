@@ -74,6 +74,7 @@ from app.ui.state import (
 from app.ui.views_results import (
     workflow_execution_summary,
 )
+from app.ui.workflow_progress import start_workflow_with_progress
 
 
 def _format_utc_short(ts: Optional[str]) -> str:
@@ -117,7 +118,8 @@ def _trigger_api_workflow_start(
     st.session_state[STATE_WORKFLOW_START_IN_PROGRESS] = True
     try:
         draft_tid = get_or_create_workflow_draft_thread_id(applicant_id)
-        exec_resp = client.start_workflow(
+        exec_resp = start_workflow_with_progress(
+            client,
             applicant_id,
             thread_id=draft_tid,
             use_existing_documents=use_existing_documents,
@@ -126,7 +128,7 @@ def _trigger_api_workflow_start(
         store_workflow_snapshot(applicant_id, exec_resp["thread_id"], exec_resp)
         return exec_resp
     except ApiClientError as exc:
-        if exc.kind == "conflict":
+        if exc.kind in {"conflict", "timeout"}:
             try:
                 existing = client.list_threads(application_id=applicant_id, limit=5)
                 rows = existing.get("threads", [])
@@ -1539,7 +1541,7 @@ def render_audit_run_inspection(
         [
             ("Applicant ID", str(run["application_id"])),
             ("AI Recommendation", format_decision_label(run["recommendation"])),
-            ("Heuristic Confidence", f"{float(run['decision_confidence']):.1f}%"),
+            ("Evidence agreement", f"{float(run['decision_confidence']):.1f}%"),
             ("Pipeline Status", format_pipeline_status_display(run)),
             (
                 "Human Decision",

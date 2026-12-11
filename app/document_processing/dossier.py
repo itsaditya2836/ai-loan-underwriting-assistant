@@ -438,5 +438,6 @@ def verified_dossier(
                         "DOCUMENT_HASH_MISMATCH",
                     )
         yield (
-            snapshot if fd is not None else str(Path(snapshot) / "missing")
-        ), manifest
+            (snapshot if fd is not None else str(Path(snapshot) / "missing")),
+            manifest,
+        )

@@ -418,6 +418,19 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bank-flagline.ok { color: var(--bank-success-fg); }
 .bank-flagline.warn { color: var(--bank-warning-fg); }
 .bank-flagline.bad { color: var(--bank-danger-fg); }
+.bank-progress { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+.bank-progress-step { display: flex; gap: 10px; align-items: center; }
+.bank-progress-step span:first-child { width: 1.1em; text-align: center; }
+.bank-progress-step.done { color: var(--bank-success-fg); }
+.bank-progress-step.failed { color: var(--bank-danger-fg); }
+.bank-progress-step.running { font-weight: 600; }
+.bank-progress-step.todo { opacity: 0.55; }
+.bank-compare { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.bank-compare th { text-align: left; font-weight: 600; color: var(--bank-muted); padding: 4px 6px; }
+.bank-compare td { padding: 5px 6px; border-top: 1px solid var(--bank-border); }
+.bank-compare td:first-child { color: var(--bank-muted); }
+.bank-compare tr.bank-mismatch td:last-child { color: var(--bank-danger-fg); font-weight: 620; }
+.bank-ai-summary { font-size: 0.98rem; line-height: 1.55; margin: 4px 0 6px; }
 .bank-notice { font-size: 0.78rem; color: var(--bank-muted); margin-top: 6px; }
 .bank-meter { margin-top: 8px; }
 .bank-meter-track { position: relative; height: 8px; border-radius: 999px; background: linear-gradient(90deg, var(--bank-success-border) 0 33%, var(--bank-warning-border) 33% 66%, var(--bank-danger-border) 66% 100%); }

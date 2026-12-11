@@ -17,6 +17,7 @@ from app.document_processing.validation import VALIDATION_INVALID
 from app.fraud.rules import (
     AnomalyRulesConfig,
     calculate_name_similarity,
+    name_spelling_variant,
     normalize_string,
 )
 from app.fraud.scoring import AnomalyScorer
@@ -195,6 +196,13 @@ class CrossDocumentAnomalyDetector:
             norm_obs = _normalize_person_name(observed_name)
             sim = calculate_name_similarity(norm_decl, norm_obs)
             if sim < self.config.name_similarity_threshold:
+                variant = name_spelling_variant(norm_decl, norm_obs)
+                variant_note = (
+                    f" The spelling is close (letters {variant:.0%} alike), so it may be "
+                    "a typing error, but it must be checked against the ID."
+                    if variant is not None
+                    else ""
+                )
                 flags.append(
                     AnomalyFlag(
                         rule_id="ANOM-ID-001",
@@ -203,6 +211,7 @@ class CrossDocumentAnomalyDetector:
                         description=(
                             f"Identity mismatch detected: Supporting document '{doc_type}' records "
                             f"name '{observed_name}', which does not match declared applicant name '{decl_name}'."
+                            f"{variant_note}"
                         ),
                         expected_value=str(decl_name),
                         observed_value=observed_name,

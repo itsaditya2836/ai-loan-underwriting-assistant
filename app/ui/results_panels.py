@@ -37,6 +37,7 @@ from app.ui.results_context import (  # noqa: F401  (re-exported, audit F-22)
 from app.ui.state import (
     store_workflow_snapshot,
 )
+from app.ui.viewmodels import eligibility_subtitle
 
 
 def _render_workflow_hybrid_panel(
@@ -327,11 +328,7 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
             (
                 "Profile eligibility" if profile_only else "Eligibility Status",
                 ctx["eligibility_status"],
-                (
-                    "Provisional until document checks"
-                    if profile_only
-                    else "Policy screen"
-                ),
+                eligibility_subtitle(ctx.get("eligibility"), profile_only),
             ),
             ("Risk Assessment", ctx["risk_category"], f"Score: {score_str}"),
             (

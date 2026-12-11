@@ -62,6 +62,10 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.workflow_progress import (
+    start_workflow_with_progress,
+    workflow_error_message,
+)
 
 _WIZARD_STEPS: Tuple[Tuple[int, str, str], ...] = (
     (1, "Applicant Details", "Reference ID and personal applicant particulars"),
@@ -1163,9 +1167,7 @@ def render_new_application_view() -> None:
                     )
                     api_ok = True
                     try:
-                        with st.spinner(
-                            "Submitting application & executing FastAPI LangGraph workflow..."
-                        ):
+                        with st.spinner("Saving the application and documents…"):
                             client.create_applicant(
                                 validated_applicant.model_dump(mode="json")
                             )
@@ -1173,35 +1175,51 @@ def render_new_application_view() -> None:
                                 client.upload_documents(
                                     validated_applicant.applicant_id, valid_files
                                 )
-                            try:
-                                wf_resp = client.start_workflow(
-                                    validated_applicant.applicant_id,
-                                    thread_id=draft_tid,
-                                    use_existing_documents=bool(valid_files),
-                                )
-                            except ApiClientError as start_exc:
-                                if start_exc.kind != "conflict":
-                                    raise
-                                threads_list = client.list_threads(
-                                    application_id=validated_applicant.applicant_id,
-                                    limit=5,
-                                ).get("threads", [])
-                                existing_tid = (
-                                    threads_list[0]["thread_id"]
-                                    if threads_list
-                                    else draft_tid
-                                )
-                                state_resp = client.get_thread_state(existing_tid)
+                        try:
+                            wf_resp = start_workflow_with_progress(
+                                client,
+                                validated_applicant.applicant_id,
+                                thread_id=draft_tid,
+                                use_existing_documents=bool(valid_files),
+                            )
+                        except ApiClientError as start_exc:
+                            if start_exc.kind not in {"conflict", "timeout"}:
+                                raise
+                            threads_list = client.list_threads(
+                                application_id=validated_applicant.applicant_id,
+                                limit=5,
+                            ).get("threads", [])
+                            existing_tid = (
+                                threads_list[0]["thread_id"]
+                                if threads_list
+                                else draft_tid
+                            )
+                            state_resp = client.get_thread_state(existing_tid)
+                            if start_exc.kind == "timeout":
+                                # The server keeps evaluating; open the case page,
+                                # which shows progress and updates when it ends.
+                                st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
                                 store_workflow_snapshot(
                                     validated_applicant.applicant_id,
                                     existing_tid,
                                     state_resp,
+                                    queue_nav=True,
                                 )
-                                st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
-                                st.warning(
-                                    f"Existing workflow `{existing_tid}` detected (409 conflict); refreshed existing thread instead of starting a duplicate."
+                                st.session_state["_ui_results_workflow_notice"] = (
+                                    "The evaluation is still running on the server. "
+                                    "This page updates when it finishes."
                                 )
-                                api_ok = False
+                                st.rerun()
+                            store_workflow_snapshot(
+                                validated_applicant.applicant_id,
+                                existing_tid,
+                                state_resp,
+                            )
+                            st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
+                            st.warning(
+                                f"Existing workflow `{existing_tid}` detected (409 conflict); refreshed existing thread instead of starting a duplicate."
+                            )
+                            api_ok = False
                     except ApiClientError as exc:
                         st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False
                         api_ok = False
@@ -1221,11 +1239,8 @@ def render_new_application_view() -> None:
                                 variant="warning",
                             )
                         else:
-                            render_alert_box(
-                                "Backend Workflow Submission Failed",
-                                exc.message,
-                                variant="danger",
-                            )
+                            title, message = workflow_error_message(exc)
+                            render_alert_box(title, message, variant="danger")
 
                     if api_ok:
                         st.session_state[STATE_SUBMISSION_IN_PROGRESS] = False

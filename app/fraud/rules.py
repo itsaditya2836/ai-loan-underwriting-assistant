@@ -75,6 +75,30 @@ def normalize_string(val: Optional[str]) -> str:
     return " ".join(tokens)
 
 
+def name_spelling_variant(
+    name1: Optional[str], name2: Optional[str], min_ratio: float = 0.8
+) -> Optional[float]:
+    """Letter-level similarity when two names look like spellings of one name.
+
+    Word-level similarity scores "Rahul Sawant" vs "Rahul Sawanth" at 0.33, the
+    same as a different surname. Here each word is compared letter by letter
+    (difflib ratio); when every word pair is at least ``min_ratio`` alike, the
+    mean ratio is returned. None means the names are not a spelling variant.
+    Display only: whether a mismatch is flagged is unchanged.
+    """
+    from difflib import SequenceMatcher
+
+    t1 = normalize_string(name1).split()
+    t2 = normalize_string(name2).split()
+    if not t1 or len(t1) != len(t2) or t1 == t2:
+        return None
+    for left, right in ((t1, t2), (sorted(t1), sorted(t2))):
+        ratios = [SequenceMatcher(None, a, b).ratio() for a, b in zip(left, right)]
+        if min(ratios) >= min_ratio:
+            return round(sum(ratios) / len(ratios), 2)
+    return None
+
+
 def calculate_name_similarity(name1: Optional[str], name2: Optional[str]) -> float:
     """Compute token-level similarity between two person names.
 

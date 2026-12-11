@@ -207,6 +207,14 @@ def _int(value: Any) -> int:
         return 0
 
 
+def _is_document_mismatch(conflict: Any) -> bool:
+    if not isinstance(conflict, Mapping):
+        return False
+    return str(conflict.get("conflict_id") or "").startswith("VER-") or (
+        "field_id" in conflict and "conflict_id" not in conflict
+    )
+
+
 def flag_summary(ctx: Optional[Mapping[str, Any]]) -> Tuple[str, str]:
     """One line on conflicts, anomalies and missing documents, with a tone
     of ``ok``, ``warn`` or ``bad``."""
@@ -219,10 +227,17 @@ def flag_summary(ctx: Optional[Mapping[str, Any]]) -> Tuple[str, str]:
     missing_count = max(len(missing), _int(ctx.get("documents_missing_count")))
     fraud_unavailable = _upper(ctx.get("fraud_status")) in {"", "UNAVAILABLE", "FAILED"}
     parts: List[str] = []
+    # Form-vs-document mismatches (verification) and conflicts between agents
+    # are different findings; one combined count read as "5" against the 4
+    # mismatches listed under Verification.
+    mismatches = [c for c in conflicts if _is_document_mismatch(c)]
+    cross_agent = [c for c in conflicts if not _is_document_mismatch(c)]
     if missing_count:
         parts.append(f"{missing_count} required document(s) missing")
-    if conflicts:
-        parts.append(f"{len(conflicts)} cross-check conflict(s)")
+    if mismatches:
+        parts.append(f"{len(mismatches)} form-vs-document mismatch(es)")
+    if cross_agent:
+        parts.append(f"{len(cross_agent)} conflict(s) between agents")
     if flags:
         parts.append(f"{len(flags)} anomaly flag(s), not proof of fraud")
     if fraud_unavailable:
@@ -528,3 +543,190 @@ __all__ = [
     "stage_path",
     "top_reasons",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Evaluation progress and AI advisory status
+# ---------------------------------------------------------------------------
+
+EVALUATION_STEPS: Tuple[Tuple[str, str], ...] = (
+    ("document_intake", "Reading the documents"),
+    ("extraction_evaluation", "Checking the extracted fields"),
+    ("verification", "Cross-checking the documents against the form"),
+    ("fraud_investigation", "Screening for anomalies"),
+    ("financial_analysis", "Analysing income and obligations"),
+    ("credit_risk", "Scoring credit risk"),
+    ("underwriting_decision", "Writing the recommendation"),
+)
+_FINISHED_AGENT_STATES = frozenset(
+    {"completed", "requires_review", "partial", "skipped", "failed"}
+)
+
+
+def evaluation_progress(
+    agent_statuses: Optional[Mapping[str, Any]],
+) -> List[Tuple[str, str]]:
+    """Each workflow step as (label, state): done, failed, running or todo.
+
+    The first unfinished step after the finished ones is the one running.
+    """
+    statuses = {k: str(v or "").lower() for k, v in (agent_statuses or {}).items()}
+    rows: List[Tuple[str, str]] = []
+    running_marked = False
+    for key, label in EVALUATION_STEPS:
+        state = statuses.get(key, "")
+        if state == "failed":
+            rows.append((label, "failed"))
+        elif state in _FINISHED_AGENT_STATES:
+            rows.append((label, "done"))
+        elif not running_marked:
+            rows.append((label, "running"))
+            running_marked = True
+        else:
+            rows.append((label, "todo"))
+    return rows
+
+
+def ai_advisory_note(
+    execution_details: Optional[Mapping[str, Any]],
+) -> Optional[Tuple[str, str]]:
+    """One line on how the agents' AI advisory calls went, with tone ok/warn.
+
+    None when no agent made an AI call (AI advisory switched off).
+    """
+    calls = {
+        key: dict(val)
+        for key, val in (execution_details or {}).items()
+        if isinstance(val, Mapping) and val.get("llm_status")
+    }
+    if not calls:
+        return None
+    names = dict(EVALUATION_STEPS)
+    failed = [k for k, v in calls.items() if v.get("llm_status") != "ANSWERED"]
+    if failed:
+        labels = ", ".join(
+            str(calls[k].get("agent_name") or names.get(k, k)) for k in failed
+        )
+        return (
+            f"AI advisory unavailable for {len(failed)} of {len(calls)} agents "
+            f"({labels}). The recommendation comes from the policy rules and the "
+            "risk model, so it is unaffected.",
+            "warn",
+        )
+    models = sorted(
+        {str(v.get("llm_model")) for v in calls.values() if v.get("llm_model")}
+    )
+    backup = sum(1 for v in calls.values() if v.get("llm_fallback_used"))
+    text = f"AI advisory: all {len(calls)} agents answered"
+    if models:
+        text += f" ({', '.join(models)})"
+    if backup:
+        text += f"; {backup} used the backup provider"
+    return text + ".", "ok"
+
+
+_AI_SUMMARY_NOTES = {
+    "DISABLED": "AI summary is off for this run because no AI provider is enabled.",
+    "UNAVAILABLE": (
+        "The AI provider did not return a summary for this run. The recommendation "
+        "and every finding on this page come from the policy rules and the risk "
+        "model, so the decision is complete without it."
+    ),
+    "WITHHELD": (
+        "The AI summary was withheld because it left out an open discrepancy or "
+        "referred to facts the system does not have."
+    ),
+}
+
+
+def ai_summary_view(
+    summary: Optional[Mapping[str, Any]],
+) -> Tuple[Optional[str], str]:
+    """(summary text or None, caption) for the Summary tab's AI case summary."""
+    summary = summary or {}
+    text = str(summary.get("ai_case_summary") or "").strip()
+    status = _upper(summary.get("ai_case_summary_status"))
+    if text:
+        model = summary.get("ai_case_summary_model")
+        by = f"Written by {model}" if model else "AI-written"
+        return text, (
+            f"{by} from the agents' findings. Advisory only: it cannot change the "
+            "recommendation or the policy result."
+        )
+    return None, _AI_SUMMARY_NOTES.get(
+        status,
+        "No AI summary was recorded for this run. Re-run the evaluation to create one.",
+    )
+
+
+def eligibility_subtitle(
+    eligibility: Optional[Mapping[str, Any]], profile_only: bool
+) -> str:
+    """Caption under the eligibility status.
+
+    A PROFILE_ONLY result is the policy screen on the form figures. Once the
+    documents have been checked, say so and give the documentary result
+    instead of calling it provisional.
+    """
+    if not profile_only:
+        return "Policy screen"
+    doc_status = _upper((eligibility or {}).get("documentary_status"))
+    if doc_status:
+        return f"On form figures. On document figures: {doc_status.replace('_', ' ')}"
+    return "Provisional until document checks"
+
+
+def _num(value: Any) -> Optional[float]:
+    try:
+        return float(value) if value is not None and value != "" else None
+    except (TypeError, ValueError):
+        return None
+
+
+def applicant_facts(
+    record: Mapping[str, Any], ctx: Optional[Mapping[str, Any]]
+) -> List[Tuple[str, str, Optional[str]]]:
+    """(label, form value, document value or None) for the Summary card.
+
+    Document values come from the risk agent's documentary basis. A row has a
+    document value only when the documents give a different figure, so the
+    form and documents are never shown under one ambiguous heading.
+    """
+    risk = (ctx or {}).get("risk") or {}
+    doc_values = (risk.get("documentary_basis") or {}).get("documentary_values") or {}
+    elig = (ctx or {}).get("eligibility") or {}
+
+    def money(field: str) -> Tuple[str, Optional[str]]:
+        doc = _num(doc_values.get(field))
+        return format_amount(record.get(field)), (
+            format_amount(doc) if doc is not None else None
+        )
+
+    income_f, income_d = money("monthly_income")
+    emi_f, emi_d = money("existing_emi")
+    bal_f, bal_d = money("bank_balance")
+    dti = _num(elig.get("dti_ratio"))
+    dti_doc = None
+    if income_d is not None or emi_d is not None:
+        income = _num(doc_values.get("monthly_income", record.get("monthly_income")))
+        emi = _num(doc_values.get("existing_emi", record.get("existing_emi")))
+        if income and emi is not None:
+            dti_doc = f"{emi / income * 100:.1f}%"
+    score = record.get("credit_score")
+    return [
+        ("Monthly income", income_f, income_d),
+        ("Existing EMI", emi_f, emi_d),
+        ("Bank balance", bal_f, bal_d),
+        (
+            "Debt-to-income (current EMIs)",
+            f"{dti:.1f}%" if dti is not None else "—",
+            dti_doc,
+        ),
+        ("Credit score", f"{score} (self-declared)" if score else "—", None),
+        (
+            "Employment",
+            f"{record.get('employment_years', '—')} yrs · "
+            f"{record.get('employment_type', '—')}",
+            None,
+        ),
+    ]

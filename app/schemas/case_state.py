@@ -528,6 +528,14 @@ class DecisionReasoningState(BaseModel):
     evidence_references: List[EvidenceReference] = Field(default_factory=list)
     confidence: Optional[ConfidenceAssessment] = None
     status: AgentLifecycleStatus = AgentLifecycleStatus.PENDING
+    ai_case_summary: Optional[str] = Field(
+        default=None,
+        description="LLM-written case brief for the underwriter; advisory, never decision input",
+    )
+    ai_case_summary_status: Optional[str] = Field(
+        default=None,
+        description="GENERATED, DISABLED, UNAVAILABLE (provider call failed) or WITHHELD (ungrounded)",
+    )
 
     @model_validator(mode="after")
     def _enforce_human_authority_invariant(self) -> "DecisionReasoningState":
