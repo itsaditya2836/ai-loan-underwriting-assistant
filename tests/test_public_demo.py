@@ -221,35 +221,3 @@ def test_every_seed_case_has_a_profile_and_documents() -> None:
         else:
             assert applicant_id in catalog, applicant_id
             assert list((ROOT / "data/documents" / applicant_id).glob("*.pdf"))
-
-
-def test_seeding_runs_every_case_with_the_llms_off(tmp_path) -> None:
-    import sqlite3
-
-    db = tmp_path / "seed.db"
-    result = _run(
-        "deploy/seed_demo.py",
-        "all",
-        env={
-            "DATABASE_URL": f"sqlite:///{db}",
-            "DOCUMENTS_BASE_DIR": str(tmp_path / "documents"),
-            "LANGGRAPH_CHECKPOINT_DB_PATH": str(tmp_path / "cp.db"),
-            "PUBLIC_DEMO_MODE": "true",
-            "PUBLIC_DEMO_PASSWORD": DEMO_PASSWORD,
-            "GROQ_ENABLED": "true",
-            "GEMINI_ENABLED": "true",
-            "GROQ_API_KEY": "synthetic-not-a-key",
-            "GEMINI_API_KEY": "synthetic-not-a-key",
-        },
-    )
-    assert result.returncode == 0, result.stderr
-    assert "skipped" not in result.stdout
-    with sqlite3.connect(db) as conn:
-        statuses = dict(
-            conn.execute("SELECT application_id, workflow_status FROM workflow_threads")
-        )
-        reservations = conn.execute(
-            "SELECT count(*) FROM llm_budget_reservations"
-        ).fetchone()[0]
-    assert len(statuses) == 8 and statuses["APP0003"] == "human_reviewed"
-    assert reservations == 0

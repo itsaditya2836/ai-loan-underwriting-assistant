@@ -6,10 +6,9 @@ service sleeps), so the container seeds a fresh database on every start (see
 
 - ``users``: the three shared demo accounts with the published
   PUBLIC_DEMO_PASSWORD, plus ``demo_admin`` only when the DEMO_ADMIN_PASSWORD
-  secret is set.
-- ``cases``: registers eight synthetic applicants through an in-process copy of
-  the API, uploads their documents and runs the agent workflow with the LLMs
-  off. Runs after ``users`` and before the servers start. Five come from
+  secret is set. Runs in-process before the API starts.
+- ``cases``: waits for the API, then registers eight synthetic applicants,
+  uploads their documents and runs the agent workflow. Five come from
   ``data/synthetic_data`` with documents in ``data/documents``; three are the
   hand-built test dossiers in ``data/demo_cases/<id>/`` (``applicant.json`` plus
   PDFs). One case is approved by the underwriter; the rest wait for review.
@@ -114,24 +113,26 @@ def _call(client, method, path, *, token=None, expected=(200, 201), **options):
     return response.json() if response.content else {}
 
 
-# The seed cases always run on the deterministic agents, even when the live site
-# has LLM keys: eight cases on every wake-up would spend the free quota and slow
-# the start. Visitors' own runs use the LLMs when they are switched on.
-LLM_OFF = {
-    "GEMINI_ENABLED": "false",
-    "GROQ_ENABLED": "false",
-    "LLM_FALLBACK_ENABLED": "false",
-}
+def _wait_for_api(client, timeout_seconds: float = 180.0) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        try:
+            if client.get(f"{API}/health").status_code == 200:
+                return
+        except Exception:  # noqa: BLE001 - the API is still starting
+            pass
+        time.sleep(2)
+    raise RuntimeError("The API did not become healthy in time.")
 
 
 def seed_cases() -> None:
-    """Register, document and run the seed cases through an in-process API."""
-    os.environ.update(LLM_OFF)
+    """Register, document and run the synthetic seed cases through the API."""
+    import httpx
+
     settings = _require_public_demo()
-    from fastapi.testclient import TestClient
-
-    from app.api.main import create_app
-
+    base_url = settings.get_normalized_api_base_url()
+    if not base_url:
+        raise SystemExit("API_BASE_URL is not set.")
     profiles = {
         row["applicant_id"]: row
         for row in json.loads(
@@ -140,7 +141,12 @@ def seed_cases() -> None:
     }
     for case in sorted(DEMO_CASES_DIR.glob("*/applicant.json")):
         profiles[case.parent.name] = json.loads(case.read_text())
-    with TestClient(create_app()) as client:
+    with httpx.Client(
+        base_url=base_url,
+        trust_env=False,
+        timeout=settings.api_workflow_read_timeout_seconds,
+    ) as client:
+        _wait_for_api(client)
         tokens = {}
         for username, _, _ in DEMO_ACCOUNTS[:2]:
             tokens[username] = _call(
@@ -163,7 +169,9 @@ def seed_cases() -> None:
                     profiles[applicant_id],
                     review_action,
                 )
-            except Exception as exc:  # noqa: BLE001 - keep seeding the rest
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 - one bad case must not stop the rest
                 log(f"{applicant_id} skipped: {exc}")
 
 
@@ -226,12 +234,8 @@ def main(argv: list[str]) -> int:
         seed_users()
     elif step == "cases":
         seed_cases()
-    elif step == "all":
-        os.environ.update(LLM_OFF)
-        seed_users()
-        seed_cases()
     else:
-        print("Usage: python deploy/seed_demo.py users|cases|all", file=sys.stderr)
+        print("Usage: python deploy/seed_demo.py users|cases", file=sys.stderr)
         return 2
     return 0
 
