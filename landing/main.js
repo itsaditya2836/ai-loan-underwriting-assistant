@@ -14,7 +14,36 @@
   const workbenchUrl = typeof config.workbenchUrl === "string" && /^https?:\/\//.test(config.workbenchUrl)
     ? config.workbenchUrl
     : "http://localhost:8501";
-  $$("[data-workbench-link]").forEach((a) => { a.href = workbenchUrl; });
+
+  // Inside the Streamlit workbench the page is a component (its URL carries
+  // ?streamlitUrl=...). Launch then tells Streamlit to open sign-in, using the
+  // component message protocol, instead of navigating the frame.
+  const inWorkbench = window.parent !== window && new URLSearchParams(location.search).has("streamlitUrl");
+  const toStreamlit = (type, extra = {}) => window.parent.postMessage({ isStreamlitMessage: true, apiVersion: 1, type, ...extra }, "*");
+  $$("[data-workbench-link]").forEach((a) => {
+    a.href = inWorkbench ? "?view=signin" : workbenchUrl;
+    if (!inWorkbench) return;
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      toStreamlit("streamlit:setComponentValue", { value: "signin", dataType: "json" });
+    });
+  });
+  if (inWorkbench) {
+    toStreamlit("streamlit:componentReady");
+    toStreamlit("streamlit:setFrameHeight", { height: window.parent.innerHeight || 900 });
+  }
+
+  /* ------------------------------------------------------------ in-page links
+     Smooth, reduced-motion aware, and independent of the frame's URL. */
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey) return;
+    const target = document.getElementById(a.getAttribute("href").slice(1));
+    if (!target) return;
+    e.preventDefault();
+    target.scrollIntoView({ behavior: reduceMotion.matches ? "auto" : "smooth", block: "start" });
+    if (a.closest("#main, .footer")) target.setAttribute("tabindex", "-1"), target.focus({ preventScroll: true });
+  });
 
   /* ------------------------------------------------------------ navigation */
   const nav = $("[data-nav]");

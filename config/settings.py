@@ -117,6 +117,8 @@ class Settings(BaseSettings):
     # --- Landing page ---
     # Where the landing page's "Launch application" buttons send visitors.
     workbench_url: str = "http://localhost:8501"
+    # Show the landing page before the sign-in card at the workbench entry point.
+    streamlit_landing_first: bool = True
 
     model_config = SettingsConfigDict(
         env_file=".env",
