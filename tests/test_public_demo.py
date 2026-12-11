@@ -188,6 +188,17 @@ def test_docker_image_leaves_out_secrets_and_dev_files() -> None:
     assert "GEMINI_ENABLED=false" in dockerfile and "GROQ_ENABLED=false" in dockerfile
 
 
+def test_demo_image_leaves_room_for_rate_limited_llm_calls(monkeypatch) -> None:
+    # Free-tier 429s count against the per-case cap; the default of 10 ran out
+    # before the decision agent on the live demo, so the image raises it.
+    from config.settings import Settings
+
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert "LLM_MAX_CALLS_PER_CASE=40" in dockerfile
+    monkeypatch.setenv("LLM_MAX_CALLS_PER_CASE", "40")
+    assert Settings(_env_file=None).llm_max_calls_per_case == 40
+
+
 def test_render_blueprint_runs_the_free_docker_service() -> None:
     import yaml
 
