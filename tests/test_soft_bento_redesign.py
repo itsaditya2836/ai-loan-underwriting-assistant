@@ -81,3 +81,41 @@ def test_risk_gauge_places_the_needle_by_score():
     assert "Risk score 10.0 out of 100, Low" in low
     empty = risk_gauge_html(None, "", "Not evaluated")
     assert "<line" not in empty and "Not evaluated" in empty
+
+
+def test_summary_parts_splits_verdict_and_points():
+    from app.ui.viewmodels import summary_parts
+
+    bulleted = (
+        "Manual review: the documents contradict three financial figures.\n"
+        "- Eligible on both figure sets; risk Medium 51.3 on the documents.\n"
+        "- Income, existing EMIs and balance differ.\n"
+        "- Verify salary slips and the second loan."
+    )
+    verdict, points = summary_parts(bulleted)
+    assert verdict.startswith("Manual review")
+    assert len(points) == 3 and points[2].startswith("Verify")
+    older = "Manual review is advised. Risk is Medium 51.3. Income differs. Check EMIs. Extra."
+    verdict, points = summary_parts(older)
+    assert verdict == "Manual review is advised."
+    assert points == ["Risk is Medium 51.3.", "Income differs.", "Check EMIs."]
+    assert summary_parts("") == ("", [])
+
+
+def test_policy_and_documentary_lines_are_short():
+    from app.ui.components import risk_explanation_rows
+
+    line = risk_explanation_rows(
+        {
+            "documentary_basis": {
+                "risk_category": "MEDIUM",
+                "risk_score": 51.3,
+                "score_delta": 18.3,
+                "substituted_fields": {"monthly_income": "slip"},
+            }
+        }
+    )["documentary_line"]
+    assert (
+        line
+        == "Document score MEDIUM 51.3 (+18.3 vs form), using the documents' monthly income."
+    )

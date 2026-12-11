@@ -209,8 +209,9 @@ def test_summary_payload_carries_form_and_document_risk():
         documentary_basis=_DOC_BASIS,
     )
     line = _risk_scores_line({"credit_risk": {"ml_risk_result": risk.model_dump()}})
-    assert line.startswith("LOW 33.0/100 on the form figures")
-    assert "MEDIUM 51.3/100 on the document figures" in line
+    # Documents lead, so the brief never calls the case low risk on the form.
+    assert line.startswith("MEDIUM 51.3/100 on the document figures")
+    assert line.endswith("LOW 33.0/100 on the form figures")
     no_doc = RiskResult(applicant_id="X", risk_score=20.0, risk_category="LOW")
     assert _risk_scores_line(
         {"credit_risk": {"ml_risk_result": no_doc.model_dump()}}
@@ -277,11 +278,11 @@ def test_summary_strip_leads_with_document_risk_when_it_differs():
     strip = summary_strip(ctx, divergence)
     assert strip["policy"] == {
         "status": "ELIGIBLE",
-        "sub": "0 of 11 rules failed · documents: Eligible",
+        "sub": "All 11 rules pass · same on documents",
     }
     assert strip["risk"]["tier"] == "MEDIUM"
     assert strip["risk"]["score"] == 51.26
-    assert strip["risk"]["sub"] == "On documents. Form figures: Low 33.0"
+    assert strip["risk"]["sub"] == "On documents · form: Low 33.0"
     plain = summary_strip(
         {"eligibility_status": "ELIGIBLE", "risk_category": "LOW", "risk_score": 20.0}
     )

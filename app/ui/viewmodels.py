@@ -581,14 +581,25 @@ def summary_strip(
     elig = ctx.get("eligibility") or {}
     failed, total = count_rules(ctx)
     status = str(ctx.get("eligibility_status") or "UNAVAILABLE")
-    policy_sub = f"{failed} of {total} rules failed" if total else "No rule results"
+    if total:
+        policy_sub = (
+            f"All {total} rules pass"
+            if not failed
+            else f"{failed} of {total} rules fail"
+        )
+    else:
+        policy_sub = "No rule results"
     policy_status = status
     if divergence and divergence.get("doc_status"):
         policy_status = str(divergence["doc_status"])
-        policy_sub = f"On documents. Form figures: {status.replace('_', ' ').title()}"
+        policy_sub = f"On documents · form: {status.replace('_', ' ').title()}"
     elif elig.get("documentary_status"):
-        doc = str(elig["documentary_status"]).replace("_", " ").title()
-        policy_sub += f" · documents: {doc}"
+        doc = str(elig["documentary_status"])
+        policy_sub += (
+            " · same on documents"
+            if doc == status
+            else f" · documents: {doc.replace('_', ' ').title()}"
+        )
 
     risk = ctx.get("risk") or {}
     doc_basis = risk.get("documentary_basis") or {}
@@ -596,7 +607,7 @@ def summary_strip(
     score = ctx.get("risk_score")
     risk_sub = "Model score on the form figures"
     if divergence and divergence.get("doc_risk_category"):
-        risk_sub = f"On documents. Form figures: {tier.title()} " + (
+        risk_sub = f"On documents · form: {tier.title()} " + (
             f"{float(score):.1f}" if score is not None else "n/a"
         )
         tier = str(divergence["doc_risk_category"])
@@ -618,6 +629,7 @@ __all__ = [
     "CaseView",
     "RISK_BANDS",
     "bento_figures",
+    "summary_parts",
     "NextAction",
     "Permissions",
     "build_case_view",
@@ -747,6 +759,26 @@ def ai_summary_view(
         status,
         "No AI summary was recorded for this run. Re-run the evaluation to create one.",
     )
+
+
+def summary_parts(text: Optional[str]) -> Tuple[str, List[str]]:
+    """Split an AI case summary into a verdict and up to three points.
+
+    New summaries arrive as a verdict line plus '- ' points. Older ones are
+    plain sentences: the first becomes the verdict, the next three the points.
+    """
+    text = str(text or "").strip()
+    if not text:
+        return "", []
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    bullets = [ln.lstrip("-•* ").strip() for ln in lines if ln[:1] in "-•*"]
+    if bullets:
+        head = " ".join(ln for ln in lines if ln[:1] not in "-•*")
+        return head, bullets[:4]
+    sentences = [
+        s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z₹0-9])", text) if s.strip()
+    ]
+    return sentences[0], sentences[1:4]
 
 
 def eligibility_subtitle(
