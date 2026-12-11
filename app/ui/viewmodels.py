@@ -616,6 +616,8 @@ def summary_strip(
 
 __all__ = [
     "CaseView",
+    "RISK_BANDS",
+    "bento_figures",
     "NextAction",
     "Permissions",
     "build_case_view",
@@ -832,3 +834,80 @@ def applicant_facts(
             None,
         ),
     ]
+
+
+# Risk tier bands used by the scoring model (app/risk/scoring.py).
+RISK_BANDS: Tuple[Tuple[float, float, str], ...] = (
+    (0.0, 35.0, "Low"),
+    (35.0, 55.0, "Medium"),
+    (55.0, 72.0, "Borderline"),
+    (72.0, 100.0, "High"),
+)
+
+
+def _post_loan_cap() -> float:
+    try:
+        from app.eligibility.policy import EligibilityPolicy
+
+        return float(EligibilityPolicy.default_policy().max_post_loan_dti_ratio)
+    except Exception:  # pragma: no cover - policy module always present in repo
+        return 60.0
+
+
+def bento_figures(
+    record: Mapping[str, Any], ctx: Optional[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    """Numbers for the case bento: the post-loan FOIR tile and the
+    form-against-documents bars.
+
+    ``foir`` leads with the document figure when the documents give one, the
+    same rule as the other tiles. ``compare`` holds only fields whose
+    documents disagree with the form, each with both values and the change.
+    """
+    risk = (ctx or {}).get("risk") or {}
+    doc_values = (risk.get("documentary_basis") or {}).get("documentary_values") or {}
+    elig = (ctx or {}).get("eligibility") or {}
+    foir_form = _num(elig.get("post_loan_dti_ratio"))
+    foir_doc = _num(elig.get("documentary_post_loan_dti_ratio"))
+    cap = _post_loan_cap()
+    lead = foir_doc if foir_doc is not None else foir_form
+    foir: Optional[Dict[str, Any]] = None
+    if lead is not None:
+        foir = {
+            "value": lead,
+            "on_documents": foir_doc is not None,
+            "form": foir_form,
+            "cap": cap,
+            "over_cap": lead > cap,
+        }
+    labels = {
+        "monthly_income": "Monthly income",
+        "existing_emi": "Existing EMIs",
+        "bank_balance": "Bank balance",
+    }
+    compare: List[Dict[str, Any]] = []
+    for field_name, label in labels.items():
+        form = _num(record.get(field_name))
+        doc = _num(doc_values.get(field_name))
+        if form is None or doc is None or abs(form - doc) < 0.5:
+            continue
+        top = max(form, doc) or 1.0
+        if field_name == "existing_emi":
+            diff = doc - form
+            delta = ("+" if diff > 0 else "−") + format_amount(abs(diff))
+        else:
+            pct = (doc - form) / form * 100 if form else 0.0
+            delta = f"{pct:+.1f}%".replace("-", "−")
+        compare.append(
+            {
+                "label": label,
+                "form": form,
+                "doc": doc,
+                "form_text": format_amount(form),
+                "doc_text": format_amount(doc),
+                "form_pct": round(form / top * 100, 1),
+                "doc_pct": round(doc / top * 100, 1),
+                "delta": delta,
+            }
+        )
+    return {"foir": foir, "compare": compare}

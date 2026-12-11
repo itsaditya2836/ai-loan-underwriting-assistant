@@ -37,6 +37,7 @@ from app.ui.results_context import (  # noqa: F401  (re-exported, audit F-22)
 from app.ui.state import (
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.viewmodels import eligibility_subtitle, reason_code_label
 
 
@@ -58,7 +59,7 @@ def _render_workflow_hybrid_panel(
     sync_status = str(thread_state.get("legacy_sync_status") or "NOT_APPLICABLE")
     recoverable = bool(thread_state.get("legacy_sync_recoverable", False))
 
-    with st.container(border=True):
+    with tile():
         top_l, top_r = st.columns([3.0, 1.2], vertical_alignment="center")
         with top_l:
             render_section_heading(
@@ -355,7 +356,7 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
         if isinstance(item, dict) and item.get("conflict_id") == "CONFLICT-ELIG-DOC"
     ]
     documentary_messages = {item.get("description") for item in document_conflicts}
-    with st.container(border=True):
+    with tile():
         render_section_heading("Recorded findings")
         if ctx.get("summary") and ctx.get("source_mode") != "langgraph":
             st.write(ctx["summary"])

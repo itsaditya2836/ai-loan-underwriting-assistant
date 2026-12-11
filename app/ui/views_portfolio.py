@@ -71,6 +71,7 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.views_results import (
     workflow_execution_summary,
 )
@@ -624,7 +625,7 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
         ]
     )
 
-    with st.container(key="priority_tasks", border=True):
+    with tile(key="priority_tasks"):
         render_section_heading(
             "Needs attention",
             f"{len(priority_tasks)} open" if priority_tasks else "",
@@ -671,7 +672,7 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
     # ------------------------------------------------------------------
     # Recent Applications Table + Contextual Open
     # ------------------------------------------------------------------
-    with st.container(key="recent_applications", border=True):
+    with tile(key="recent_applications"):
         rec_head, rec_cta = st.columns([3.2, 1.1], vertical_alignment="center")
         with rec_head:
             render_section_heading(
@@ -1149,7 +1150,7 @@ def render_audit_history_view(*, embedded: bool = False) -> None:
             "Append-only record of AI evaluation runs and human review events.",
         )
 
-    with st.container(border=True):
+    with tile():
         view_mode = st.radio(
             "Audit Event Stream",
             options=["All Audit Events", "AI Underwriting Runs", "Human Review Events"],
@@ -1191,7 +1192,7 @@ def render_audit_history_view(*, embedded: bool = False) -> None:
     active_role = auth_user.role if auth_user is not None else None
 
     if view_mode in ("All Audit Events", "Human Review Events"):
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Human Review Events",
                 "Immutable append-only human decisions and transitions (HUMAN_REVIEW_EVENT)",
@@ -1367,7 +1368,7 @@ def render_audit_history_view(*, embedded: bool = False) -> None:
     if view_mode == "Human Review Events":
         return
 
-    with st.container(border=True):
+    with tile():
         render_section_heading(
             "AI Underwriting Pipeline Runs",
             "Append-only automated pipeline evaluations (UNDERWRITING_RUN)",
@@ -1737,7 +1738,7 @@ def render_portfolio_view(*, embedded: bool = False) -> None:
         trends = get_audit_daily_trends()
     left, right = st.columns([1.5, 1.0], gap="medium")
     with left:
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Decision Trend",
                 "Daily recorded outcomes. Use the audit trail to inspect supporting cases.",
@@ -1754,7 +1755,7 @@ def render_portfolio_view(*, embedded: bool = False) -> None:
                     "Run underwriting on submitted or synthetic cases to populate performance trends.",
                 )
     with right:
-        with st.container(border=True):
+        with tile():
             render_section_heading(
                 "Risk Distribution",
                 "Latest recorded risk categories across all audit runs.",
@@ -1765,7 +1766,7 @@ def render_portfolio_view(*, embedded: bool = False) -> None:
             )
             st.bar_chart(risk_df, height=265)
 
-    with st.container(border=True):
+    with tile():
         render_section_heading(
             "Operational Exceptions",
             "Cases requiring a supervisor view because of pipeline or evidence conditions.",

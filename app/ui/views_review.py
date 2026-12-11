@@ -72,6 +72,7 @@ from app.ui.state import (
     queue_existing_applicant_for_intake,
     store_workflow_snapshot,
 )
+from app.ui.theme import tile
 from app.ui.viewmodels import reason_headline
 from app.ui.views_results import (
     _context_from_workflow_state,
@@ -243,7 +244,7 @@ def _render_review_receipt() -> None:
     receipt = st.session_state.get(STATE_LAST_REVIEW_RECEIPT)
     if not receipt:
         return
-    with st.container(border=True):
+    with tile():
         st.success(
             f"Recorded human review event **`{receipt.get('review_id', 'REV')}`** for `{receipt.get('application_id', '')}` — "
             f"Action: `{receipt.get('action', '')}` | Review Status: **`{receipt.get('new_review_status', '')}`** "
@@ -471,7 +472,7 @@ def render_underwriter_review_queue_view() -> None:
             )
         ]
         if unsynced_threads:
-            with st.container(border=True):
+            with tile():
                 render_alert_box(
                     f"Workflow Sync / Recovery Notice ({len(unsynced_threads)} Thread(s))",
                     "One or more persistent LangGraph workflows require sync recovery or review reconciliation before appearing in the standard queue.",
@@ -649,7 +650,7 @@ def render_underwriter_review_queue_view() -> None:
         )
         return
 
-    with st.container(border=True):
+    with tile():
         render_section_heading(
             "Queue",
             f"{len(filtered_items)} case(s) matching queue view",
@@ -892,7 +893,7 @@ def render_underwriter_review_queue_view() -> None:
     if api_mode and thread_state is not None:
         t_meta = thread_state.get("thread") or {}
         t_sum = thread_state.get("state_summary") or {}
-        with st.container(border=True):
+        with tile():
             wf_c1, wf_c2 = st.columns([3.0, 1.1], vertical_alignment="center")
             with wf_c1:
                 parent_note = (
@@ -1517,7 +1518,7 @@ def _render_additional_info_followup_box(
     latest = case_summary.get("latest_review") or {}
     cur_status = case_summary["human_review_status"]
 
-    with st.container(border=True):
+    with tile():
         render_section_heading("Follow-Up / Return Case to Pending Queue")
 
         if latest.get("additional_info_request"):
@@ -1669,7 +1670,7 @@ def _render_human_decision_form(
         ReviewStatus.REJECTED.value,
     }
 
-    with st.container(border=True):
+    with tile():
         render_section_heading(
             "Record Human Decision",
             "Consequential underwriting actions require explicit confirmation and preserve AI records intact",
