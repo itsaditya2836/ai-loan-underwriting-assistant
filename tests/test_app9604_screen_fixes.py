@@ -130,7 +130,16 @@ def test_ai_summary_view_explains_every_missing_summary():
         assert text is None and phrase in caption
 
 
-def test_decision_agent_keeps_the_full_ai_summary_in_state():
+def test_decision_agent_keeps_the_full_ai_summary_in_state(
+    tmp_path, monkeypatch, request
+):
+    # A fresh database, so the LLM budget left in a local dev database cannot
+    # withhold the mocked call.
+    from config.settings import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'budget.db'}")
+    get_settings.cache_clear()
+    request.addfinalizer(get_settings.cache_clear)
     app = _sample_applicant(
         income=15000.0,
         emi=8000.0,
