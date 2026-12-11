@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from typing import Any, Dict, List, Optional
 
 import streamlit as st
@@ -38,7 +39,12 @@ from app.ui.state import (
     store_workflow_snapshot,
 )
 from app.ui.theme import tile
-from app.ui.viewmodels import eligibility_subtitle, reason_code_label
+from app.ui.viewmodels import (
+    credited_positive_factors,
+    eligibility_subtitle,
+    group_findings,
+    reason_code_label,
+)
 
 
 def _render_workflow_hybrid_panel(
@@ -306,6 +312,17 @@ def _render_workflow_hybrid_panel(
                 )
 
 
+def _doc_risk_note(ctx: Dict[str, Any]) -> str:
+    """The document-figure score, when the documents change the risk tier."""
+    doc = (ctx.get("risk") or {}).get("documentary_basis") or {}
+    if not doc.get("tier_worse"):
+        return ""
+    return (
+        f" on the form · {doc.get('risk_category')} "
+        f"{float(doc.get('risk_score') or 0):.1f} on the documents"
+    )
+
+
 def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
     """Render the supporting metrics and recorded reasoning on demand."""
     score_str = format_risk_score_display(ctx.get("risk_score"))
@@ -331,7 +348,11 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
                 ctx["eligibility_status"],
                 eligibility_subtitle(ctx.get("eligibility"), profile_only),
             ),
-            ("Risk Assessment", ctx["risk_category"], f"Score: {score_str}"),
+            (
+                "Risk Assessment",
+                ctx["risk_category"],
+                f"Score: {score_str}" + _doc_risk_note(ctx),
+            ),
             (
                 "Fraud / Anomaly",
                 fraud_disp.split(" ")[0],
@@ -367,33 +388,50 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
             if msg not in documentary_messages
         ]
         if review_reasons:
-            st.markdown("**Why Human Review Is Required**")
-            for msg in review_reasons:
-                st.warning(msg)
-
-        if ctx.get("reasons"):
-            st.markdown("**Primary Reason Codes**")
-            render_banking_table(
-                headers=["Code", "Category", "Severity", "Source", "Summary"],
-                rows=[
-                    [
-                        reason_code_label(r.get("code", ""), r.get("description")),
-                        str(r.get("category", "")),
-                        str(r.get("severity", "")),
-                        str(r.get("source_agent", "")),
-                        (
-                            "See documentary safeguard below."
-                            if r.get("description") in documentary_messages
-                            else str(r.get("description", ""))
-                        ),
-                    ]
-                    for r in ctx["reasons"]
-                ],
-                pill_columns={2},
+            groups = group_findings(review_reasons)
+            st.markdown(
+                '<div class="bank-sub">Why human review is required. '
+                "Open a group for the full findings.</div>"
+                + "".join(
+                    '<details class="bank-finding"><summary>'
+                    f'<span class="bank-finding-title">{html.escape(g["title"])}</span>'
+                    f'<span class="bank-finding-count">{len(g["items"])}</span>'
+                    f'<span class="bank-finding-sum">{html.escape(g["summary"])}</span>'
+                    '</summary><ul class="bank-finding-list">'
+                    + "".join(f"<li>{html.escape(i)}</li>" for i in g["items"])
+                    + "</ul></details>"
+                    for g in groups
+                ),
+                unsafe_allow_html=True,
             )
 
+        if ctx.get("reasons"):
+            with st.expander(f"Reason codes ({len(ctx['reasons'])})"):
+                render_banking_table(
+                    headers=["Code", "Category", "Severity", "Source", "Summary"],
+                    rows=[
+                        [
+                            reason_code_label(r.get("code", ""), r.get("description")),
+                            str(r.get("category", "")),
+                            str(r.get("severity", "")),
+                            str(r.get("source_agent", "")),
+                            (
+                                "See documentary safeguard below."
+                                if r.get("description") in documentary_messages
+                                else str(r.get("description", ""))
+                            ),
+                        ]
+                        for r in ctx["reasons"]
+                    ],
+                    pill_columns={2},
+                )
+
+        st.markdown(
+            '<div class="bank-card-title" style="margin-top:14px">Factors</div>',
+            unsafe_allow_html=True,
+        )
         render_factor_cards(
-            positive_factors=ctx.get("positive_factors") or [],
+            positive_factors=credited_positive_factors(ctx),
             negative_factors=[
                 msg
                 for msg in ctx.get("negative_factors") or []
