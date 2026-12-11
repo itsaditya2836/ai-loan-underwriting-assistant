@@ -1,94 +1,164 @@
 # AI Loan Underwriting Assistant
 
-A local engineering prototype for loan underwriting decision support. It combines PDF extraction and OCR, deterministic financial and policy checks, a Random Forest risk estimate, and an authenticated human-review workflow. All demonstrated applicants and documents are synthetic.
+Decision support for loan underwriters. The assistant reads an applicant's PDF dossier, checks the declared figures against the documents, runs policy, fraud and credit-risk analysis through a LangGraph multi-agent workflow, and hands every case to a human underwriter, who makes and records the decision.
 
-## Problem and objectives
+It is an engineering prototype built as an AIML mini project. Every applicant, document and account in it is synthetic.
 
-Underwriters need to compare declared information with heterogeneous documents, handle incomplete or contradictory evidence, and explain how a recommendation or human decision was reached. This project brings those steps into one case workflow. Its objectives are to reproduce financial calculations, trace evidence to source documents, separate model advice from authoritative results, and record review decisions with attributed ownership.
+![Case summary for synthetic applicant APP9605: manual review recommended, credit risk gauge at 51.3 on the documents, policy checks eligible, post-loan FOIR 54.3% against a 60% cap](landing/assets/screens/case.webp)
 
-- **Document intelligence** classifies PDFs, uses native text or local OCR, tracks evidence, and verifies committed content before processing.
-- **Underwriting analysis** calculates EMI and DTI, compares declared and documentary income, applies eligibility rules, identifies anomaly indicators, and estimates a synthetic risk class.
-- **Case governance** enforces authenticated roles, application ownership and Maker-Checker separation, with audited supplementary processing and conflict reconciliation.
-- **Optional advice** uses six structured-output specialist integrations. Gemini and Groq are disabled by default.
+## What it does
 
-## Architecture and technology
+| Stage | What happens | Where |
+| --- | --- | --- |
+| Intake | A loan officer enters the declared profile and uploads the PDFs. Each file is hashed at upload and verified again before processing. | `app/ui/`, `app/api/` |
+| Document intelligence | PDFs are classified (application, identity proof, salary slip, income statement, bank statement) and read with PyMuPDF, or with Tesseract OCR for scans. Producer, dates and re-save layers are kept as forensic indicators. | `app/document_processing/` |
+| Verification | Declared income, EMIs and balances are compared with what the documents show, with tolerances. Mismatches become tracked discrepancies. | `app/agents/verification_agent.py` |
+| Fraud and anomaly | Rule-based anomaly flags (for example `ANOM-INC-001`, `FIN-001`). HIGH and MEDIUM flags block automatic approval. | `app/fraud/`, `app/agents/fraud_agent.py` |
+| Financial analysis | EMI, debt-to-income and post-loan FOIR on both the declared and the documentary figures. | `app/agents/financial_agent.py` |
+| Policy | 12 eligibility rules, evaluated on both bases. | `app/eligibility/` |
+| Credit risk | A Random Forest (`risk_model_rf_v2`) over a fixed 15-feature contract. Its SHA-256 is checked before it loads. | `app/risk/`, `models/` |
+| Recommendation | Eligibility, evidence, risk and flags combine into APPROVE, REJECT or MANUAL_REVIEW, with reason codes. It is advisory. | `app/decision/` |
+| Human review | The workflow pauses for an underwriter. Maker-Checker separation stops the submitter from deciding their own case. Every action is attributed and audited. | `app/review/`, `app/orchestration/` |
 
-The connected Streamlit workbench calls FastAPI. The API authenticates users with JWTs, applies RBAC and ownership checks, and invokes a LangGraph workflow with Pydantic case state. Local services process documents and own policy calculations. The random forest runs in scikit-learn. SQLite stores application, review, audit, manifest and budget data. LangGraph uses a separate checkpoint database in the demo. PyMuPDF handles PDFs and Tesseract handles OCR. Alembic manages application migrations. [System architecture and nine technical diagrams](docs/architecture/PROJECT_ARCHITECTURE.md)
+### The workflow
 
-| Role | Responsibility |
+The Central Orchestrator is deterministic and makes no LLM calls. It runs this LangGraph `StateGraph`, checkpointing each step so a case can pause for review and resume:
+
+```
+initialize_case → document_intake → supplementary_intake → extraction_evaluation
+  → verification ┐
+  → fraud_investigation ├→ specialist_join → credit_risk → underwriting_decision
+  → financial_analysis ┘
+  → human_review_interrupt → post_review_verification → finalize_workflow
+```
+
+Six specialists are hybrid: rules and models decide, and an optional LLM adds a bounded, labelled interpretation. LLM text can never change a score, a rule result or the recommendation.
+
+| Agent | Role |
 | --- | --- |
-| Central Orchestrator | Deterministically initializes the case, pins routes, executes graph edges and manages checkpoints and review. It makes no LLM requests. |
-| Extraction Evaluation | Evaluates extraction quality, missing fields, ambiguity and evidence gaps. |
-| Verification | Compares declared and documentary evidence and tracks discrepancies and verification status. |
-| Fraud Investigation | Applies anomaly rules and produces investigative indicators and follow-up. |
-| Financial Analysis | Computes obligations, EMI, declared DTI and documentary income stress. |
-| Credit Risk Assessment | Enforces the feature contract and returns a local model score and class. |
-| Underwriting Decision | Synthesizes eligibility, evidence, risk and anomaly results into a reviewable recommendation. |
+| Central Orchestrator | Initializes the case, pins routes, executes graph edges, manages checkpoints and the review interrupt. |
+| Extraction Evaluation | Scores extraction quality, missing fields, ambiguity and evidence gaps. |
+| Verification | Compares declared and documentary evidence and tracks discrepancies. |
+| Fraud Investigation | Applies anomaly rules and proposes follow-up questions. |
+| Financial Analysis | Computes obligations, EMI, DTI and documentary income stress. |
+| Credit Risk Assessment | Enforces the feature contract and returns the model score and class. |
+| Underwriting Decision | Synthesizes everything into a reviewable recommendation and an AI case summary. |
 
-The last six are hybrid specialists. Their optional LLM responses provide bounded, unverified interpretation. Human decisions and loan execution authority are distinct from automated results. [Advisory boundaries](docs/PROVIDER_ARCHITECTURE.md) · [Security and limits](docs/SECURITY_AND_LIMITATIONS.md)
+LLM advice goes through a provider manager (Groq `openai/gpt-oss-20b`, Gemini `gemini-3.1-flash-lite`) with per-case budgets. Both providers are off by default, and the whole system runs offline. [Provider architecture](docs/PROVIDER_ARCHITECTURE.md) · [System architecture and diagrams](docs/architecture/PROJECT_ARCHITECTURE.md)
 
-| Area | Location |
-| --- | --- |
-| Streamlit and connected client | `app/main.py`, `app/ui/` |
-| FastAPI, authorization and JWT | `app/api/`, `app/auth/` |
-| Workflow, shared state and agents | `app/orchestration/`, `app/schemas/`, `app/agents/` |
-| PDFs, OCR and dossier verification | `app/document_processing/` |
-| Policy, anomaly and model logic | `app/eligibility/`, `app/decision/`, `app/fraud/`, `app/risk/` |
-| Storage and schema history | `app/database/`, `alembic/` |
-| Providers, tests and demo | `app/llm/`, `tests/`, `scripts/` |
-| Synthetic data and reviewed model files | `data/synthetic_data/`, `models/` |
+## Screens
 
-## Install and start an offline demo
+Opening the workbench shows the project landing page first. **Launch application** opens the sign-in card. Four roles sign in: `LOAN_OFFICER`, `UNDERWRITER`, `SUPERVISOR` and `ADMINISTRATOR`, and each sees only the pages its permissions allow.
 
-Python **3.14.6** is the verified environment. Install Tesseract for scanned-PDF OCR and make its executable available locally. The trained risk model is versioned in `models/`, and its SHA-256 is checked against `models/risk_model_metadata.json` before it loads. From the repository root:
+| Dashboard | Documents | Analysis |
+| --- | --- | --- |
+| ![Dashboard](landing/assets/screens/overview.webp) | ![Documents](landing/assets/screens/documents.webp) | ![Analysis](landing/assets/screens/analysis.webp) |
+| **Applicant intake** | **Review queue** | **Workflow and audit** |
+| ![Intake](landing/assets/screens/intake.webp) | ![Review queue](landing/assets/screens/review.webp) | ![Workflow and audit](landing/assets/screens/audit.webp) |
+
+## Run it
+
+Python 3.11 or newer is required. 3.14.6 is the verified version. Install [Tesseract](https://github.com/tesseract-ocr/tesseract) for scanned PDFs; without it, native-text PDFs still work and the OCR tests are skipped.
 
 ```sh
 python3.14 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+```
+
+### Offline demo (recommended)
+
+The demo launcher creates a private workspace with its own database, checkpoint store, document store, accounts and JWT secret. It does not read your `.env` and needs no provider keys.
+
+```sh
 DEMO_DIR=$(.venv/bin/python scripts/synthetic_demo.py init)
 printf '%s\n' "$DEMO_DIR"
 ```
 
-The initializer provisions a private temporary workspace, generated local accounts, a verified model copy, and a fresh application database at `0008_conflict_reconciliation`. It selects a separate checkpoint path, an empty document store and a connected API URL. It neither uses the repository’s `.env` nor requires provider credentials. In separate terminals from the repository root, set `DEMO_DIR` to the printed path and start the respective services.
+In two terminals, with `DEMO_DIR` set to the printed path:
 
 ```sh
 .venv/bin/python scripts/synthetic_demo.py backend "$DEMO_DIR"
+```
+
+```sh
 .venv/bin/python scripts/synthetic_demo.py frontend "$DEMO_DIR"
 ```
 
-Open [the local workbench](http://127.0.0.1:18782). The generated password file is `$DEMO_DIR/demo-passwords.json`. Sign in as `demo_officer` to submit a case and as `demo_underwriter` to review it. The API health endpoint is `http://127.0.0.1:18781/api/v1/health`. In an unused workspace, `.venv/bin/python scripts/synthetic_demo.py cases "$DEMO_DIR"` runs the three cases against the live localhost services, and `.venv/bin/python scripts/synthetic_demo.py verify "$DEMO_DIR"` checks the migrated database and populated checkpoint store. Stop both services with Ctrl+C. [Manual and scripted demo instructions](docs/demo/FINAL_DEMO_RUNBOOK.md)
+Open http://127.0.0.1:18782. Passwords for the generated accounts are in `$DEMO_DIR/demo-passwords.json`. Sign in as `demo_officer` to submit a case and as `demo_underwriter` to review it. The API health check is http://127.0.0.1:18781/api/v1/health.
 
-| Settings group | Configuration |
+`synthetic_demo.py cases "$DEMO_DIR"` runs three synthetic cases (complete, discrepant, incomplete) against the live services, and `synthetic_demo.py verify "$DEMO_DIR"` checks the migrated database and checkpoint store. Use `--api-port` (all commands) and `--ui-port` (frontend) if the default ports are taken. [Demo runbook](docs/demo/FINAL_DEMO_RUNBOOK.md)
+
+### Against your own settings
+
+Copy `.env.example` to `.env` and adjust it, then apply migrations, create local accounts and start both services:
+
+```sh
+.venv/bin/alembic upgrade head
+```
+
+```sh
+ALLOW_DEMO_SEED=true DEMO_ADMIN_PASSWORD='…' DEMO_OFFICER_PASSWORD='…' \
+DEMO_UNDERWRITER_PASSWORD='…' DEMO_SUPERVISOR_PASSWORD='…' \
+.venv/bin/python scripts/seed_demo_users.py --confirm-local-demo
+```
+
+```sh
+.venv/bin/uvicorn app.api.main:app --port 8001
+```
+
+```sh
+API_BASE_URL=http://127.0.0.1:8001 .venv/bin/streamlit run app/main.py --server.port 8502
+```
+
+The API also serves the landing page on its own at http://127.0.0.1:8001/ (it redirects to `/landing/`).
+
+### Configuration
+
+| Setting | Purpose |
 | --- | --- |
-| Storage | `DATABASE_URL`, `LANGGRAPH_CHECKPOINT_DB_PATH` and `DOCUMENTS_BASE_DIR` point to isolated data. |
-| Connected session | `API_BASE_URL`, `STREAMLIT_AUTH_REQUIRED` and a workspace-specific `JWT_SECRET_KEY` are set by the launcher. |
-| Provider routing | `DEFAULT_LLM_PROVIDER=gemini` designates the default. `GEMINI_ENABLED` and `GROQ_ENABLED` default to false. `LLM_PROVIDER_PROFILE` can select Gemini-only, Groq-only or mixed. |
+| `DATABASE_URL`, `LANGGRAPH_CHECKPOINT_DB_PATH`, `DOCUMENTS_BASE_DIR` | Where cases, checkpoints and uploaded PDFs are stored. |
+| `API_BASE_URL`, `STREAMLIT_AUTH_REQUIRED`, `JWT_SECRET_KEY` | Connect the workbench to the API and require sign-in. |
+| `STREAMLIT_LANDING_FIRST` | Show the landing page before sign-in (default `true`). |
+| `WORKBENCH_URL` | Where the landing page served by the API sends **Launch application**. |
+| `GEMINI_ENABLED`, `GROQ_ENABLED`, `LLM_PROVIDER_PROFILE`, `DEFAULT_LLM_PROVIDER` | Optional LLM advice. Off by default. |
 
-For port conflicts, set the same `--api-port` on the backend, frontend and case commands. Change `--ui-port` separately. If Streamlit cannot connect, check the API health endpoint and matching ports. If a demo ID already exists, start a fresh workspace. A document integrity error calls for restoring verified evidence or authorized reconciliation.
+`.env.example` lists every setting with its default. Live provider runs are experimental; see [provider validation history](docs/PROVIDER_ARCHITECTURE.md#historical-supervised-synthetic-results).
 
-Existing databases and old dossiers require a separately authorized backup, migration and provenance review. [Migration and historical dossier procedure](docs/SECURITY_AND_LIMITATIONS.md#migration-and-historical-enrollment)
+## Testing
 
-The optional synthetic Gemini demonstration requires separate authorization. Use the runbook’s `--authorized-gemini-slot` command with one locally configured credential. It selects `gemini_only` and `gemini-3.1-flash-lite`, uses application budgets and disables retries and provider fallback. Groq-only and mixed have failed historical end-to-end live acceptance and remain experimental. [Provider validation history](docs/PROVIDER_ARCHITECTURE.md#historical-supervised-synthetic-results)
+```sh
+GEMINI_ENABLED=false GROQ_ENABLED=false LLM_FALLBACK_ENABLED=false .venv/bin/pytest -q
+```
 
-## Verified results and boundaries
+The offline suite needs no network or keys. CI (`.github/workflows/ci.yml`) runs ruff, black, the model hash check, the Alembic and runtime schema parity check, and the offline suite. Current counts, model metrics and schema state are generated into [docs/STATUS.md](docs/STATUS.md) by `python scripts/project_status.py --run`.
 
-| Evidence | Result |
+Evaluation scripts in `scripts/` measure extraction, eligibility, anomaly detection, the risk model, decisions and the end-to-end workflow on synthetic data. [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Model benchmark](docs/reports/model_evaluation/BENCHMARK.md)
+
+## Limits
+
+- All data is synthetic. Risk labels are generator categories, not observed defaults, so model metrics do not predict real-world performance.
+- The credit score is self-declared; no bureau is queried.
+- LLM output is unverified interpretation and is labelled that way in the workbench.
+- The AI never approves or rejects a loan. Processing real applicants, or running unattended, is out of scope.
+
+[Security and limitations](docs/SECURITY_AND_LIMITATIONS.md)
+
+## Repository
+
+| Path | Contents |
 | --- | --- |
-| Current figures | Test counts, model metrics, schema parity and screenshot freshness live in one generated, dated page: [docs/STATUS.md](docs/STATUS.md) (`python scripts/project_status.py --run`). GitHub Actions (`.github/workflows/ci.yml`) runs ruff, black, the model hash check, the schema parity check and the offline suite. Without Tesseract, real-OCR tests are skipped instead of failing. |
-| Synthetic demos | Complete, discrepant and incomplete cases completed through localhost with zero provider requests. The material income case moved from 19.27% declared DTI to 36.39% stressed DTI before authorized reconciliation. |
-| Synthetic model evaluation | The 20-row held-out figure is too small to rank models. Repeated cross-validation with baselines and 95% confidence intervals on the v1 data and on a 3,000-row fresh synthetic cohort is in the [model benchmark](docs/reports/model_evaluation/BENCHMARK.md). Labels are generator categories, not observed defaults. |
-| Visual acceptance | Open. Committed screenshots predate the current interface; [docs/STATUS.md](docs/STATUS.md) reports whether they are stale. |
+| `app/api/`, `app/auth/` | FastAPI routes, JWT sign-in with refresh rotation, RBAC and ownership checks |
+| `app/orchestration/`, `app/agents/`, `app/schemas/` | LangGraph workflow, agents and the Pydantic case state |
+| `app/document_processing/` | PDF classification, text extraction, OCR and dossier integrity |
+| `app/eligibility/`, `app/fraud/`, `app/risk/`, `app/decision/` | Policy rules, anomaly rules, risk model and recommendation logic |
+| `app/review/`, `app/database/`, `alembic/` | Human review, storage and the 8 schema migrations |
+| `app/llm/` | Provider manager, prompts, budgets and grounding checks |
+| `app/main.py`, `app/ui/` | Streamlit workbench |
+| `landing/` | Landing page (plain HTML, CSS and JavaScript) — [details](landing/README.md) |
+| `config/` | Settings |
+| `scripts/` | Demo launcher, evaluation, training and maintenance |
+| `tests/` | Offline regression suite |
+| `data/`, `models/`, `test-applicants/` | Synthetic data, the versioned risk model and test dossiers |
+| `docs/` | Architecture, methodology, reports and academic material |
 
-The project implements atomic refresh rotation, replay revocation, Maker-Checker authorization, durable upload recovery and verified document snapshots. The test and model results apply to the recorded synthetic conditions. Unattended operation and real applicant processing remain NO-GO. [Testing commands, metrics and case outcomes](docs/TESTING_AND_EVALUATION.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Limits and safeguards](docs/SECURITY_AND_LIMITATIONS.md)
-
-The Phase 5 report records the final offline test results, database checks and remaining acceptance scope. [Phase 5 verification](docs/reports/phase-5/phase5_exhaustive_verification_and_remediation_report.md)
-
-[Academic report foundation](docs/academic/PROJECT_REPORT_OUTLINE.md) · [Phase 4A acceptance](docs/reports/phase-4/phase4a_final_application_acceptance_report.md) · [Phase 4B documentation verification](docs/reports/phase-4/phase4b_documentation_completion_report.md) · [Historical implementation reports](docs/stages/README.md)
-
-## Repository map
-
-- `app/` contains the FastAPI backend, connected Streamlit workbench and underwriting logic. `frontend/` contains the historical UI shell.
-- `config/` and `alembic/` contain runtime settings and application migrations.
-- `scripts/` contains demo, validation, training and maintenance commands. `tests/` contains the offline regression suite.
-- `data/` and `models/` contain synthetic fixtures and the local risk model.
-- [Stage documentation](docs/stages/README.md), [implementation reports](docs/reports/README.md) and [quality assurance](docs/quality_assurance/PROGRESS.md) are indexed under `docs/`.
+[Academic report outline](docs/academic/PROJECT_REPORT_OUTLINE.md) · [Phase reports](docs/reports/README.md) · [Stage history](docs/stages/README.md) · [Quality assurance](docs/quality_assurance/PROGRESS.md)
