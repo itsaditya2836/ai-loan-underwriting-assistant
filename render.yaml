@@ -1,0 +1,29 @@
+# Render Blueprint for the public demo (see docs/DEPLOYMENT.md).
+# One free Docker web service: Streamlit workbench on Render's $PORT with the
+# FastAPI backend inside the same container. Free instances have 0.1 CPU and
+# 512 MB, sleep after 15 minutes without visitors and lose their disk when they
+# do, so every wake-up starts from freshly seeded demo data.
+services:
+  - type: web
+    name: loan-underwriting-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    # Deploy a push to main only after its CI checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # Optional: set it to get a demo_admin login for yourself; leave it empty otherwise.
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false
+      # LLM keys stay unused: GEMINI_ENABLED and GROQ_ENABLED are false in the image.
+      # Leave both empty for a public demo (anyone could spend the free quota).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
