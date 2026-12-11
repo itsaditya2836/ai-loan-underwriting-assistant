@@ -45,6 +45,15 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "hero_text": "#FAFAFA",
         "hero_muted": "#A1A1AA",
         "hero_chip": "#262626",
+        # Case hero tinted by the AI recommendation: a soft shade of the
+        # verdict card's own hue, dark text on top.
+        "hero_tone_success": "#ECFCCB",
+        "hero_tone_warning": "#FFEDD5",
+        "hero_tone_danger": "#FEE2E2",
+        "hero_tone_neutral": "#F4F4F5",
+        "hero_tone_text": "#111111",
+        "hero_tone_muted": "#57534E",
+        "hero_tone_chip": "rgba(255,255,255,0.75)",
         "teal": "#0E7490",
         "teal_soft": "#ECFEFF",
         "amber": "#C2410C",
@@ -98,6 +107,13 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "hero_text": "#FAFAFA",
         "hero_muted": "#A1A1AA",
         "hero_chip": "#2E2E33",
+        "hero_tone_success": "#1E2B12",
+        "hero_tone_warning": "#3A2413",
+        "hero_tone_danger": "#3B1718",
+        "hero_tone_neutral": "#1F1F22",
+        "hero_tone_text": "#FAFAFA",
+        "hero_tone_muted": "#D4D4D8",
+        "hero_tone_chip": "rgba(255,255,255,0.10)",
         "teal": "#5EEAD4",
         "teal_soft": "#0F2E2B",
         "amber": "#FDBA74",
@@ -169,6 +185,13 @@ def _variables(t: Dict[str, str]) -> str:
         "hero_text": "hero-text",
         "hero_muted": "hero-muted",
         "hero_chip": "hero-chip",
+        "hero_tone_success": "hero-tone-success",
+        "hero_tone_warning": "hero-tone-warning",
+        "hero_tone_danger": "hero-tone-danger",
+        "hero_tone_neutral": "hero-tone-neutral",
+        "hero_tone_text": "hero-tone-text",
+        "hero_tone_muted": "hero-tone-muted",
+        "hero_tone_chip": "hero-tone-chip",
         "input_bg": "input-bg",
         "grid_filter": "grid-filter",
     }
@@ -200,8 +223,11 @@ hr { border-color: var(--bank-border) !important; }
 [data-testid="stSidebar"] {
   background: var(--bank-surface) !important;
   border-right: 1px solid var(--bank-border);
-  min-width: 248px !important; max-width: 248px !important;
 }
+/* Fixed width only while open. A min-width on the collapsed sidebar kept
+   its 248px in the layout, so collapsing left an empty column. */
+[data-testid="stSidebar"][aria-expanded="true"] { min-width: 248px !important; max-width: 248px !important; }
+[data-testid="stSidebar"][aria-expanded="false"] { min-width: 0 !important; max-width: 0 !important; width: 0 !important; overflow: hidden; }
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding-top: 0.25rem; }
 [data-testid="stSidebar"] * { color: var(--bank-text-secondary); }
 [data-testid="stSidebar"] [data-testid="stRadio"] > div[role="radiogroup"] { gap: 2px; }
@@ -601,7 +627,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
    every row (14px, the pill text inset), account block set apart. */
 [data-testid="stSidebarHeader"] { height: 2.5rem !important; min-height: 0 !important; padding-top: 0.5rem !important; padding-bottom: 0 !important; }
 [data-testid="stSidebarUserContent"] { padding-top: 0 !important; }
-[data-testid="stSidebar"] .bank-brand { padding: 0 14px 18px; }
+[data-testid="stSidebar"] .bank-brand { padding: 0 0 18px 14px; }
 [data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div[role="radiogroup"] { width: 100%; }
 [data-testid="stSidebar"] label[data-testid="stRadioOption"] { width: 100% !important; box-sizing: border-box; margin: 1px 0 !important; }
 [data-testid="stSidebar"] label[data-testid="stRadioOption"] p { font-weight: 550; }
@@ -612,6 +638,15 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 [data-testid="stSidebar"] .stButton { padding-left: 14px; }
 [data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] { min-height: 0; }
 [data-testid="stSidebar"] [data-testid="stCheckbox"] { padding-left: 14px; }
+[data-testid="stSidebar"] .bank-brand { gap: 10px; min-width: 0; }
+[data-testid="stSidebar"] .bank-brand > div { min-width: 0; }
+[data-testid="stSidebar"] .bank-brand-name, [data-testid="stSidebar"] .bank-brand-sub,
+[data-testid="stSidebar"] .bank-account-name, [data-testid="stSidebar"] .bank-account-role {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-testid="stSidebar"] .bank-brand-name { font-size: 0.92rem; }
+[data-testid="stSidebar"] .bank-brand-sub { font-size: 0.7rem; line-height: 1.3; white-space: normal; }
+[data-testid="stSidebar"] .bank-brand-mark, [data-testid="stSidebar"] .bank-avatar { flex: none; width: 32px; height: 32px; }
+[data-testid="stSidebar"] .bank-account > div { min-width: 0; }
 
 /* Buttons: 12px radius, black primary (lime in dark). */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button,
@@ -663,6 +698,12 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 /* Case bento */
 .bento-hero { background: var(--bank-hero-bg); color: var(--bank-hero-text); border-radius: var(--bank-r-xl); padding: 22px; display: flex; flex-direction: column; gap: 14px; min-height: 300px; box-sizing: border-box; }
 .bento-hero * { color: inherit; }
+.bento-hero[class*="tone-"] { --bank-hero-text: var(--bank-hero-tone-text); --bank-hero-muted: var(--bank-hero-tone-muted); --bank-hero-chip: var(--bank-hero-tone-chip); }
+.bento-hero.tone-success { --bank-hero-bg: var(--bank-hero-tone-success); }
+.bento-hero.tone-warning { --bank-hero-bg: var(--bank-hero-tone-warning); }
+.bento-hero.tone-danger { --bank-hero-bg: var(--bank-hero-tone-danger); }
+.bento-hero.tone-info, .bento-hero.tone-neutral { --bank-hero-bg: var(--bank-hero-tone-neutral); }
+.bento-hero[class*="tone-"] .bento-avatar { background: var(--bank-surface); color: var(--bank-text) !important; }
 .bento-hero-top { display: flex; align-items: center; gap: 12px; }
 .bento-avatar { width: 50px; height: 50px; border-radius: 16px; background: var(--bank-peach); color: #111 !important; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.05rem; flex: none; }
 .bento-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; }
@@ -674,6 +715,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-rec.warning { background: #FDBA74; }
 .bento-rec.danger { background: #FCA5A5; }
 .bento-rec.success { background: #D9F99D; }
+.bento-hero.tone-success .bento-rec.success { background: #BEF264; }
 .bento-rec.info, .bento-rec.neutral { background: #E4E4E7; }
 .bento-rec-label { font-size: 0.74rem; font-weight: 650; opacity: 0.8; }
 .bento-rec-value { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }

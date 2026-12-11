@@ -512,7 +512,7 @@ def _hero_html(view: CaseView) -> str:
         else ""
     )
     return (
-        '<div class="bento-hero">'
+        f'<div class="bento-hero tone-{_esc(rec_tone or "neutral")}">'
         '<div class="bento-hero-top">'
         f'<div class="bento-avatar" aria-hidden="true">{_esc(_initials(view.applicant_name))}</div>'
         f'<div><div class="bento-name" role="heading" aria-level="1">{_esc(view.applicant_name)}</div>'

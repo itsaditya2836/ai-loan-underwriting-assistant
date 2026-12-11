@@ -97,3 +97,18 @@ def test_bento_rows_and_sidebar_css():
         ".factor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)"
         in css
     )
+
+
+def test_collapsed_sidebar_takes_no_width_and_hero_follows_the_verdict():
+    from app.ui.theme import _STYLESHEET as css
+    from app.ui.theme import THEME_PALETTES
+
+    assert (
+        '[data-testid="stSidebar"][aria-expanded="false"] { min-width: 0 !important'
+        in css
+    )
+    assert "min-width: 248px !important; max-width: 248px !important;\n}" not in css
+    for tone in ("success", "warning", "danger", "neutral"):
+        assert f".bento-hero.tone-{tone}" in css or tone == "neutral"
+        for pal in THEME_PALETTES.values():
+            assert pal[f"hero_tone_{tone}"]
