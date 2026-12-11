@@ -39,13 +39,13 @@ while true; do
   echo "[start] fresh demo data in ${DATA_DIR}"
   rm -rf "${DATA_DIR}"
   mkdir -p "${DOCUMENTS_BASE_DIR}"
-  python deploy/seed_demo.py users || echo "[start] user seeding failed"
+  # Accounts and cases are seeded before the servers start, so only one
+  # Python process holds the libraries at a time (512 MB).
+  python deploy/seed_demo.py all || echo "[start] seeding failed"
 
   python deploy/serve.py &
   app=$!
-  python deploy/seed_demo.py cases &
-  seeder=$!
-  pids=("$app" "$seeder")
+  pids=("$app")
 
   if [ "${RESET_HOURS}" -gt 0 ] 2>/dev/null; then
     sleep "$((RESET_HOURS * 3600))" &
