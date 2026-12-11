@@ -595,44 +595,70 @@ def format_fraud_status_display(fraud_status: Optional[str]) -> str:
     return str(fraud_status).upper()
 
 
+def factor_grid_html(
+    positive_factors: List[str],
+    negative_factors: List[str],
+    blocking_factors: List[str],
+) -> str:
+    """Supporting and adverse factors in aligned pairs, row by row, so the
+    officer reads each strength next to a concern. A blocking safeguard that
+    repeats an adverse factor is a tag on that factor, not a second card."""
+    from app.ui.viewmodels import factor_rows
+
+    view = factor_rows(positive_factors, negative_factors, blocking_factors)
+    head = (
+        '<div class="factor-head"><span class="factor-dot pos"></span>'
+        f"Supporting <b>{view['supporting']}</b></div>"
+        '<div class="factor-head"><span class="factor-dot neg"></span>'
+        f"Adverse <b>{view['adverse']}</b>"
+        + (
+            f' <span class="factor-blocktag">{view["blocking"]} blocking</span>'
+            if view["blocking"]
+            else ""
+        )
+        + "</div>"
+    )
+    cells = []
+    for i, (pos, neg) in enumerate(view["rows"]):
+        cells.append(
+            f'<div class="factor-cell pos">{_esc(pos)}</div>'
+            if pos
+            else (
+                '<div class="factor-cell empty">No supporting factors recorded.</div>'
+                if i == 0
+                else '<div class="factor-cell blank"></div>'
+            )
+        )
+        if neg:
+            text, blocking = neg
+            tag = '<span class="factor-blocktag">Blocking</span> ' if blocking else ""
+            cells.append(
+                f'<div class="factor-cell neg{" blk" if blocking else ""}">{tag}{_esc(text)}</div>'
+            )
+        else:
+            cells.append(
+                '<div class="factor-cell empty">No adverse factors recorded.</div>'
+                if i == 0
+                else '<div class="factor-cell blank"></div>'
+            )
+    if not view["rows"]:
+        cells = [
+            '<div class="factor-cell empty">No supporting factors recorded.</div>',
+            '<div class="factor-cell empty">No adverse factors recorded.</div>',
+        ]
+    return f'<div class="factor-grid">{head}{"".join(cells)}</div>'
+
+
 def render_factor_cards(
     positive_factors: List[str],
     negative_factors: List[str],
     blocking_factors: List[str],
 ) -> None:
-    """Render a balanced support-versus-attention factor breakdown."""
-    # A three-column split leaves a large dead area when a case has one short
-    # blocking factor next to dense supportive/adverse evidence. Combining
-    # adverse factors and safeguards creates a clearer underwriting comparison.
-    c1, c2 = st.columns(2, gap="medium")
-    with c1:
-        st.markdown("**Positive Factors**")
-        if positive_factors:
-            for item in positive_factors:
-                st.markdown(
-                    f'<div class="banking-factor factor-positive">{_esc(item)}</div>',
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.caption("No positive factors recorded.")
-    with c2:
-        st.markdown("**Negative Factors**")
-        if negative_factors:
-            for item in negative_factors:
-                st.markdown(
-                    f'<div class="banking-factor factor-negative">{_esc(item)}</div>',
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.caption("No negative factors recorded.")
-    if blocking_factors:
-        with c2:
-            st.markdown("**Blocking Safeguards**")
-            for item in blocking_factors:
-                st.markdown(
-                    f'<div class="banking-factor factor-blocking">{_esc(item)}</div>',
-                    unsafe_allow_html=True,
-                )
+    """Render the supporting-versus-adverse factor comparison."""
+    st.markdown(
+        factor_grid_html(positive_factors, negative_factors, blocking_factors),
+        unsafe_allow_html=True,
+    )
 
 
 def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:

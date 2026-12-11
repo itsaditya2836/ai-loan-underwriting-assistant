@@ -597,6 +597,21 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bank-brand-name { font-weight: 800; letter-spacing: -0.02em; }
 .bank-avatar { background: var(--bank-accent); border-color: transparent; color: var(--bank-accent-text) !important; font-weight: 700; }
 .bank-account { border-top: 0; background: var(--bank-surface); border-radius: var(--bank-r-lg); padding: 12px 14px; }
+/* Sidebar layout: compact header, full-width nav pills, one left edge for
+   every row (14px, the pill text inset), account block set apart. */
+[data-testid="stSidebarHeader"] { height: 2.5rem !important; min-height: 0 !important; padding-top: 0.5rem !important; padding-bottom: 0 !important; }
+[data-testid="stSidebarUserContent"] { padding-top: 0 !important; }
+[data-testid="stSidebar"] .bank-brand { padding: 0 14px 18px; }
+[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div[role="radiogroup"] { width: 100%; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] { width: 100% !important; box-sizing: border-box; margin: 1px 0 !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] p { font-weight: 550; }
+[data-testid="stSidebar"] .bank-account { margin-top: 22px; }
+[data-testid="stSidebar"] .bank-account-name { line-height: 1.2; }
+[data-testid="stSidebar"] [data-testid="stElementContainer"]:has([data-testid="stRadio"]),
+[data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] > div { width: 100% !important; }
+[data-testid="stSidebar"] .stButton { padding-left: 14px; }
+[data-testid="stSidebar"] [data-testid="stBaseButton-tertiary"] { min-height: 0; }
+[data-testid="stSidebar"] [data-testid="stCheckbox"] { padding-left: 14px; }
 
 /* Buttons: 12px radius, black primary (lime in dark). */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button,
@@ -698,6 +713,38 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-doc-chips span.warn::before { background: var(--bank-warning-fg); }
 .bento-doc-chips span.bad { background: var(--bank-danger-bg); }
 .bento-doc-chips span.bad::before { background: var(--bank-danger-fg); }
+.factor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: stretch; margin: 4px 0 8px; }
+.factor-head { font-size: 0.84rem; font-weight: 650; color: var(--bank-text); display: flex; align-items: center; gap: 8px; padding: 0 2px 2px; }
+.factor-head b { color: var(--bank-muted); font-weight: 600; }
+.factor-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.factor-dot.pos { background: var(--bank-success-fg); }
+.factor-dot.neg { background: var(--bank-warning-fg); }
+.factor-cell { font-size: 0.85rem; line-height: 1.45; color: var(--bank-text); background: var(--bank-surface-alt); border-radius: var(--bank-r-md); padding: 10px 12px; border-left: 3px solid transparent; }
+.factor-cell.pos { border-left-color: var(--bank-success-fg); }
+.factor-cell.neg { border-left-color: var(--bank-warning-fg); }
+.factor-cell.blk { border-left-color: var(--bank-danger-fg); background: var(--bank-danger-bg); }
+.factor-cell.empty { color: var(--bank-muted); background: transparent; padding-left: 2px; }
+.factor-cell.blank { background: transparent; padding: 0; }
+.factor-blocktag { display: inline-block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--bank-danger-fg); background: var(--bank-danger-bg); border-radius: 999px; padding: 1px 7px; margin-right: 4px; }
+.factor-cell.blk .factor-blocktag { background: var(--bank-surface); }
+@media (max-width: 760px) { .factor-grid { grid-template-columns: minmax(0, 1fr); } .factor-cell.blank { display: none; } }
+[data-testid="stExpander"] details.bank-finding, details.bank-finding { background: var(--bank-surface-alt) !important; border: 0 !important; border-radius: var(--bank-r-md) !important; padding: 10px 14px; margin: 8px 0; overflow: visible; }
+.bank-finding summary:hover { background: transparent !important; }
+.bank-finding summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 4px 10px; }
+.bank-finding summary::-webkit-details-marker { display: none; }
+.bank-finding-title { font-weight: 650; font-size: 0.9rem; color: var(--bank-text); }
+.bank-finding-count { font-size: 0.72rem; font-weight: 700; color: var(--bank-muted); background: var(--bank-surface); border-radius: 999px; padding: 1px 8px; }
+.bank-finding[open] summary { margin-bottom: 6px; }
+.bank-finding-sum { font-size: 0.86rem; color: var(--bank-text-secondary); }
+.bank-finding-list { margin: 0; padding-left: 18px; }
+.bank-finding-list li { font-size: 0.86rem; line-height: 1.5; color: var(--bank-text); margin: 4px 0; }
+.st-key-case_decision_summary { gap: 14px !important; }
+.st-key-case_decision_summary [data-testid="stHorizontalBlock"] { gap: 14px !important; }
+/* Streamlit pulls markdown up by 1rem, so tall tiles spilled into the next
+   row and the bento rows touched. Tiles fill their column instead. */
+.st-key-case_decision_summary [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; height: 100%; }
+.st-key-case_decision_summary [data-testid="stColumn"] > [data-testid="stVerticalBlock"],
+.st-key-case_decision_summary [data-testid="stElementContainer"], .st-key-case_decision_summary [data-testid="stMarkdown"] { height: 100%; }
 .bank-reason-code { margin-top: 4px; }
 .bank-reason-code code { font-size: 0.72rem; color: var(--bank-muted); background: var(--bank-neutral-bg); border-radius: 6px; padding: 1px 6px; }
 .bank-ai-verdict { font-size: 1.02rem; font-weight: 700; line-height: 1.45; color: var(--bank-text); margin: 2px 0 8px; }

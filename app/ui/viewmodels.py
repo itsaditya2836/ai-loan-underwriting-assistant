@@ -625,11 +625,221 @@ def summary_strip(
     }
 
 
+def _figure_strength_prefixes(fields: Sequence[str]) -> List[str]:
+    from app.agents.risk_agent import CreditRiskAgent
+
+    table = CreditRiskAgent._FIGURE_STRENGTHS
+    prefixes: List[str] = []
+    for f in fields:
+        prefixes.extend(table.get(f, {}).keys())
+    if "monthly_income" in fields:
+        prefixes.append(CreditRiskAgent._INCOME_STABILITY_PREFIX)
+    return prefixes
+
+
+def credited_positive_factors(ctx: Optional[Mapping[str, Any]]) -> List[str]:
+    """Supporting factors, without strengths the documents contradict.
+
+    Runs recorded before the risk agent stopped crediting them still carry
+    'High monthly earnings (INR 125,000)' style strengths built on the form's
+    figures. When the documents give different figures, those are dropped
+    here too, and a form-only risk tier line gains the document tier."""
+    ctx = ctx or {}
+    doc = ((ctx.get("risk") or {}).get("documentary_basis")) or {}
+    fields = [f for f in (doc.get("substituted_fields") or {}) if f != "credit_score"]
+    prefixes = _figure_strength_prefixes(fields) if fields else []
+    out: List[str] = []
+    for item in ctx.get("positive_factors") or []:
+        text = str(item)
+        bare = re.sub(r"^Protective:\s*", "", text)
+        if any(bare.startswith(p) for p in prefixes):
+            continue
+        if (
+            doc.get("tier_worse")
+            and text.startswith("Repayment risk tier assessed as")
+            and "document" not in text
+        ):
+            text = (
+                text.rstrip(".").replace(" (Score:", " on the form figures (Score:")
+                + f"; on the document figures it is {doc.get('risk_category')} "
+                f"({float(doc.get('risk_score') or 0):.1f}/100)."
+            )
+        out.append(text)
+    return out
+
+
+def _norm(text: Any) -> str:
+    return re.sub(r"\W+", " ", str(text or "")).strip().lower()
+
+
+def factor_rows(
+    positive: Sequence[Any], negative: Sequence[Any], blocking: Sequence[Any]
+) -> Dict[str, Any]:
+    """Supporting and adverse factors as aligned pairs.
+
+    A blocking safeguard that repeats an adverse factor marks that factor
+    instead of being listed twice; blocking adverse factors come first."""
+    blk = [str(b) for b in blocking if str(b).strip()]
+    used: set = set()
+    adverse: List[Tuple[str, bool]] = []
+    for item in negative:
+        text = str(item)
+        key = _norm(text)
+        hit = next(
+            (
+                i
+                for i, b in enumerate(blk)
+                if i not in used and (_norm(b)[:80] in key or key[:80] in _norm(b))
+            ),
+            None,
+        )
+        if hit is not None:
+            used.add(hit)
+        adverse.append((text, hit is not None))
+    adverse.sort(key=lambda x: not x[1])
+    adverse += [(b, True) for i, b in enumerate(blk) if i not in used]
+    support = [str(p) for p in positive]
+    n = max(len(support), len(adverse))
+    return {
+        "rows": [
+            (
+                support[i] if i < len(support) else None,
+                adverse[i] if i < len(adverse) else None,
+            )
+            for i in range(n)
+        ],
+        "supporting": len(support),
+        "adverse": len(adverse),
+        "blocking": sum(1 for _, b in adverse if b),
+    }
+
+
+_FIELD_WORDS = {
+    "credit_score": "credit score",
+    "employment_years": "employment years",
+    "dob": "date of birth",
+    "address": "address",
+}
+
+
+def group_findings(messages: Sequence[Any]) -> List[Dict[str, Any]]:
+    """Human-review findings in three groups, each with a one-line summary."""
+    mism: List[str] = []
+    questions: List[str] = []
+    gaps: List[str] = []
+    other: List[str] = []
+    for m in messages:
+        text = str(m or "").strip()
+        if not text:
+            continue
+        low = text.lower()
+        if text.endswith("?"):
+            questions.append(text)
+        elif low.startswith("specialist stages"):
+            other.append(text)
+        elif any(
+            k in low
+            for k in (
+                "discrepancy",
+                "differs",
+                "diverges",
+                "divergence",
+                "exceeds",
+                "stress",
+            )
+        ):
+            mism.append(text)
+        elif any(
+            k in low
+            for k in (
+                "self-declared",
+                "unavailable",
+                "agreement",
+                "verification",
+                "investigation",
+            )
+        ):
+            gaps.append(text)
+        else:
+            other.append(text)
+
+    groups: List[Dict[str, Any]] = []
+    if mism:
+        low = " ".join(mism).lower()
+        topics = [
+            name
+            for name, keys in (
+                ("income", ("income", "salary")),
+                ("existing EMIs", ("emi", "debt")),
+                ("bank balance", ("balance",)),
+                ("DTI", ("dti",)),
+            )
+            if any(k in low for k in keys)
+        ]
+        groups.append(
+            {
+                "key": "mismatch",
+                "title": "Form vs documents",
+                "summary": "The documents give different "
+                + (", ".join(topics) if topics else "figures")
+                + " from the form.",
+                "items": mism,
+            }
+        )
+    if questions:
+        groups.append(
+            {
+                "key": "questions",
+                "title": "Questions for the applicant",
+                "summary": f"{len(questions)} question"
+                + ("s" if len(questions) != 1 else "")
+                + " to clear the mismatches.",
+                "items": questions,
+            }
+        )
+    if gaps:
+        found: List[str] = []
+        for g in gaps:
+            for raw in re.findall(
+                r"\b(credit_score|employment_years|address|dob)\b", g
+            ):
+                word = _FIELD_WORDS[raw]
+                if word not in found:
+                    found.append(word)
+        groups.append(
+            {
+                "key": "gaps",
+                "title": "Verification gaps",
+                "summary": (
+                    "Not backed by any document: " + ", ".join(found) + "."
+                    if found
+                    else "Some details need independent verification."
+                ),
+                "items": gaps,
+            }
+        )
+    if other:
+        groups.append(
+            {
+                "key": "other",
+                "title": "Workflow notes",
+                "summary": f"{len(other)} note"
+                + ("s" if len(other) != 1 else "")
+                + " from the agents.",
+                "items": other,
+            }
+        )
+    return groups
+
+
 __all__ = [
     "CaseView",
     "RISK_BANDS",
     "bento_figures",
     "summary_parts",
+    "credited_positive_factors",
+    "factor_rows",
+    "group_findings",
     "NextAction",
     "Permissions",
     "build_case_view",

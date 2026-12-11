@@ -75,6 +75,7 @@ from app.ui.viewmodels import (
     bento_figures,
     build_case_view,
     count_rules,
+    credited_positive_factors,
     first_items,
     policy_checks,
     reason_headline,
@@ -792,7 +793,7 @@ def _render_summary_tab(
     if narrative and ctx.get("source_mode") != "langgraph":
         with st.expander("AI narrative"):
             st.write(narrative)
-    pos = ctx.get("positive_factors") or []
+    pos = credited_positive_factors(ctx)
     neg = ctx.get("negative_factors") or []
     blk = ctx.get("blocking_factors") or []
     with st.expander(
