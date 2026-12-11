@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from streamlit.testing.v1 import AppTest
 
 from app.api.landing import LANDING_DIR, safe_workbench_url
 from app.api.main import create_app
@@ -78,3 +80,54 @@ def test_landing_source_links_exist_in_repo() -> None:
     root = Path(__file__).resolve().parents[1]
     for src in re.findall(r'src: "([^"]+)"', js):
         assert (root / src).exists(), src
+
+
+# --- Workbench entry point: landing page first, then sign-in -----------------
+
+APP_MAIN = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
+
+
+@pytest.fixture
+def workbench_entry(tmp_path, monkeypatch):
+    from config.settings import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'landing.db'}")
+    monkeypatch.setenv("LANGGRAPH_CHECKPOINT_DB_PATH", str(tmp_path / "cp.db"))
+    monkeypatch.setenv("STREAMLIT_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("STREAMLIT_LANDING_FIRST", "true")
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    get_settings.cache_clear()
+    yield monkeypatch
+    get_settings.cache_clear()
+
+
+def _sign_in_shown(at) -> bool:
+    return any(b.key == "ui_btn_sign_in" for b in at.button)
+
+
+def test_entry_point_shows_landing_page_before_sign_in(workbench_entry) -> None:
+    at = AppTest.from_file(APP_MAIN).run(timeout=20)
+    assert not at.exception
+    assert not _sign_in_shown(at)
+
+
+def test_sign_in_view_shows_card_and_returns_to_overview(workbench_entry) -> None:
+    at = AppTest.from_file(APP_MAIN)
+    at.query_params["view"] = "signin"
+    at.run(timeout=20)
+    assert not at.exception
+    assert _sign_in_shown(at)
+
+    at.button(key="ui_btn_back_to_overview").click().run(timeout=20)
+    assert not at.exception
+    assert not _sign_in_shown(at)
+
+
+def test_landing_first_can_be_switched_off(workbench_entry) -> None:
+    from config.settings import get_settings
+
+    workbench_entry.setenv("STREAMLIT_LANDING_FIRST", "false")
+    get_settings.cache_clear()
+    at = AppTest.from_file(APP_MAIN).run(timeout=20)
+    assert not at.exception
+    assert _sign_in_shown(at)

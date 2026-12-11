@@ -37,6 +37,12 @@ from app.ui.components import (
     get_ui_theme,
     render_alert_box,
 )
+from app.ui.landing_gate import (
+    landing_available,
+    render_landing_page,
+    show_overview,
+    wants_sign_in,
+)
 from app.ui.pages.case import render_case_page
 from app.ui.pages.oversight import render_oversight_view
 from app.ui.pages.search import (
@@ -282,6 +288,14 @@ def _render_unauthenticated_landing() -> None:
         st.caption(
             "AI output in this workbench is advisory. Credit decisions are made by authorised underwriters."
         )
+        if landing_available() and st.button(
+            "About this project",
+            key="ui_btn_back_to_overview",
+            icon=":material/arrow_back:",
+            type="tertiary",
+        ):
+            show_overview()
+            st.rerun()
 
 
 def render_dashboard() -> None:
@@ -304,6 +318,10 @@ def render_dashboard() -> None:
 
     auth_user = get_authenticated_ui_user(revalidate=True)
     if (settings.is_streamlit_auth_enforced() or api_mode) and auth_user is None:
+        # First visit: the project landing page; its Launch button opens sign-in.
+        if landing_available() and not wants_sign_in():
+            render_landing_page()
+            return
         _render_unauthenticated_landing()
         return
 

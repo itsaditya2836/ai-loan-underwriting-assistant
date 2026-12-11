@@ -4,14 +4,18 @@ The public introduction to the AI Loan Underwriting Assistant. It is plain HTML,
 
 ## Run it
 
-With the API running, the page is served at `/landing/` and `/` redirects there:
+The workbench shows this page first. When sign-in is required (`STREAMLIT_AUTH_REQUIRED=true`) and nobody is signed in, opening the Streamlit app (for example `http://localhost:8502/`) shows the landing page full-screen. Its Launch application buttons open the sign-in card at `?view=signin`, and the card's About this project link returns here. The gate lives in `app/ui/landing_gate.py`.
+
+The API also serves the page on its own:
+
+With the API running, it is served at `/landing/` and `/` redirects there:
 
 ```sh
 .venv/bin/uvicorn app.api.main:app --port 8001
 # open http://127.0.0.1:8001/
 ```
 
-The Launch application buttons read `WORKBENCH_URL` from `.env` (default `http://localhost:8501`). Set it to the Streamlit port you use, for example `WORKBENCH_URL=http://localhost:8502`.
+Opened this way, the Launch application buttons read `WORKBENCH_URL` from `.env` (default `http://localhost:8501`). Set it to the Streamlit port you use, for example `WORKBENCH_URL=http://localhost:8502`.
 
 Without the API, any static server works and the buttons fall back to the value in `landing-config.js`:
 
