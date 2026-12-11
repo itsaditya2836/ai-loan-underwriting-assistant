@@ -42,7 +42,6 @@ from app.ui.components import (
     render_stage_path,
     risk_explanation_rows,
     risk_gauge_html,
-    risk_meter_html,
 )
 from app.ui.services import (
     get_applicant_record,
@@ -79,6 +78,7 @@ from app.ui.viewmodels import (
     first_items,
     policy_checks,
     reason_headline,
+    summary_parts,
     summary_strip,
     top_reasons,
 )
@@ -381,9 +381,11 @@ def _render_header(
     with left:
         # The applicant's name and request sit in the hero tile below; the
         # header keeps the case id and status so every tab shows them.
-        chips = chip(view.progress_label, view.progress_variant) + chip(
-            view.review_label, view.review_variant
-        )
+        # One status label: the review state only adds something once a
+        # reviewer has acted (the stage path already shows "Human review").
+        chips = chip(view.progress_label, view.progress_variant)
+        if view.review_status not in {"", "PENDING", "NOT_REQUIRED"}:
+            chips += chip(view.review_label, view.review_variant)
         st.markdown(
             f'<div class="bank-case-head"><div>'
             f'<div class="bank-crumbs">Case <b>{_esc(view.application_id)}</b></div>'
@@ -475,11 +477,11 @@ def _initials(name: str) -> str:
 
 
 def _reason_lines_html(rows: List[Any]) -> str:
-    """One line per reason; the full sentence opens on click."""
+    """One plain line per reason; the full sentence and the codes open on click."""
     items = "".join(
-        f"<details><summary><code>{_esc(code)}</code>"
-        f"<span>{_esc(reason_headline(text))}</span></summary>"
-        f'<div class="bank-sub">{_esc(text)}</div></details>'
+        f"<details><summary><span>{_esc(reason_headline(text))}</span></summary>"
+        f'<div class="bank-sub">{_esc(text)}'
+        f'<div class="bank-reason-code"><code>{_esc(code)}</code></div></div></details>'
         for code, text in rows
     )
     return f'<div class="bank-reason-lines">{items}</div>'
@@ -666,11 +668,12 @@ def _render_decision_summary(
         with right:
             if view.evaluated and state_summary is not None:
                 _render_ai_summary(state_summary)
-            st.markdown(
-                '<div class="bank-notice" style="padding:0 6px">The AI recommendation is advisory. '
-                "An authorised underwriter makes and records the final credit decision.</div>",
-                unsafe_allow_html=True,
-            )
+            else:
+                st.markdown(
+                    '<div class="bento-tile"><div class="bank-card-title">AI summary</div>'
+                    f'<div class="bento-sub">{_esc(_AI_DISCLAIMER)}</div></div>',
+                    unsafe_allow_html=True,
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -682,14 +685,28 @@ def _fact(label: str, value: str) -> str:
     return f'<div><div class="bank-label">{_esc(label)}</div><div class="bank-fact-val">{_esc(value)}</div></div>'
 
 
+_AI_DISCLAIMER = (
+    "Advisory only. An authorised underwriter makes and records the final decision."
+)
+
+
 def _render_ai_summary(state_summary: Optional[Dict[str, Any]]) -> None:
     text, caption = ai_summary_view(state_summary)
+    verdict, points = summary_parts(text)
+    body = ""
+    if verdict:
+        body = f'<div class="bank-ai-verdict">{_esc(verdict)}</div>'
+        if points:
+            body += (
+                '<ul class="bank-ai-points">'
+                + "".join(f"<li>{_esc(p)}</li>" for p in points)
+                + "</ul>"
+            )
     st.markdown(
         '<div class="bento-tile" style="height:auto">'
         '<div class="bank-card-title">AI summary '
-        f"{chip('Advisory', 'info')}</div>"
-        + (f'<div class="bank-ai-summary">{_esc(text)}</div>' if text else "")
-        + f'<div class="bento-sub">{_esc(caption)}</div></div>',
+        f"{chip('Advisory', 'info')}</div>{body}"
+        f'<div class="bank-ai-foot">{_esc(caption)} {_esc(_AI_DISCLAIMER)}</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -706,131 +723,84 @@ def _render_summary_tab(
     ctx: Optional[Dict[str, Any]],
     state_summary: Optional[Dict[str, Any]] = None,
 ) -> None:
-    elig = (ctx or {}).get("eligibility") or {}
+    """Detail behind the bento: every policy rule, the risk drivers and the
+    figures the bento does not show. Nothing here repeats the tiles above."""
     if view.in_progress:
         render_alert_box(
             "Evaluation in progress",
-            "Policy eligibility, credit risk and debt-to-income appear when the "
-            "agents finish. Live AI calls can take a minute or two.",
+            "Policy rules and risk drivers appear when the agents finish. "
+            "Live AI calls can take a minute or two.",
             variant="info",
         )
-    divergence = documentary_divergence(ctx)
-    if divergence:
-        render_alert_box(divergence["title"], divergence["text"], variant="warning")
-    c1, c2, c3 = st.columns(3, gap="medium")
-    with c1, tile():
-        facts = applicant_facts(record, ctx)
-        if any(doc is not None for _, _, doc in facts):
-            rows = "".join(
-                f'<tr class="{"bank-mismatch" if doc is not None else ""}">'
-                f"<td>{_esc(label)}</td><td>{_esc(form)}</td>"
-                f"<td>{_esc(doc) if doc is not None else _same_cell(label)}</td></tr>"
-                for label, form, doc in facts
-            )
-            body = (
-                '<table class="bank-compare"><thead><tr><th></th><th>Form</th>'
-                f"<th>Documents</th></tr></thead><tbody>{rows}</tbody></table>"
-            )
-        else:
-            body = (
-                '<div class="bank-facts">'
-                + "".join(_fact(label, form) for label, form, _ in facts)
-                + "</div>"
-            )
-        st.markdown(
-            f'<div class="bank-card-title">Applicant and request</div>{body}',
-            unsafe_allow_html=True,
-        )
-    if view.in_progress:
         return
-    with c2, tile():
-        failed, total = count_rules(ctx)
-        status = str((ctx or {}).get("eligibility_status") or "UNAVAILABLE")
-        head = chip(format_compact_status(status))
-        sub = (
-            f"{failed} of {total} rules failed" if total else "No rule results recorded"
+    if not ctx:
+        render_empty_state(
+            "Not evaluated yet", "Run the evaluation to see the policy rules and risk."
         )
-        if divergence and divergence["doc_status"]:
-            head = chip(format_compact_status(divergence["doc_status"]))
-            doc_dti = divergence["doc_dti"]
-            sub = (
-                "On documents"
-                + (f", DTI {doc_dti:.1f}%" if isinstance(doc_dti, (int, float)) else "")
-                + f". Declared figures: {format_compact_status(status)}, {sub.lower()}."
-            )
-        elif elig.get("documentary_status"):
-            doc_failed = len(elig.get("documentary_rules_failed") or [])
-            sub = (
-                f"On form figures: {sub.lower()}. On document figures: "
-                f"{format_compact_status(elig['documentary_status'])}"
-                + (f", {doc_failed} rules failed" if doc_failed else "")
-                + "."
-            )
-        checks = policy_checks(ctx, limit=5)
+        return
+    c1, c2 = st.columns([6, 5], gap="small")
+    with c1, tile():
+        checks = policy_checks(ctx, limit=50)
+        failed, total = count_rules(ctx)
+        head = (
+            f"{total - failed} of {total} pass" if total else "No rule results recorded"
+        )
         st.markdown(
-            f'<div class="bank-card-title">Policy eligibility {head}</div>'
-            f'<div class="bank-sub" style="margin:0 0 6px">{_esc(sub)}</div>'
-            + (checks_html(checks) if checks else ""),
+            f'<div class="bank-card-title">Policy rules {chip(head, "success" if not failed else "danger")}</div>'
+            + (
+                checks_html(checks)
+                if checks
+                else '<div class="bank-sub">No rule results recorded.</div>'
+            ),
             unsafe_allow_html=True,
         )
-    with c3, tile():
-        tier = str((ctx or {}).get("risk_category") or "UNAVAILABLE")
-        score = (ctx or {}).get("risk_score")
+    with c2, tile():
         risk = (ctx or {}).get("risk") or {}
-        factors = first_items(risk.get("risk_factors") or [], 3)
+        factors = first_items(risk.get("risk_factors") or [], 4)
         factor_html = (
             checks_html([("warn", f) for f in factors])
             if factors
             else '<div class="bank-sub">No risk factors recorded.</div>'
         )
-        declared_note = ""
-        doc_basis = risk.get("documentary_basis") or {}
-        if divergence and divergence["doc_risk_category"]:
-            # Both scores, each named, so 77.3 here and 71.5 in the reason
-            # codes are not read as one number disagreeing with itself.
-            declared_note = (
-                '<div class="bank-sub">On document figures. On form figures: '
-                f"{_esc(format_compact_status(tier))} "
-                f"{_esc(format_risk_score_display(score))}, the score the "
-                "reason codes quote.</div>"
-            )
-            tier = str(divergence["doc_risk_category"])
-            score = divergence["doc_risk_score"]
-        elif (
-            doc_basis.get("substituted_fields")
-            and doc_basis.get("risk_score") is not None
-        ):
-            declared_note = (
-                '<div class="bank-sub">On form figures. On document figures: '
-                f"{_esc(format_compact_status(str(doc_basis.get('risk_category'))))} "
-                f"{_esc(format_risk_score_display(doc_basis.get('risk_score')))}.</div>"
-            )
+        doc_line = risk_explanation_rows(risk)["documentary_line"]
+        shown = {"Monthly income", "Existing EMI", "Bank balance"}
+        others = [
+            (label, form, doc)
+            for label, form, doc in applicant_facts(record, ctx)
+            if label not in shown and not label.startswith("Post-loan FOIR")
+        ]
+        rows = "".join(
+            f"<tr><td>{_esc(label)}</td><td>{_esc(form)}</td>"
+            f"<td>{_esc(doc) if doc is not None else _same_cell(label)}</td></tr>"
+            for label, form, doc in others
+        )
         st.markdown(
-            f'<div class="bank-card-title">Credit risk {chip(format_compact_status(tier))}</div>'
-            f'<div class="bank-fact-val">{_esc(format_risk_score_display(score))}</div>'
-            f"{declared_note}"
-            f"{risk_meter_html(score)}"
-            f'<div class="bank-label" style="margin-top:12px">Main risk factors</div>{factor_html}',
+            '<div class="bank-card-title">Risk drivers</div>'
+            f"{factor_html}"
+            + (
+                f'<div class="bento-sub" style="margin-top:8px">{_esc(doc_line)}</div>'
+                if doc_line
+                else ""
+            )
+            + '<div class="bank-label" style="margin-top:14px">Other figures</div>'
+            '<table class="bank-compare"><thead><tr><th></th><th>Form</th>'
+            f"<th>Documents</th></tr></thead><tbody>{rows}</tbody></table>",
             unsafe_allow_html=True,
         )
-        doc_line = risk_explanation_rows(risk)["documentary_line"]
-        if doc_line:
-            st.caption(doc_line)
 
-    if ctx:
-        narrative = str(ctx.get("summary") or "").strip()
-        if narrative and ctx.get("source_mode") != "langgraph":
-            with st.expander("AI narrative"):
-                st.write(narrative)
-        pos = ctx.get("positive_factors") or []
-        neg = ctx.get("negative_factors") or []
-        blk = ctx.get("blocking_factors") or []
-        with st.expander(
-            f"All factors ({len(pos)} supporting, {len(neg)} adverse, {len(blk)} blocking)"
-        ):
-            render_factor_cards(
-                positive_factors=pos, negative_factors=neg, blocking_factors=blk
-            )
+    narrative = str(ctx.get("summary") or "").strip()
+    if narrative and ctx.get("source_mode") != "langgraph":
+        with st.expander("AI narrative"):
+            st.write(narrative)
+    pos = ctx.get("positive_factors") or []
+    neg = ctx.get("negative_factors") or []
+    blk = ctx.get("blocking_factors") or []
+    with st.expander(
+        f"All factors ({len(pos)} supporting, {len(neg)} adverse, {len(blk)} blocking)"
+    ):
+        render_factor_cards(
+            positive_factors=pos, negative_factors=neg, blocking_factors=blk
+        )
 
 
 def _render_review_tab(

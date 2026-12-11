@@ -661,20 +661,14 @@ def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
         fields, credit_note = documentary_field_split(doc)
         if fields or credit_note:
             doc_line = (
-                f"Documentary basis: {doc.get('risk_category')} "
-                f"({float(doc.get('risk_score') or 0.0):.1f}/100, "
-                f"{float(doc.get('score_delta') or 0.0):+.1f} vs declared). "
-                + (
-                    f"That score uses the document figures for: {', '.join(fields)}. "
-                    if fields
-                    else ""
-                )
-                + (credit_note or "Credit score stays self-declared.")
-            )
+                f"Document score {doc.get('risk_category')} "
+                f"{float(doc.get('risk_score') or 0.0):.1f} "
+                f"({float(doc.get('score_delta') or 0.0):+.1f} vs form)"
+                + (f", using the documents' {', '.join(fields)}. " if fields else ". ")
+                + (credit_note or "")
+            ).strip()
         else:
-            doc_line = (
-                "Documentary basis: documents agree with the declared model inputs."
-            )
+            doc_line = "Documents agree with the form's model inputs."
     return {
         "local_rows": local_rows,
         "global_rows": global_rows,
@@ -714,15 +708,11 @@ def documentary_field_split(
     match = _MEDIAN_NOTE.search(str((doc or {}).get("note") or ""))
     if match:
         note = (
-            f"The self-declared credit score ({match.group(1)}) is held at the model's "
-            f"training median ({match.group(2)}) in that score, because the documents "
-            "contradict the income or EMI."
+            f"Self-declared credit score ({match.group(1)}) held at the training "
+            f"median ({match.group(2)}) in the document score."
         )
     else:
-        note = (
-            "The self-declared credit score is held at the model's training median in "
-            "that score, because the documents contradict the income or EMI."
-        )
+        note = "Self-declared credit score held at the training median in the document score."
     return fields, note
 
 
@@ -768,7 +758,7 @@ def documentary_divergence(
     joined = "; ".join(parts)
     doc_fields, credit_note = documentary_field_split(doc)
     return {
-        "title": "Declared figures are not supported by the documents",
+        "title": "The documents disagree with the form",
         "text": joined[:1].upper()
         + joined[1:]
         + (

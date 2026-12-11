@@ -441,8 +441,10 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 
 /* Factors and recommendation */
 .banking-factor { padding: 7px 10px; border-radius: var(--bank-r-md); margin: 4px 0; font-size: 0.85rem; border: 1px solid var(--bank-border); background: var(--bank-surface); color: var(--bank-text); }
-.factor-positive::before { content: "+"; color: var(--bank-success-fg); font-weight: 700; margin-right: 8px; }
-.factor-negative::before { content: "\\2212"; color: var(--bank-warning-fg); font-weight: 700; margin-right: 8px; }
+.banking-factor { display: flex; gap: 10px; align-items: baseline; border-color: transparent; background: var(--bank-surface-alt); border-radius: var(--bank-r-md); padding: 9px 12px; }
+.factor-positive::before, .factor-negative::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; transform: translateY(-1px); }
+.factor-positive::before { background: var(--bank-success-fg); }
+.factor-negative::before { background: var(--bank-warning-fg); }
 .factor-blocking { border-color: var(--bank-danger-border); background: var(--bank-danger-bg); color: var(--bank-danger-fg); }
 .banking-rec-card { border-radius: var(--bank-r-lg); padding: 12px 14px; border: 1px solid; }
 .banking-rec-label { font-size: 0.74rem; opacity: 0.85; }
@@ -696,6 +698,12 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-doc-chips span.warn::before { background: var(--bank-warning-fg); }
 .bento-doc-chips span.bad { background: var(--bank-danger-bg); }
 .bento-doc-chips span.bad::before { background: var(--bank-danger-fg); }
+.bank-reason-code { margin-top: 4px; }
+.bank-reason-code code { font-size: 0.72rem; color: var(--bank-muted); background: var(--bank-neutral-bg); border-radius: 6px; padding: 1px 6px; }
+.bank-ai-verdict { font-size: 1.02rem; font-weight: 700; line-height: 1.45; color: var(--bank-text); margin: 2px 0 8px; }
+.bank-ai-points { margin: 0 0 10px; padding-left: 18px; }
+.bank-ai-points li { font-size: 0.9rem; line-height: 1.5; color: var(--bank-text-secondary); margin: 3px 0; }
+.bank-ai-foot { font-size: 0.74rem; color: var(--bank-muted); border-top: 1px solid var(--bank-border); padding-top: 8px; margin-top: 6px; }
 .bank-compare, .bank-compare th, .bank-compare td { border: 0 !important; }
 .bank-compare td { border-top: 1px solid var(--bank-border) !important; padding: 8px 6px; }
 .bank-compare th { font-size: 0.76rem; }
