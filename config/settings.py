@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     # with the next configured key slot before giving up or falling back.
     gemini_key_rotation_enabled: bool = True
     gemini_key_cooldown_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
+    gemini_model_cooldown_seconds: float = Field(default=120.0, ge=0.0, le=3600.0)
     gemini_model: Optional[str] = GEMINI_MODEL
     gemini_capacity_fallback_model: Optional[str] = GEMINI_CAPACITY_FALLBACK_MODEL
     groq_enabled: bool = False
@@ -109,6 +110,9 @@ class Settings(BaseSettings):
     api_base_url: Optional[str] = None
     api_connect_timeout_seconds: float = 5.0
     api_read_timeout_seconds: float = 30.0
+    # Workflow start/resume/reprocess run the specialists synchronously; a live
+    # run with provider retries can take minutes, so it waits longer.
+    api_workflow_read_timeout_seconds: float = Field(default=300.0, gt=0.0, le=1800.0)
 
     model_config = SettingsConfigDict(
         env_file=".env",

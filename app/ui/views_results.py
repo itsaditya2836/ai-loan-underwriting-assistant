@@ -380,6 +380,14 @@ def render_underwriting_results_view(*, embedded: bool = False) -> None:
         )
         return
 
+    if ctx.get("in_progress"):
+        render_alert_box(
+            "Evaluation in progress",
+            "Agent results appear here when the evaluation finishes.",
+            variant="info",
+        )
+        return
+
     if ctx["pipeline_status"] == "FAILED":
         render_alert_box(
             "Evaluation failed",

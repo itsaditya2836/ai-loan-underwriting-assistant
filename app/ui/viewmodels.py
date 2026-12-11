@@ -110,6 +110,7 @@ class CaseView:
     next_action: NextAction
     evaluated: bool
     extra: Dict[str, Any] = field(default_factory=dict)
+    in_progress: bool = False
 
 
 def _upper(val: Any) -> str:
@@ -140,9 +141,19 @@ def format_amount(val: Any) -> str:
 
 
 def ai_outcome(
-    recommendation: Any, *, evaluated: bool, pipeline_failed: bool
+    recommendation: Any,
+    *,
+    evaluated: bool,
+    pipeline_failed: bool,
+    in_progress: bool = False,
 ) -> Tuple[str, str]:
-    """Label and tone for the AI recommendation."""
+    """Label and tone for the AI recommendation.
+
+    A running workflow has no recommendation yet. Its projection carries a
+    placeholder, which must never be shown as if the agents had produced it.
+    """
+    if in_progress:
+        return "Evaluating…", "info"
     if not evaluated:
         return "Not evaluated", "neutral"
     if pipeline_failed:
@@ -231,8 +242,17 @@ def stage_path(
     docs_found: int,
     review_status: str,
     human_decided: bool,
+    in_progress: bool = False,
 ) -> List[Tuple[str, str]]:
     """The lifecycle path: Application, Documents, Evaluation, Human review, Decision."""
+    if in_progress and not human_decided:
+        return [
+            ("Application", "done"),
+            ("Documents", "blocked" if docs_missing else "done"),
+            ("Evaluation", "current"),
+            ("Human review", "todo"),
+            ("Decision", "todo"),
+        ]
     if docs_missing:
         docs = "blocked"
     elif docs_found or evaluated:
@@ -271,8 +291,13 @@ def next_action(
     review_status: str,
     human_decided: bool,
     provenance_issue: bool = False,
+    in_progress: bool = False,
 ) -> NextAction:
     """Pick the single most useful action for this role and case state."""
+    if in_progress:
+        return NextAction(
+            "NONE", "", "Evaluation is running. This page updates when it finishes."
+        )
     if provenance_issue:
         return NextAction(
             "GOTO_DOCS",
@@ -361,7 +386,9 @@ def build_case_view(
     live_review_status: Optional[str] = None,
 ) -> CaseView:
     """Assemble the case header and decision summary display model."""
-    evaluated = ctx is not None
+    # A running workflow's projection is not an evaluation result yet.
+    in_progress = bool(ctx) and bool(ctx.get("in_progress"))
+    evaluated = ctx is not None and not in_progress
     pipeline_failed = bool(ctx) and _upper(ctx.get("pipeline_status")) == "FAILED"
     package = (ctx or {}).get("document_package") or {}
     docs_missing = len(
@@ -374,6 +401,7 @@ def build_case_view(
         (ctx or {}).get("recommendation") or case_summary.get("ai_recommendation"),
         evaluated=evaluated,
         pipeline_failed=pipeline_failed,
+        in_progress=in_progress,
     )
     confidence = None
     if evaluated and not pipeline_failed and ctx.get("confidence") is not None:
@@ -415,9 +443,14 @@ def build_case_view(
             docs_found=docs_found,
             review_status=rev_raw,
             human_decided=human_decided,
+            in_progress=in_progress,
         ),
-        top_reasons=top_reasons(ctx),
-        flag_summary=flag_summary(ctx),
+        top_reasons=[] if in_progress else top_reasons(ctx),
+        flag_summary=(
+            ("Document and fraud checks are still running.", "warn")
+            if in_progress
+            else flag_summary(ctx)
+        ),
         next_action=next_action(
             perms=perms,
             evaluated=evaluated,
@@ -426,9 +459,11 @@ def build_case_view(
             review_status=rev_raw,
             human_decided=human_decided,
             provenance_issue=provenance_issue,
+            in_progress=in_progress,
         ),
         evaluated=evaluated,
         extra={"docs_missing": docs_missing, "docs_found": docs_found},
+        in_progress=in_progress,
     )
 
 

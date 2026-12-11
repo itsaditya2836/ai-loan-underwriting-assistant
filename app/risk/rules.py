@@ -87,15 +87,15 @@ class RiskRulesEngine:
             assert dti is not None
             if dti > 60.0:
                 risk_factors.append(
-                    f"High Debt-to-Income ratio ({dti:.1f}%) indicates heavy monthly debt obligation burden."
+                    f"High post-loan debt-to-income (FOIR, {dti:.1f}%) indicates heavy monthly debt obligation burden."
                 )
             elif dti > 45.0:
                 risk_factors.append(
-                    f"Elevated Debt-to-Income ratio ({dti:.1f}%) reduces discretionary monthly cash flow."
+                    f"Elevated post-loan debt-to-income (FOIR, {dti:.1f}%) reduces discretionary monthly cash flow."
                 )
             elif dti <= 30.0:
                 protective_factors.append(
-                    f"Healthy Debt-to-Income ratio ({dti:.1f}%) provides strong monthly debt-servicing buffer."
+                    f"Healthy post-loan debt-to-income (FOIR, {dti:.1f}%) provides strong monthly debt-servicing buffer."
                 )
 
         # 3. Loan-to-Annual-Income Ratio (LTI)
