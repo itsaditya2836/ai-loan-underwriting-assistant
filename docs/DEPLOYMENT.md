@@ -21,7 +21,7 @@ Hugging Face was the first choice, but new free Spaces can no longer run Docker 
 
 1. wipes `~/data`, then creates the shared demo accounts (`deploy/seed_demo.py users`);
 2. starts `deploy/serve.py`: FastAPI in a background thread on `127.0.0.1:8001` (unreachable from outside) and Streamlit on `$PORT` in the main thread. One process, because the API and the workbench import the same ~300 MB of libraries and the free instance has 512 MB;
-3. registers five synthetic applicants from `data/synthetic_data` (APP0003, APP0002, APP0001, APP0016, APP0017), uploads their documents from `data/documents` and runs the agents (`deploy/seed_demo.py cases`). The underwriter approves APP0003; the other four wait in the review queue;
+3. registers eight synthetic applicants and runs the agents (`deploy/seed_demo.py cases`): five from `data/synthetic_data` (APP0003, APP0002, APP0001, APP0016, APP0017, documents in `data/documents`) and the three hand-built test dossiers in `data/demo_cases` (APP9601 Vikram Deshpande, APP9604 Rahul Sawant, APP9605 Priya Kulkarni). The underwriter approves APP0003; the other seven wait in the review queue;
 4. starts over with fresh data every `PUBLIC_DEMO_RESET_HOURS` (24 by default), or at once if the process stops.
 
 On Render the free service also sleeps after 15 minutes without visitors and loses its disk, so every wake-up starts from fresh demo data.

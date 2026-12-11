@@ -198,3 +198,26 @@ def test_render_blueprint_runs_the_free_docker_service() -> None:
     env = {item["key"]: item for item in service["envVars"]}
     assert env["JWT_SECRET_KEY"] == {"key": "JWT_SECRET_KEY", "generateValue": True}
     assert all("value" not in item for item in env.values())
+
+
+def test_every_seed_case_has_a_profile_and_documents() -> None:
+    import json
+
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import seed_demo
+
+    catalog = {
+        row["applicant_id"]
+        for row in json.loads(
+            (ROOT / "data/synthetic_data/applicants.json").read_text()
+        )
+    }
+    for applicant_id, _ in seed_demo.SEED_CASES:
+        own = seed_demo.DEMO_CASES_DIR / applicant_id
+        if own.is_dir():
+            profile = json.loads((own / "applicant.json").read_text())
+            assert profile["applicant_id"] == applicant_id
+            assert len(list(own.glob("*.pdf"))) == 4, applicant_id
+        else:
+            assert applicant_id in catalog, applicant_id
+            assert list((ROOT / "data/documents" / applicant_id).glob("*.pdf"))

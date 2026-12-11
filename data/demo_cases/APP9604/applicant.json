@@ -1,0 +1,15 @@
+{
+  "age": 44,
+  "applicant_id": "APP9604",
+  "bank_balance": 85000.0,
+  "credit_score": 595,
+  "employment_type": "Salaried",
+  "employment_years": 2.0,
+  "existing_emi": 9000.0,
+  "loan_amount": 1500000.0,
+  "loan_tenure": 60,
+  "monthly_expenses": 22000.0,
+  "monthly_income": 58000.0,
+  "name": "Rahul Sawant",
+  "number_of_dependents": 4
+}

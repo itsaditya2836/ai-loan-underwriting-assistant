@@ -1,0 +1,15 @@
+{
+  "age": 41,
+  "applicant_id": "APP9601",
+  "bank_balance": 22000.0,
+  "credit_score": 610,
+  "employment_type": "Salaried",
+  "employment_years": 3.003,
+  "existing_emi": 14000.0,
+  "loan_amount": 1200000.0,
+  "loan_tenure": 60,
+  "monthly_expenses": 18000.0,
+  "monthly_income": 42000.0,
+  "name": "Vikram Deshpande",
+  "number_of_dependents": 3
+}

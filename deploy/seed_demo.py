@@ -7,9 +7,11 @@ service sleeps), so the container seeds a fresh database on every start (see
 - ``users``: the three shared demo accounts with the published
   PUBLIC_DEMO_PASSWORD, plus ``demo_admin`` only when the DEMO_ADMIN_PASSWORD
   secret is set. Runs in-process before the API starts.
-- ``cases``: waits for the API, then registers five synthetic applicants from
-  ``data/synthetic_data``, uploads their documents and runs the agent workflow.
-  One case is approved by the underwriter; the rest wait in the review queue.
+- ``cases``: waits for the API, then registers eight synthetic applicants,
+  uploads their documents and runs the agent workflow. Five come from
+  ``data/synthetic_data`` with documents in ``data/documents``; three are the
+  hand-built test dossiers in ``data/demo_cases/<id>/`` (``applicant.json`` plus
+  PDFs). One case is approved by the underwriter; the rest wait for review.
 
 Every value is synthetic. Refuses to run unless PUBLIC_DEMO_MODE is on.
 """
@@ -33,7 +35,12 @@ SEED_CASES = (
     ("APP0001", None),  # high risk
     ("APP0016", None),  # borderline, bank statement missing
     ("APP0017", None),  # salary slip missing
+    # Hand-built test dossiers (data/demo_cases), last so they head the recent list.
+    ("APP9601", None),  # Vikram Deshpande: weak affordability, high DTI
+    ("APP9604", None),  # Rahul Sawant: document anomalies, decline path
+    ("APP9605", None),  # Priya Kulkarni: strong profile, income over-declared
 )
+DEMO_CASES_DIR = ROOT / "data/demo_cases"
 DEMO_ACCOUNTS = (
     ("demo_officer", "Demo Loan Officer", "LOAN_OFFICER"),
     ("demo_underwriter", "Demo Underwriter", "UNDERWRITER"),
@@ -132,6 +139,8 @@ def seed_cases() -> None:
             (ROOT / "data/synthetic_data/applicants.json").read_text()
         )
     }
+    for case in sorted(DEMO_CASES_DIR.glob("*/applicant.json")):
+        profiles[case.parent.name] = json.loads(case.read_text())
     with httpx.Client(
         base_url=base_url,
         trust_env=False,
@@ -179,7 +188,9 @@ def _seed_case(client, officer, underwriter, profile, review_action) -> None:
     if created.get("detail"):
         log(f"{applicant_id} already registered")
         return
-    folder = ROOT / "data/documents" / applicant_id
+    folder = DEMO_CASES_DIR / applicant_id
+    if not folder.is_dir():
+        folder = ROOT / "data/documents" / applicant_id
     pdfs = sorted(folder.glob("*.pdf"))
     _call(
         client,
