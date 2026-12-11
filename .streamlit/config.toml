@@ -3,15 +3,15 @@ toolbarMode = "viewer"
 
 [theme]
 base = "light"
-primaryColor = "#111111"
-backgroundColor = "#EFEFEC"
+primaryColor = "#3730A3"
+backgroundColor = "#F6F5F1"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#111111"
-font = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap, sans-serif"
+textColor = "#13152C"
+font = "'Geist':https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap, sans-serif"
 codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap, monospace"
 baseRadius = "14px"
 buttonRadius = "12px"
-borderColor = "#E4E4E0"
-dataframeBorderColor = "#ECECE8"
-dataframeHeaderBackgroundColor = "#F7F7F5"
-chartCategoricalColors = ["#111111", "#84CC16", "#FB923C", "#38BDF8", "#F43F5E", "#A1A1AA"]
+borderColor = "#E2DFD5"
+dataframeBorderColor = "#E9E6DD"
+dataframeHeaderBackgroundColor = "#FAF9F6"
+chartCategoricalColors = ["#3730A3", "#2C8A66", "#D9982B", "#5B5FE0", "#CF513C", "#8E93F0"]

@@ -1111,7 +1111,7 @@ def risk_gauge_html(score: Optional[float], tier: str = "", sub: str = "") -> st
 
     from app.ui.viewmodels import RISK_BANDS
 
-    zone_colours = ("#BBF7D0", "#FED7AA", "#FDBA74", "#FECACA")
+    zone_colours = ("#BFE0D1", "#F3DDB1", "#E7B865", "#F2C5BA")
     arc = "M20 120 A100 100 0 0 1 220 120"
     zones = "".join(
         f'<path d="{arc}" fill="none" stroke="{colour}" stroke-width="22" '
