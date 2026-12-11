@@ -60,6 +60,7 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "neutral_fg": "#475467",
         "shadow": "0 1px 2px rgba(15, 23, 42, 0.04)",
         "input_bg": "#FFFFFF",
+        "grid_filter": "none",
         "color_scheme": "light",
     },
     "dark": {
@@ -104,6 +105,9 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "neutral_fg": "#C3C9D9",
         "shadow": "0 1px 2px rgba(0, 0, 0, 0.4)",
         "input_bg": "#0F1526",
+        # st.dataframe draws on a canvas with the static (light) config theme,
+        # which CSS colours cannot reach; invert it in the dark theme.
+        "grid_filter": "invert(0.88) hue-rotate(180deg)",
         "color_scheme": "dark",
     },
 }
@@ -137,6 +141,7 @@ def _variables(t: Dict[str, str]) -> str:
         "primary_soft": "primary-soft",
         "primary_text": "primary-text",
         "input_bg": "input-bg",
+        "grid_filter": "grid-filter",
     }
     lines = [f"--bank-{css}: {t[key]};" for key, css in names.items()]
     for tone in ("success", "warning", "danger", "info", "purple", "teal", "neutral"):
@@ -245,12 +250,52 @@ hr { border-color: var(--bank-border) !important; }
   background: var(--bank-input-bg) !important; border-color: var(--bank-border-strong) !important; border-radius: 6px !important;
 }
 [data-baseweb="input"] input, [data-baseweb="textarea"] textarea, [data-baseweb="select"] div { color: var(--bank-text) !important; }
+/* Typed values: Streamlit paints them with the static config textColor
+   (light), so every text-like control is set from the active theme. */
+[data-testid="stMain"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-testid="stMain"] textarea, [data-testid="stSidebar"] input[type="text"],
+.st-key-sign_in input {
+  color: var(--bank-text) !important; -webkit-text-fill-color: var(--bank-text) !important;
+  caret-color: var(--bank-text) !important;
+}
+[data-testid="stMain"] input::placeholder, [data-testid="stMain"] textarea::placeholder, .st-key-sign_in input::placeholder {
+  color: var(--bank-muted) !important; -webkit-text-fill-color: var(--bank-muted) !important; opacity: 1;
+}
+[data-testid="stMain"] input:disabled, [data-testid="stMain"] textarea:disabled {
+  color: var(--bank-muted) !important; -webkit-text-fill-color: var(--bank-muted) !important;
+}
+[data-testid="stTextArea"] textarea, [data-testid="stDateInput"] [data-baseweb="input"],
+[data-testid="stTimeInput"] [data-baseweb="input"], [data-testid="stMultiSelect"] [data-baseweb="select"] > div {
+  background-color: var(--bank-input-bg) !important;
+}
+[data-testid="stDataFrame"] { filter: var(--bank-grid-filter); }
+[role="listbox"] [role="option"], [role="listbox"] [role="option"] * { color: var(--bank-text) !important; }
+[role="listbox"] [role="option"][aria-selected="true"], [role="listbox"] [role="option"]:hover,
+[role="listbox"] [role="option"][data-focused="true"] { background: var(--bank-surface-hover) !important; }
+[data-testid="stMarkdownContainer"] p > code, [data-testid="stMarkdownContainer"] li > code {
+  background: var(--bank-neutral-bg) !important; color: var(--bank-text) !important; border: 1px solid var(--bank-neutral-border);
+}
+[data-testid="stFileUploaderDropzone"] button { background: var(--bank-surface) !important; color: var(--bank-text) !important; border-color: var(--bank-border-strong) !important; }
+[data-testid="stTooltipContent"], [data-baseweb="tooltip"] > div { background: var(--bank-surface) !important; color: var(--bank-text) !important; }
+[data-testid="stFileUploaderDropzone"] { background: var(--bank-surface-alt) !important; border-color: var(--bank-border-strong) !important; }
+[data-testid="stFileUploaderDropzone"] *, [data-testid="stFileUploaderFile"] * { color: var(--bank-text-secondary) !important; }
+[data-testid="stMarkdownContainer"] table td, [data-testid="stMarkdownContainer"] table th,
+[data-testid="stTable"] td, [data-testid="stTable"] th { color: var(--bank-text) !important; border-color: var(--bank-border) !important; }
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary p { color: var(--bank-text) !important; }
+[data-testid="stExpander"] summary { background: var(--bank-surface) !important; }
+[data-testid="stExpander"] summary:hover { background: var(--bank-surface-hover) !important; }
+[data-testid="stText"], [data-testid="stText"] *, [data-testid="stMetricValue"], [data-testid="stMetricValue"] *,
+[data-testid="stJson"] *, [data-testid="stMarkdownContainer"] { color: var(--bank-text); }
+[data-testid="stText"], [data-testid="stText"] *, [data-testid="stMetricValue"] * { color: var(--bank-text) !important; }
+[data-testid="stMetricLabel"] * { color: var(--bank-muted) !important; }
+[data-testid="stCheckbox"] label p, [data-testid="stRadio"] label p { color: var(--bank-text) !important; }
 [data-testid="stWidgetLabel"] p { font-size: 0.8rem !important; color: var(--bank-text-secondary) !important; font-weight: 550; }
 [data-baseweb="popover"] [role="listbox"], [data-baseweb="menu"] { background: var(--bank-surface) !important; }
 [data-baseweb="popover"] [role="option"] { color: var(--bank-text) !important; }
 [data-baseweb="tag"] { background: var(--bank-primary-soft) !important; color: var(--bank-primary-text) !important; }
 [data-testid="stTextInputRootElement"], [data-testid="stTextInputRootElement"] > div,
 [data-testid="stNumberInputContainer"], [data-testid="stNumberInputContainer"] > div,
+[data-testid="stMultiSelect"] .react-aria-ComboBox > div, [data-testid="stMultiSelect"] .react-aria-ComboBox button,
 [data-testid="stSelectbox"] .react-aria-ComboBox [role="group"],
 [data-testid="stSelectbox"] .react-aria-ComboBox input,
 [data-testid="stSelectbox"] .react-aria-ComboBox button {
@@ -397,7 +442,7 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bank-path-step:last-child { border-right: 0; }
 .bank-path-mark { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--bank-border-strong); display: inline-flex; align-items: center; justify-content: center; font-size: 0.66rem; font-weight: 700; flex: none; }
 .bank-path-step.done { color: var(--bank-text-secondary); }
-.bank-path-step.done .bank-path-mark { background: var(--bank-success-fg); border-color: var(--bank-success-fg); color: #fff; }
+.bank-path-step.done .bank-path-mark { background: var(--bank-success-fg); border-color: var(--bank-success-fg); color: var(--bank-surface); }
 .bank-path-step.current { background: var(--bank-primary-soft); color: var(--bank-primary-text); font-weight: 600; }
 .bank-path-step.current .bank-path-mark { border-color: var(--bank-primary); color: var(--bank-primary-text); }
 .bank-path-step.blocked { background: var(--bank-danger-bg); color: var(--bank-danger-fg); font-weight: 600; }
