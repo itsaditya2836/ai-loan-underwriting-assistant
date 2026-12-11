@@ -37,6 +37,7 @@ from app.database.reviews import get_review_history_for_run
 from app.database.workflow_store import (
     list_application_documents,
 )
+from app.llm.exceptions import LLMErrorCode
 from app.orchestration.langgraph_state import scrub_and_mask_sensitive_text
 from app.orchestration.legacy_projection import (
     LANGGRAPH_PIPELINE_VERSION,
@@ -402,6 +403,22 @@ _SPECIALIST_DISPLAY_NAMES: Dict[str, str] = {
     "credit_risk": "Credit Risk Agent",
     "underwriting_decision": "Underwriting Decision Agent",
 }
+
+
+_LLM_ERROR_CODES = frozenset(code.value for code in LLMErrorCode)
+
+
+def _advisory_call_status(meta: Any) -> Optional[str]:
+    """ANSWERED, FAILED or None (the agent made no AI advisory call)."""
+    call = getattr(meta, "advisory_call", None)
+    if call is None:
+        # A provider error raised before any response (budget cap, disabled
+        # provider) leaves no call audit, only an LLM error code.
+        code = getattr(meta, "error_code", None)
+        return "FAILED" if code in _LLM_ERROR_CODES else None
+    if call.structured_output_valid and not call.degraded:
+        return "ANSWERED"
+    return "FAILED"
 
 
 def _build_safe_advisories(
@@ -867,7 +884,7 @@ def build_safe_state_summary(
     advisories = _build_safe_advisories(case_state)
     dec_res = dec_state.decision_result
     reasons_out: List[Dict[str, Any]] = []
-    for r in (dec_res.reasons if dec_res and dec_res.reasons else dec_state.reasons):
+    for r in dec_res.reasons if dec_res and dec_res.reasons else dec_state.reasons:
         reasons_out.append(
             {
                 "code": str(r.code),
@@ -906,6 +923,7 @@ def build_safe_state_summary(
             ):
                 conflicts_out.append(summary_line)
 
+    dec_meta = statuses.get("underwriting_decision")
     exec_details: Dict[str, Dict[str, Any]] = {}
     for k, m in sorted(statuses.items()):
         exec_details[k] = {
@@ -918,6 +936,13 @@ def build_safe_state_summary(
                 AgentLifecycleStatus.PENDING,
             ),
             "duration_ms": m.duration_ms,
+            # What the agent's AI advisory call did: None when it made none.
+            "llm_status": _advisory_call_status(m),
+            "llm_provider": m.provider if m.advisory_call else None,
+            "llm_model": (
+                (m.advisory_call.returned_model or m.model) if m.advisory_call else None
+            ),
+            "llm_fallback_used": bool(m.fallback_used) if m.advisory_call else False,
             "error": (
                 scrub_and_mask_sensitive_text(m.error_message)
                 .replace("<", "[")
@@ -1084,6 +1109,17 @@ def build_safe_state_summary(
             dec_state.outstanding_review_requirements
         ),
         advisory_summaries=advisories,
+        ai_case_summary=(
+            scrub_and_mask_sensitive_text(dec_state.ai_case_summary).strip() or None
+            if dec_state.ai_case_summary
+            else None
+        ),
+        ai_case_summary_status=dec_state.ai_case_summary_status,
+        ai_case_summary_model=(
+            (dec_meta.advisory_call.returned_model or dec_meta.model)
+            if dec_meta is not None and dec_meta.advisory_call is not None
+            else None
+        ),
         review_history=[
             _build_safe_review_summary(ev)
             for ev in case_state.workflow.human_review_events

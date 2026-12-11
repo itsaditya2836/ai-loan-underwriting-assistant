@@ -501,6 +501,9 @@ class WorkflowSafeStateSummary(BaseModel):
     blocking_factors: List[str] = Field(default_factory=list)
     outstanding_review_requirements: List[str] = Field(default_factory=list)
     advisory_summaries: List[SafeAdvisorySummaryItem] = Field(default_factory=list)
+    ai_case_summary: Optional[str] = None
+    ai_case_summary_status: Optional[str] = None
+    ai_case_summary_model: Optional[str] = None
     review_history: List[SafeReviewEventSummary] = Field(default_factory=list)
     parent_thread_id: Optional[str] = None
     parent_run_id: Optional[str] = None

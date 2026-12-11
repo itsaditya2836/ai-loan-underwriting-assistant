@@ -436,9 +436,15 @@ class FieldComparator:
             return ComparisonResult(
                 ComparisonOutcome.WITHIN_TOLERANCE, ftype, f"similarity {sim:.2f}", sim
             )
-        return ComparisonResult(
-            ComparisonOutcome.CONFLICT, ftype, f"similarity {sim:.2f}", sim
+        from app.fraud.rules import name_spelling_variant
+
+        variant = name_spelling_variant(" ".join(ta), " ".join(tb))
+        detail = (
+            f"likely a spelling variant: letters {variant:.0%} alike, words {sim:.2f}"
+            if variant is not None
+            else f"similarity {sim:.2f}"
         )
+        return ComparisonResult(ComparisonOutcome.CONFLICT, ftype, detail, sim)
 
     def _entity(self, ftype: FieldType, a: Any, b: Any, tol: float) -> ComparisonResult:
         na, nb = normalize_entity_name(a), normalize_entity_name(b)

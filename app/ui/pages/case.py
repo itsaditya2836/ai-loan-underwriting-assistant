@@ -70,10 +70,12 @@ from app.ui.state import (
 from app.ui.viewmodels import (
     CaseView,
     Permissions,
+    ai_advisory_note,
+    ai_summary_view,
+    applicant_facts,
     build_case_view,
     count_rules,
     first_items,
-    format_amount,
     policy_checks,
 )
 from app.ui.views_results import (
@@ -83,6 +85,10 @@ from app.ui.views_results import (
     render_document_review_view,
     render_underwriting_results_view,
     workflow_execution_summary,
+)
+from app.ui.workflow_progress import (
+    start_workflow_with_progress,
+    workflow_error_message,
 )
 
 _CASE_TAB_KEY = "_ui_case_default_tab"
@@ -263,18 +269,16 @@ def _run_evaluation(client: Any, chosen_id: str, record: Dict[str, Any]) -> None
                     docs = bool(client.list_documents(chosen_id))
                 except ApiClientError:
                     docs = False
-            with st.spinner(f"Running underwriting for {chosen_id}…"):
-                resp = client.start_workflow(
-                    chosen_id, thread_id=new_tid, use_existing_documents=docs
-                )
+            resp = start_workflow_with_progress(
+                client, chosen_id, thread_id=new_tid, use_existing_documents=docs
+            )
             clear_workflow_draft_thread_id(chosen_id)
             store_workflow_snapshot(chosen_id, resp["thread_id"], resp)
             st.rerun()
         except ApiClientError as exc:
             if exc.kind not in {"conflict", "timeout"}:
-                render_alert_box(
-                    "Evaluation could not start", exc.message, variant="danger"
-                )
+                title, message = workflow_error_message(exc)
+                render_alert_box(title, message, variant="danger")
                 return
             # 409: an evaluation is already running for this case. Show it
             # instead of starting a duplicate. A read timeout means the request
@@ -468,7 +472,7 @@ def _render_decision_summary(view: CaseView) -> None:
         c_ai, c_human, c_reasons = st.columns([1.05, 1.05, 2.6], gap="medium")
         with c_ai:
             conf = (
-                f'<div class="bank-sub">Confidence {view.ai_confidence:.0f}% (heuristic)</div>'
+                f'<div class="bank-sub">Evidence agreement {view.ai_confidence:.0f}% (how far the sources agree, not certainty)</div>'
                 if view.ai_confidence is not None
                 else ""
             )
@@ -497,6 +501,15 @@ def _render_decision_summary(view: CaseView) -> None:
                 f'<div class="bank-flagline {tone}"><span>{icon}</span><span>{_esc(text)}</span></div>',
                 unsafe_allow_html=True,
             )
+        advisory = view.extra.get("ai_advisory_note")
+        if advisory:
+            text, tone = advisory
+            st.markdown(
+                f'<div class="bank-flagline {tone}"><span>'
+                f"{'&#10003;' if tone == 'ok' else '!'}</span>"
+                f"<span>{_esc(text)}</span></div>",
+                unsafe_allow_html=True,
+            )
         st.markdown(
             '<div class="bank-notice">The AI recommendation is advisory. '
             "An authorised underwriter makes and records the final credit decision.</div>",
@@ -513,11 +526,27 @@ def _fact(label: str, value: str) -> str:
     return f'<div><div class="bank-label">{_esc(label)}</div><div class="bank-fact-val">{_esc(value)}</div></div>'
 
 
+def _render_ai_summary(state_summary: Optional[Dict[str, Any]]) -> None:
+    text, caption = ai_summary_view(state_summary)
+    with st.container(border=True, key="case_ai_summary"):
+        st.markdown(
+            '<div class="bank-card-title">AI case summary '
+            f"{chip('Advisory', 'info')}</div>"
+            + (f'<div class="bank-ai-summary">{_esc(text)}</div>' if text else ""),
+            unsafe_allow_html=True,
+        )
+        st.caption(caption)
+
+
 def _render_summary_tab(
-    view: CaseView, record: Dict[str, Any], ctx: Optional[Dict[str, Any]]
+    view: CaseView,
+    record: Dict[str, Any],
+    ctx: Optional[Dict[str, Any]],
+    state_summary: Optional[Dict[str, Any]] = None,
 ) -> None:
     elig = (ctx or {}).get("eligibility") or {}
-    dti = elig.get("dti_ratio")
+    if view.evaluated and state_summary is not None:
+        _render_ai_summary(state_summary)
     if view.in_progress:
         render_alert_box(
             "Evaluation in progress",
@@ -530,23 +559,26 @@ def _render_summary_tab(
         render_alert_box(divergence["title"], divergence["text"], variant="warning")
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1, st.container(border=True):
-        facts = [
-            ("Monthly income", format_amount(record.get("monthly_income"))),
-            ("Existing EMI", format_amount(record.get("existing_emi"))),
-            ("Credit score", str(record.get("credit_score") or "—")),
-            (
-                "Debt-to-income (current EMIs)",
-                f"{dti:.1f}%" if isinstance(dti, (int, float)) else "—",
-            ),
-            (
-                "Employment",
-                f"{record.get('employment_years', '—')} yrs · {record.get('employment_type', '—')}",
-            ),
-            ("Bank balance", format_amount(record.get("bank_balance"))),
-        ]
+        facts = applicant_facts(record, ctx)
+        if any(doc is not None for _, _, doc in facts):
+            rows = "".join(
+                f'<tr class="{"bank-mismatch" if doc is not None else ""}">'
+                f"<td>{_esc(label)}</td><td>{_esc(form)}</td>"
+                f"<td>{_esc(doc) if doc is not None else '<span class=bank-sub>same</span>'}</td></tr>"
+                for label, form, doc in facts
+            )
+            body = (
+                '<table class="bank-compare"><thead><tr><th></th><th>Form</th>'
+                f"<th>Documents</th></tr></thead><tbody>{rows}</tbody></table>"
+            )
+        else:
+            body = (
+                '<div class="bank-facts">'
+                + "".join(_fact(label, form) for label, form, _ in facts)
+                + "</div>"
+            )
         st.markdown(
-            '<div class="bank-card-title">Applicant and request</div>'
-            f'<div class="bank-facts">{"".join(_fact(k, v) for k, v in facts)}</div>',
+            f'<div class="bank-card-title">Applicant and request</div>{body}',
             unsafe_allow_html=True,
         )
     if view.in_progress:
@@ -566,6 +598,14 @@ def _render_summary_tab(
                 + (f", DTI {doc_dti:.1f}%" if isinstance(doc_dti, (int, float)) else "")
                 + f". Declared figures: {format_compact_status(status)}, {sub.lower()}."
             )
+        elif elig.get("documentary_status"):
+            doc_failed = len(elig.get("documentary_rules_failed") or [])
+            sub = (
+                f"On form figures: {sub.lower()}. On document figures: "
+                f"{format_compact_status(elig['documentary_status'])}"
+                + (f", {doc_failed} rules failed" if doc_failed else "")
+                + "."
+            )
         checks = policy_checks(ctx, limit=5)
         st.markdown(
             f'<div class="bank-card-title">Policy eligibility {head}</div>'
@@ -584,14 +624,27 @@ def _render_summary_tab(
             else '<div class="bank-sub">No risk factors recorded.</div>'
         )
         declared_note = ""
+        doc_basis = risk.get("documentary_basis") or {}
         if divergence and divergence["doc_risk_category"]:
+            # Both scores, each named, so 77.3 here and 71.5 in the reason
+            # codes are not read as one number disagreeing with itself.
             declared_note = (
-                '<div class="bank-sub">On documents. Declared figures: '
+                '<div class="bank-sub">On document figures. On form figures: '
                 f"{_esc(format_compact_status(tier))} "
-                f"{_esc(format_risk_score_display(score))}</div>"
+                f"{_esc(format_risk_score_display(score))}, the score the "
+                "reason codes quote.</div>"
             )
             tier = str(divergence["doc_risk_category"])
             score = divergence["doc_risk_score"]
+        elif (
+            doc_basis.get("substituted_fields")
+            and doc_basis.get("risk_score") is not None
+        ):
+            declared_note = (
+                '<div class="bank-sub">On form figures. On document figures: '
+                f"{_esc(format_compact_status(str(doc_basis.get('risk_category'))))} "
+                f"{_esc(format_risk_score_display(doc_basis.get('risk_score')))}.</div>"
+            )
         st.markdown(
             f'<div class="bank-card-title">Credit risk {chip(format_compact_status(tier))}</div>'
             f'<div class="bank-fact-val">{_esc(format_risk_score_display(score))}</div>'
@@ -835,6 +888,20 @@ def _render_activity_tab(chosen_id: str, loaded: Dict[str, Any], role: Any) -> N
 # ---------------------------------------------------------------------------
 
 
+def _summary_for_ctx(loaded: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The workflow state summary, when it belongs to the run on screen."""
+    thread_state = loaded.get("thread_state") or {}
+    summary = thread_state.get("state_summary")
+    if not summary:
+        return None
+    ctx = loaded.get("ctx") or {}
+    latest = (thread_state.get("thread") or {}).get("latest_run_id")
+    shown = ctx.get("run_id")
+    if ctx.get("source_mode") == "langgraph" or not shown or shown == latest:
+        return summary
+    return None
+
+
 @st.fragment(run_every=5)
 def _watch_running_evaluation(client: Any, thread_id: str) -> None:
     """Poll a running workflow and reload the page once it leaves 'Running'."""
@@ -911,6 +978,11 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
         provenance_issue=loaded["provenance_issue"],
         live_review_status=loaded["live_review_status"],
     )
+    shown_summary = _summary_for_ctx(loaded)
+    if view.evaluated and shown_summary is not None:
+        view.extra["ai_advisory_note"] = ai_advisory_note(
+            shown_summary.get("agent_execution_details")
+        )
 
     if _NOTICE_KEY in st.session_state:
         st.info(st.session_state.pop(_NOTICE_KEY))
@@ -932,7 +1004,7 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
         tab = requested[1]
     t_sum, t_docs, t_an, t_rev, t_act = st.tabs(list(CASE_TABS), default=tab)
     with t_sum:
-        _render_summary_tab(view, record, loaded["ctx"])
+        _render_summary_tab(view, record, loaded["ctx"], _summary_for_ctx(loaded))
     with t_docs:
         render_document_review_view(embedded=True)
     with t_an:

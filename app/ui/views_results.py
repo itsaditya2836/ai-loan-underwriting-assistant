@@ -83,6 +83,10 @@ from app.ui.state import (
     store_live_result,
     store_workflow_snapshot,
 )
+from app.ui.workflow_progress import (
+    start_workflow_with_progress,
+    workflow_error_message,
+)
 
 
 def _render_run_action_header(
@@ -178,17 +182,17 @@ def _render_run_action_header(
                             docs_available = bool(api_client.list_documents(chosen_id))
                         except ApiClientError:
                             docs_available = False
-                    with st.spinner(f"Executing FastAPI workflow for {chosen_id}..."):
-                        wf_resp = api_client.start_workflow(
-                            chosen_id,
-                            thread_id=new_tid,
-                            use_existing_documents=docs_available,
-                        )
+                    wf_resp = start_workflow_with_progress(
+                        api_client,
+                        chosen_id,
+                        thread_id=new_tid,
+                        use_existing_documents=docs_available,
+                    )
                     clear_workflow_draft_thread_id(chosen_id)
                     store_workflow_snapshot(chosen_id, wf_resp["thread_id"], wf_resp)
                     st.rerun()
                 except ApiClientError as exc:
-                    if exc.kind == "conflict":
+                    if exc.kind in {"conflict", "timeout"}:
                         try:
                             existing = api_client.list_threads(
                                 application_id=chosen_id, limit=5
@@ -205,9 +209,8 @@ def _render_run_action_header(
                             pass
                         st.warning(exc.message)
                     else:
-                        render_alert_box(
-                            "Workflow Run Failed", exc.message, variant="danger"
-                        )
+                        title, message = workflow_error_message(exc)
+                        render_alert_box(title, message, variant="danger")
                 finally:
                     st.session_state[STATE_WORKFLOW_START_IN_PROGRESS] = False
             else:
@@ -1321,7 +1324,7 @@ def render_document_review_view(*, embedded: bool = False) -> None:
                     render_kv_grid(
                         [
                             ("Detected Category", dtype),
-                            ("Heuristic Confidence", f"{clf_conf:.1f}%"),
+                            ("Evidence agreement", f"{clf_conf:.1f}%"),
                             (
                                 "Extraction Method",
                                 str(doc.get("extraction_method", "digital")),

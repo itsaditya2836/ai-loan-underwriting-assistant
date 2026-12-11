@@ -1294,7 +1294,7 @@ def _render_case_inspection_tabs(
         render_kv_grid(
             [
                 (
-                    "Heuristic Confidence",
+                    "Evidence agreement",
                     f"{float(run_row.get('decision_confidence', 0.0)):.1f}%",
                 ),
                 (

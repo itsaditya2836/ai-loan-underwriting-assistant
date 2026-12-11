@@ -457,7 +457,7 @@ def render_pipeline_visual(stages: Sequence[Dict[str, Any]]) -> None:
             f'<div class="banking-pipeline-stage">'
             f'<div class="banking-pipeline-stage-top">'
             f'<span class="banking-dot" style="background-color:{color};"></span>'
-            f'<span>{_esc(s.get("label", ""))}</span>'
+            f"<span>{_esc(s.get('label', ''))}</span>"
             f"</div>"
             f'<div class="banking-pipeline-count">{cnt}</div>'
             f"</div>"
@@ -503,7 +503,7 @@ def render_banking_table(
         <div class="banking-table-wrap"{scroll_region}>
             <table class="banking-table">
                 <thead><tr>{th_html}</tr></thead>
-                <tbody>{''.join(tr_list)}</tbody>
+                <tbody>{"".join(tr_list)}</tbody>
             </table>
         </div>
         """,
@@ -663,7 +663,8 @@ def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
                 f"Documentary basis: {doc.get('risk_category')} "
                 f"({float(doc.get('risk_score') or 0.0):.1f}/100, "
                 f"{float(doc.get('score_delta') or 0.0):+.1f} vs declared). "
-                f"Document values used for: {subs}. Credit score stays self-declared."
+                f"That score uses the document figures for: {subs}. "
+                "Credit score stays self-declared."
             )
         else:
             doc_line = (
@@ -722,7 +723,11 @@ def documentary_divergence(
         "title": "Declared figures are not supported by the documents",
         "text": joined[:1].upper()
         + joined[1:]
-        + (f". Document values used for: {', '.join(subs)}." if subs else "."),
+        + (
+            f". The documents give different figures for: {', '.join(subs)}."
+            if subs
+            else "."
+        ),
         "doc_status": doc_status if eligibility_differs else None,
         "doc_dti": elig.get("documentary_dti_ratio"),
         "doc_risk_category": doc.get("risk_category") if risk_differs else None,
@@ -1040,7 +1045,7 @@ def checks_html(rows: Sequence[Tuple[str, str]]) -> str:
     symbols = {"pass": "&#10003;", "fail": "&#10005;", "warn": "!", "na": "&ndash;"}
     items = "".join(
         f'<li><span class="bank-check-icon {s if s in symbols else "na"}">'
-        f'{symbols.get(s, "&ndash;")}</span><span>{_esc(text)}</span></li>'
+        f"{symbols.get(s, '&ndash;')}</span><span>{_esc(text)}</span></li>"
         for s, text in rows
     )
     return f'<ul class="bank-checks">{items}</ul>'

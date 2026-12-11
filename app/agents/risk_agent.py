@@ -367,6 +367,7 @@ class CreditRiskAgent(BaseHybridAgent):
         documentary = self._documentary_basis(applicant, sections, risk_res)
         if documentary is not None:
             risk_res = risk_res.model_copy(update={"documentary_basis": documentary})
+        risk_res = self._qualify_income_stability(risk_res, ver_raw)
         missing_features = [
             fname
             for fname, val in sorted(risk_res.features_used.items())
@@ -601,6 +602,38 @@ class CreditRiskAgent(BaseHybridAgent):
             return True
         return float(doc.existing_emi or 0) > float(declared.existing_emi or 0)
 
+    _INCOME_STABILITY_PREFIX = "Salaried corporate employment provides"
+
+    def _qualify_income_stability(
+        self, risk_res: RiskResult, ver_raw: Dict[str, Any]
+    ) -> RiskResult:
+        """Do not credit "predictable salaried cash flow" when the documents
+        contradict the declared income. Text only; the score is unchanged."""
+        income_disputed = any(
+            str(d.get("field_id")) == "monthly_income"
+            for d in ver_raw.get("discrepancies") or []
+            if isinstance(d, dict)
+        )
+        if not income_disputed:
+            return risk_res
+        kept = [
+            f
+            for f in risk_res.protective_factors
+            if not f.startswith(self._INCOME_STABILITY_PREFIX)
+        ]
+        if len(kept) == len(risk_res.protective_factors):
+            return risk_res
+        return risk_res.model_copy(
+            update={
+                "protective_factors": kept,
+                "risk_factors": [
+                    *risk_res.risk_factors,
+                    "Salaried employment is declared, but the documents do not "
+                    "support the declared income, so cash-flow stability is unconfirmed.",
+                ],
+            }
+        )
+
     def _neutral_credit_score(self) -> Optional[float]:
         """Training median of credit_score, or None without an ML model."""
         model = getattr(self.risk_agent, "ml_model", None)
@@ -683,6 +716,13 @@ class CreditRiskAgent(BaseHybridAgent):
             "tier_changed": doc_res.risk_category != declared.risk_category,
             "tier_worse": tier_worse,
             "substituted_fields": changed,
+            # The document figures themselves, so screens can show them beside
+            # the declared ones (the credit score has no document source).
+            "documentary_values": {
+                field: getattr(doc_applicant, field)
+                for field in changed
+                if field != "credit_score"
+            },
             "note": (
                 f"Same model scored with documentary values; {credit_note}. "
                 "Context for the reviewer, not authoritative."
