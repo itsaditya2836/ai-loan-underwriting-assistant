@@ -75,6 +75,8 @@ Then run the backend and the frontend in two terminals:
 
 Open http://127.0.0.1:18782. Demo passwords are in `$DEMO_DIR/demo-passwords.json`. Sign in as `demo_officer` to submit a case and as `demo_underwriter` to review it. The demo runs fully offline in its own workspace and needs no API keys. [Full runbook](docs/demo/FINAL_DEMO_RUNBOOK.md)
 
+To host it publicly (landing page on Vercel, workbench on a Hugging Face Docker Space), see [Deploying the public demo](docs/DEPLOYMENT.md). `docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo` runs the same container locally.
+
 ## Tests
 
 ```sh
@@ -91,11 +93,11 @@ This is an academic prototype. It is trained and tested on synthetic data only, 
 
 ```
 app/        API, agents, LangGraph workflow, document processing, rules, risk model, Streamlit UI
-landing/    project landing page, shown before sign-in
+landing/    project landing page, shown before sign-in    deploy/  public demo container (start, seed, upload)
 config/     settings          alembic/  database migrations
 scripts/    demo launcher, evaluation and training        tests/  offline test suite
 data/  models/  test-applicants/    synthetic data, the risk model and test dossiers
 docs/       architecture, methodology, evaluation reports, academic material
 ```
 
-More: [How it works](docs/HOW_IT_WORKS.md) · [Architecture diagrams](docs/architecture/PROJECT_ARCHITECTURE.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) · [LLM providers](docs/PROVIDER_ARCHITECTURE.md)
+More: [How it works](docs/HOW_IT_WORKS.md) · [Architecture diagrams](docs/architecture/PROJECT_ARCHITECTURE.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) · [LLM providers](docs/PROVIDER_ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md)

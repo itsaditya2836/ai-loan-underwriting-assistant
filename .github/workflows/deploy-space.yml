@@ -1,0 +1,46 @@
+name: Deploy demo to Hugging Face
+
+# After CI passes on main, upload the demo bundle to the Hugging Face Space.
+# Needs two settings in the GitHub repository:
+#   - secret   HF_TOKEN     a Hugging Face token with write access
+#   - variable HF_SPACE_ID  the Space id, for example someone/loan-underwriting
+# Without them the job is skipped. See docs/DEPLOYMENT.md.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-space
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: >-
+      vars.HF_SPACE_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Upload to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          pip install huggingface_hub
+          python deploy/push_to_space.py
