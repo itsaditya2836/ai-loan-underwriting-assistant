@@ -501,12 +501,12 @@
   /* ------------------------------------------------------------ application showcase */
   const SHOTS = {
     overview: { file: "overview", url: "Overview", caption: "Dashboard: the work queue, cases that need attention and recent decisions for the signed-in role.", alt: "Workbench dashboard with case counts and a list of cases that need attention" },
-    intake: { file: "intake", url: "New application", caption: "Applicant intake: the loan officer enters the declared profile and uploads the PDF dossier.", alt: "New application form with applicant fields and document upload" },
+    intake: { file: "intake", url: "New application", caption: "Applicant intake: a four-step form for the loan officer: applicant details, financials, supporting PDFs, then review and submit.", alt: "New application form at step 1 of 4, applicant details" },
     case: { file: "case", url: "Case · Summary", caption: "Case summary: recommendation, risk gauge, policy and FOIR tiles, and form versus document figures in one view.", alt: "Case summary page with recommendation, risk gauge and comparison tiles" },
-    documents: { file: "documents", url: "Case · Documents", caption: "Document review: each uploaded file with its detected type, processing method and extracted evidence.", alt: "Documents tab listing classified PDFs and extracted fields" },
-    analysis: { file: "analysis", url: "Case · Analysis", caption: "Agent analysis: findings grouped by specialist, with supporting and adverse factors and the blocking tags behind the recommendation.", alt: "Analysis tab showing grouped agent findings and factors" },
-    review: { file: "review", url: "Review queue", caption: "Human review workspace: the underwriter sees the evidence and records an attributed decision. The case submitter cannot act here.", alt: "Underwriter review queue with decision actions" },
-    audit: { file: "audit", url: "Audit history", caption: "Audit history: append-only review and workflow events showing who did what, when and why.", alt: "Audit history table of review and workflow events" },
+    documents: { file: "documents", url: "Case · Documents", caption: "Documents: every uploaded file with its origin, detected type, processing status and the run that used it, plus the required-document checklist.", alt: "Documents tab listing four classified PDFs and the package status" },
+    analysis: { file: "analysis", url: "Case · Analysis", caption: "Analysis: eligibility, risk, fraud and verification results side by side, then the recorded findings grouped by why human review is needed.", alt: "Analysis tab with evaluation details and grouped findings" },
+    review: { file: "review", url: "Review queue", caption: "Review queue: cases waiting for a human decision, most urgent first, with the AI recommendation, risk and the triggers behind it.", alt: "Underwriter review queue listing three pending cases" },
+    audit: { file: "audit", url: "Case · Workflow and audit", caption: "Workflow and audit: the LangGraph thread and stage, the human review status, and each specialist's non-authoritative LLM advisory.", alt: "Workflow and audit panel with thread status and specialist advisories" },
   };
   const tabs = $$("[data-shot]");
   const img = $("[data-shot-img]");
