@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     # run with provider retries can take minutes, so it waits longer.
     api_workflow_read_timeout_seconds: float = Field(default=300.0, gt=0.0, le=1800.0)
 
+    # --- Landing page ---
+    # Where the landing page's "Launch application" buttons send visitors.
+    workbench_url: str = "http://localhost:8501"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

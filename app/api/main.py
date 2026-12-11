@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import get_auth_service, reset_workflow_service
+from app.api.landing import mount_landing_page
 from app.api.routes import (
     applicants,
     audit,
@@ -144,6 +145,10 @@ def create_app() -> FastAPI:
     @application.get("/api/v1/health", tags=["Health"])
     async def health_check() -> dict:
         return {"status": "ok", "version": "1.0.0"}
+
+    # Public landing page at / (static files in landing/, registered last so
+    # every /api route keeps priority).
+    mount_landing_page(application)
 
     return application
 
