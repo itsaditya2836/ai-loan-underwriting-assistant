@@ -430,6 +430,19 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bank-compare td { padding: 5px 6px; border-top: 1px solid var(--bank-border); }
 .bank-compare td:first-child { color: var(--bank-muted); }
 .bank-compare tr.bank-mismatch td:last-child { color: var(--bank-danger-fg); font-weight: 620; }
+.bank-tile { min-height: 92px; }
+.bank-tile-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.bank-tile-num { font-weight: 700; font-size: 1.05rem; color: var(--bank-text); }
+.bank-tile .bank-sub { margin-top: 6px; line-height: 1.35; }
+.bank-reason-lines { margin: 2px 0 4px; }
+.bank-reason-lines details { border-bottom: 1px solid var(--bank-border); padding: 5px 0; font-size: 0.88rem; color: var(--bank-text); }
+.bank-reason-lines details:last-child { border-bottom: 0; }
+.bank-reason-lines summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; list-style: none; }
+.bank-reason-lines summary::-webkit-details-marker { display: none; }
+.bank-reason-lines summary::before { content: "\\25B8"; color: var(--bank-muted); font-size: 0.75rem; }
+.bank-reason-lines details[open] summary::before { content: "\\25BE"; }
+.bank-reason-lines code { font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; color: var(--bank-muted); background: transparent; padding: 0; white-space: nowrap; }
+.bank-reason-lines details .bank-sub { margin: 4px 0 2px 18px; }
 .bank-ai-summary { font-size: 0.98rem; line-height: 1.55; margin: 4px 0 6px; }
 .bank-notice { font-size: 0.78rem; color: var(--bank-muted); margin-top: 6px; }
 .bank-meter { margin-top: 8px; }

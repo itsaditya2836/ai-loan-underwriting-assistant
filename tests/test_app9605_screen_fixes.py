@@ -241,3 +241,71 @@ def test_summary_table_names_both_debt_ratios():
     facts = {label: (form, doc) for label, form, doc in applicant_facts(record, ctx)}
     assert facts["Debt-to-income, existing EMIs only"] == ("6.4%", "21.4%")
     assert facts["Post-loan FOIR, all EMIs incl. this loan"] == ("32.2%", "54.3%")
+
+
+# Layout A: summary strip --------------------------------------------------------
+
+
+def test_reason_headline_keeps_the_first_clause():
+    from app.ui.viewmodels import reason_headline
+
+    text = (
+        "Cross-document discrepancy detected (ANOM-FIN-001): Undisclosed debt "
+        "liability detected: Bank statement ledger exhibits ongoing recurring "
+        "loan EMI debits (INR 21,000.00)."
+    )
+    assert reason_headline(text) == "Undisclosed debt liability detected"
+    assert reason_headline("Short reason.") == "Short reason"
+    long = "x" * 200
+    assert len(reason_headline(long, 40)) == 40
+
+
+def test_summary_strip_leads_with_document_risk_when_it_differs():
+    from app.ui.viewmodels import summary_strip
+
+    ctx = {
+        "eligibility_status": "ELIGIBLE",
+        "eligibility": {
+            "documentary_status": "ELIGIBLE",
+            "rule_results": [{"status": "PASS"}] * 11,
+        },
+        "risk_category": "LOW",
+        "risk_score": 33.0,
+        "risk": {"documentary_basis": _DOC_BASIS},
+    }
+    divergence = documentary_divergence(ctx)
+    strip = summary_strip(ctx, divergence)
+    assert strip["policy"] == {
+        "status": "ELIGIBLE",
+        "sub": "0 of 11 rules failed · documents: Eligible",
+    }
+    assert strip["risk"]["tier"] == "MEDIUM"
+    assert strip["risk"]["score"] == 51.26
+    assert strip["risk"]["sub"] == "On documents. Form figures: Low 33.0"
+    plain = summary_strip(
+        {"eligibility_status": "ELIGIBLE", "risk_category": "LOW", "risk_score": 20.0}
+    )
+    assert plain["risk"] == {
+        "tier": "LOW",
+        "score": 20.0,
+        "sub": "Model score on the form figures",
+    }
+
+
+def test_review_queue_triggers_are_short():
+    from app.ui.views_review import _trigger_line
+
+    triggers = [
+        "Cross-document discrepancy detected (ANOM-FIN-001): Undisclosed debt "
+        "liability detected: Bank statement ledger.",
+        "Cross-document discrepancy detected (ANOM-FIN-002): Bank balance "
+        "inconsistency detected: Declared bank balance.",
+        "Income stress test, post-loan FOIR: 32% on the declared income.",
+        "Anomaly indicators require human investigation.",
+    ]
+    assert _trigger_line(triggers) == (
+        "Undisclosed debt liability detected · Bank balance inconsistency "
+        "detected · Income stress test, post-loan FOIR · +1 more"
+    )
+    assert _trigger_line(["WORKFLOW_AWAITING_HUMAN_REVIEW"]).startswith("Workflow")
+    assert _trigger_line([]) == "None"

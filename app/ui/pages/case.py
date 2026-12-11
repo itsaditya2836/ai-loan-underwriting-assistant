@@ -35,7 +35,6 @@ from app.ui.components import (
     format_pipeline_status_display,
     format_risk_score_display,
     outcome_html,
-    reasons_html,
     render_alert_box,
     render_banking_table,
     render_empty_state,
@@ -77,6 +76,9 @@ from app.ui.viewmodels import (
     count_rules,
     first_items,
     policy_checks,
+    reason_headline,
+    summary_strip,
+    top_reasons,
 )
 from app.ui.views_results import (
     _context_from_db_record,
@@ -467,54 +469,117 @@ def _render_header(
     render_stage_path(view.stages)
 
 
-def _render_decision_summary(view: CaseView) -> None:
-    with st.container(border=True, key="case_decision_summary"):
-        c_ai, c_human, c_reasons = st.columns([1.05, 1.05, 2.6], gap="medium")
-        with c_ai:
+def _tile(label: str, head_html: str, sub: str, key: str) -> None:
+    with st.container(border=True, key=key):
+        st.markdown(
+            f'<div class="bank-tile"><div class="bank-label">{_esc(label)}</div>'
+            f'<div class="bank-tile-head">{head_html}</div>'
+            f'<div class="bank-sub">{_esc(sub)}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+
+def _reason_lines_html(rows: List[Any]) -> str:
+    """One line per reason; the full sentence opens on click."""
+    items = "".join(
+        f"<details><summary><code>{_esc(code)}</code>"
+        f"<span>{_esc(reason_headline(text))}</span></summary>"
+        f'<div class="bank-sub">{_esc(text)}</div></details>'
+        for code, text in rows
+    )
+    return f'<div class="bank-reason-lines">{items}</div>'
+
+
+def _render_decision_summary(
+    view: CaseView,
+    ctx: Optional[Dict[str, Any]] = None,
+    state_summary: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Summary strip: the four facts an underwriter needs first, then the
+    reasons in one line each and the AI case summary, all above the tabs."""
+    divergence = None if view.in_progress else documentary_divergence(ctx)
+    strip = summary_strip(ctx, divergence)
+    with st.container(key="case_decision_summary"):
+        c1, c2, c3, c4 = st.columns(4, gap="small")
+        with c1:
             conf = (
-                f'<div class="bank-sub">Evidence agreement {view.ai_confidence:.0f}% (how far the sources agree, not certainty)</div>'
+                f"Evidence agreement {view.ai_confidence:.0f}% (how far the sources agree)"
                 if view.ai_confidence is not None
-                else ""
+                else "Advisory only"
             )
-            st.markdown(
-                f'<div class="bank-label">AI recommendation · advisory</div>'
-                f"{outcome_html(view.ai_label, view.ai_variant)}{conf}",
-                unsafe_allow_html=True,
+            _tile(
+                "AI recommendation · advisory",
+                outcome_html(view.ai_label, view.ai_variant),
+                conf,
+                "case_tile_ai",
             )
-        with c_human:
-            st.markdown(
-                f'<div class="bank-label">Final human decision</div>'
-                f"{outcome_html(view.human_label, view.human_variant)}"
-                f'<div class="bank-sub">{_esc(view.human_note)}</div>',
-                unsafe_allow_html=True,
-            )
-        with c_reasons:
+        if view.in_progress or not view.evaluated:
+            pending = "Evaluating…" if view.in_progress else "Not evaluated"
+            with c2:
+                _tile(
+                    "Policy eligibility", chip(pending, "info"), "—", "case_tile_policy"
+                )
+            with c3:
+                _tile("Credit risk", chip(pending, "info"), "—", "case_tile_risk")
+        else:
+            policy, risk = strip["policy"], strip["risk"]
+            with c2:
+                _tile(
+                    "Policy eligibility",
+                    chip(format_compact_status(policy["status"])),
+                    policy["sub"],
+                    "case_tile_policy",
+                )
+            with c3:
+                _tile(
+                    "Credit risk",
+                    chip(format_compact_status(risk["tier"]))
+                    + f' <span class="bank-tile-num">'
+                    f"{_esc(format_risk_score_display(risk['score']))}</span>",
+                    risk["sub"],
+                    "case_tile_risk",
+                )
+        with c4:
             text, tone = view.flag_summary
-            icon = {"ok": "&#10003;", "warn": "!", "bad": "&#9888;"}.get(tone, "")
-            reasons = (
-                '<div class="bank-sub">Reasons appear when the evaluation finishes.</div>'
-                if view.in_progress
-                else reasons_html(view.top_reasons)
+            lines = [p.strip().rstrip(".") for p in text.split(";") if p.strip()]
+            head = {"ok": "Clear", "warn": "Check", "bad": f"{len(lines)} finding(s)"}
+            _tile(
+                "Flags",
+                chip(
+                    head.get(tone, "Check"),
+                    {"ok": "success", "warn": "warning"}.get(tone, "danger"),
+                ),
+                " · ".join(lines),
+                "case_tile_flags",
             )
-            st.markdown(
-                f'<div class="bank-label">Top reasons</div>{reasons}'
-                f'<div class="bank-flagline {tone}"><span>{icon}</span><span>{_esc(text)}</span></div>',
-                unsafe_allow_html=True,
+
+        if view.in_progress:
+            reasons = '<div class="bank-sub">Reasons appear when the evaluation finishes.</div>'
+        else:
+            rows = top_reasons(ctx, limit=6) if ctx else list(view.top_reasons)
+            reasons = (
+                _reason_lines_html(rows)
+                if rows
+                else '<div class="bank-sub">No reason codes recorded for this evaluation.</div>'
             )
         advisory = view.extra.get("ai_advisory_note")
+        advisory_html = ""
         if advisory:
-            text, tone = advisory
-            st.markdown(
-                f'<div class="bank-flagline {tone}"><span>'
-                f"{'&#10003;' if tone == 'ok' else '!'}</span>"
-                f"<span>{_esc(text)}</span></div>",
-                unsafe_allow_html=True,
+            a_text, a_tone = advisory
+            advisory_html = (
+                f'<div class="bank-flagline {a_tone}"><span>'
+                f"{'&#10003;' if a_tone == 'ok' else '!'}</span>"
+                f"<span>{_esc(a_text)}</span></div>"
             )
         st.markdown(
+            '<div class="bank-label">Reasons · click a line for the full text</div>'
+            f"{reasons}{advisory_html}"
             '<div class="bank-notice">The AI recommendation is advisory. '
             "An authorised underwriter makes and records the final credit decision.</div>",
             unsafe_allow_html=True,
         )
+    if view.evaluated and state_summary is not None:
+        _render_ai_summary(state_summary)
 
 
 # ---------------------------------------------------------------------------
@@ -551,8 +616,6 @@ def _render_summary_tab(
     state_summary: Optional[Dict[str, Any]] = None,
 ) -> None:
     elig = (ctx or {}).get("eligibility") or {}
-    if view.evaluated and state_summary is not None:
-        _render_ai_summary(state_summary)
     if view.in_progress:
         render_alert_box(
             "Evaluation in progress",
@@ -1000,7 +1063,7 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
             f"The workflow checkpoint is saved, but audit sync reports {thread_state.get('legacy_sync_status')}. Open the Analysis tab to recover it.",
             variant="warning",
         )
-    _render_decision_summary(view)
+    _render_decision_summary(view, loaded["ctx"], shown_summary)
     if view.in_progress and client is not None and loaded["thread_id"]:
         _watch_running_evaluation(client, loaded["thread_id"])
 

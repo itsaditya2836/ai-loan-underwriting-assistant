@@ -72,6 +72,7 @@ from app.ui.state import (
     queue_existing_applicant_for_intake,
     store_workflow_snapshot,
 )
+from app.ui.viewmodels import reason_headline
 from app.ui.views_results import (
     _context_from_workflow_state,
     workflow_ctx_to_run_record,
@@ -83,6 +84,20 @@ _ACTION_UI_LABELS: Dict[str, HumanReviewAction] = {
     "Request Additional Information": HumanReviewAction.REQUEST_ADDITIONAL_INFO,
     "Return for Further Investigation": HumanReviewAction.RETURN_FOR_INVESTIGATION,
 }
+
+
+def _trigger_line(triggers: List[Any], limit: int = 3) -> str:
+    """Short queue text: status tokens as labels, sentences cut to their
+    first clause, at most ``limit`` items plus a count of the rest."""
+    items = [
+        format_compact_status(str(t)) if " " not in str(t) else reason_headline(t, 60)
+        for t in triggers
+        if str(t).strip()
+    ]
+    if not items:
+        return "None"
+    more = len(items) - limit
+    return " · ".join(items[:limit]) + (f" · +{more} more" if more > 0 else "")
 
 
 def _format_utc_short(ts: Optional[str]) -> str:
@@ -656,10 +671,7 @@ def render_underwriter_review_queue_view() -> None:
                     item["applicant_name"],
                     format_compact_status(item["ai_recommendation"]),
                     format_compact_status(item["risk_category"]),
-                    " · ".join(
-                        format_compact_status(t) for t in item["attention_triggers"]
-                    )
-                    or "None",
+                    _trigger_line(item["attention_triggers"]),
                     format_compact_status(item["human_review_status"]),
                     (
                         format_compact_status(item["human_decision"])

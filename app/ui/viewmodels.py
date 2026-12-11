@@ -545,6 +545,75 @@ def first_items(items: Sequence[Any], limit: int = 3) -> List[str]:
     return [str(x) for x in list(items or [])[:limit] if str(x).strip()]
 
 
+_REASON_PREFIX = re.compile(
+    r"^Cross-document discrepancy detected \([A-Z]+-[A-Z]+-\d+\):\s*"
+)
+
+
+def reason_headline(text: Any, limit: int = 90) -> str:
+    """The first clause of a reason, for a one-line list.
+
+    "Cross-document discrepancy detected (ANOM-FIN-001): Undisclosed debt
+    liability detected: Bank statement..." -> "Undisclosed debt liability
+    detected". The full sentence stays one click away."""
+    body = _REASON_PREFIX.sub("", str(text or "").strip())
+    cut = len(body)
+    for sep in (": ", ". ", "; "):
+        idx = body.find(sep)
+        if 0 < idx < cut:
+            cut = idx
+    head = body[:cut].rstrip(".")
+    if len(head) > limit:
+        head = head[: limit - 1].rstrip() + "…"
+    return head
+
+
+def summary_strip(
+    ctx: Optional[Mapping[str, Any]],
+    divergence: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Values for the policy and credit-risk tiles above the case tabs.
+
+    When the documents change the picture, the tile leads with the document
+    figures and names the form figures underneath, the same rule the Summary
+    cards follow."""
+    ctx = ctx or {}
+    elig = ctx.get("eligibility") or {}
+    failed, total = count_rules(ctx)
+    status = str(ctx.get("eligibility_status") or "UNAVAILABLE")
+    policy_sub = f"{failed} of {total} rules failed" if total else "No rule results"
+    policy_status = status
+    if divergence and divergence.get("doc_status"):
+        policy_status = str(divergence["doc_status"])
+        policy_sub = f"On documents. Form figures: {status.replace('_', ' ').title()}"
+    elif elig.get("documentary_status"):
+        doc = str(elig["documentary_status"]).replace("_", " ").title()
+        policy_sub += f" · documents: {doc}"
+
+    risk = ctx.get("risk") or {}
+    doc_basis = risk.get("documentary_basis") or {}
+    tier = str(ctx.get("risk_category") or "UNAVAILABLE")
+    score = ctx.get("risk_score")
+    risk_sub = "Model score on the form figures"
+    if divergence and divergence.get("doc_risk_category"):
+        risk_sub = f"On documents. Form figures: {tier.title()} " + (
+            f"{float(score):.1f}" if score is not None else "n/a"
+        )
+        tier = str(divergence["doc_risk_category"])
+        score = divergence.get("doc_risk_score")
+    elif (
+        doc_basis.get("substituted_fields") and doc_basis.get("risk_score") is not None
+    ):
+        risk_sub = (
+            f"On form figures. Documents: {str(doc_basis.get('risk_category')).title()} "
+            f"{float(doc_basis['risk_score']):.1f}"
+        )
+    return {
+        "policy": {"status": policy_status, "sub": policy_sub},
+        "risk": {"tier": tier, "score": score, "sub": risk_sub},
+    }
+
+
 __all__ = [
     "CaseView",
     "NextAction",
@@ -552,6 +621,8 @@ __all__ = [
     "build_case_view",
     "count_rules",
     "first_items",
+    "reason_headline",
+    "summary_strip",
     "flag_summary",
     "format_amount",
     "next_action",
