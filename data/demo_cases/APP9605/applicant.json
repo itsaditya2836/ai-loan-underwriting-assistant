@@ -1,0 +1,15 @@
+{
+  "age": 34,
+  "applicant_id": "APP9605",
+  "bank_balance": 420000.0,
+  "credit_score": 790,
+  "employment_type": "Salaried",
+  "employment_years": 8.0,
+  "existing_emi": 8000.0,
+  "loan_amount": 1500000.0,
+  "loan_tenure": 60,
+  "monthly_expenses": 30000.0,
+  "monthly_income": 125000.0,
+  "name": "Priya Kulkarni",
+  "number_of_dependents": 1
+}
