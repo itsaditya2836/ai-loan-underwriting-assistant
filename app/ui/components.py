@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import streamlit as st
@@ -657,14 +658,18 @@ def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
     doc = risk.get("documentary_basis") or None
     doc_line = None
     if doc:
-        subs = ", ".join(sorted((doc.get("substituted_fields") or {}).keys()))
-        if subs:
+        fields, credit_note = documentary_field_split(doc)
+        if fields or credit_note:
             doc_line = (
                 f"Documentary basis: {doc.get('risk_category')} "
                 f"({float(doc.get('risk_score') or 0.0):.1f}/100, "
                 f"{float(doc.get('score_delta') or 0.0):+.1f} vs declared). "
-                f"That score uses the document figures for: {subs}. "
-                "Credit score stays self-declared."
+                + (
+                    f"That score uses the document figures for: {', '.join(fields)}. "
+                    if fields
+                    else ""
+                )
+                + (credit_note or "Credit score stays self-declared.")
             )
         else:
             doc_line = (
@@ -677,6 +682,48 @@ def risk_explanation_rows(risk: Mapping[str, Any]) -> Dict[str, Any]:
         "documentary_line": doc_line,
         "documentary_worse": bool(doc and doc.get("tier_worse")),
     }
+
+
+_DOC_FIELD_LABELS = {
+    "monthly_income": "monthly income",
+    "existing_emi": "existing EMI",
+    "bank_balance": "bank balance",
+    "employment_years": "employment years",
+}
+_MEDIAN_NOTE = re.compile(
+    r"credit score \((\d+(?:\.\d+)?)\) is held at the training median \((\d+(?:\.\d+)?)\)"
+)
+
+
+def documentary_field_split(
+    doc: Optional[Mapping[str, Any]],
+) -> Tuple[List[str], Optional[str]]:
+    """The figures the documents contradict, and a note on the credit score.
+
+    The documentary rescore can also neutralise the credit score. That is not
+    a document figure (no document carries a bureau score), so it is reported
+    on its own line instead of in the list of mismatched figures."""
+    subs = sorted(((doc or {}).get("substituted_fields") or {}).keys())
+    fields = [
+        _DOC_FIELD_LABELS.get(f, f.replace("_", " "))
+        for f in subs
+        if f != "credit_score"
+    ]
+    if "credit_score" not in subs:
+        return fields, None
+    match = _MEDIAN_NOTE.search(str((doc or {}).get("note") or ""))
+    if match:
+        note = (
+            f"The self-declared credit score ({match.group(1)}) is held at the model's "
+            f"training median ({match.group(2)}) in that score, because the documents "
+            "contradict the income or EMI."
+        )
+    else:
+        note = (
+            "The self-declared credit score is held at the model's training median in "
+            "that score, because the documents contradict the income or EMI."
+        )
+    return fields, note
 
 
 def documentary_divergence(
@@ -719,15 +766,17 @@ def documentary_divergence(
             f"{ctx.get('risk_category')}"
         )
     joined = "; ".join(parts)
+    doc_fields, credit_note = documentary_field_split(doc)
     return {
         "title": "Declared figures are not supported by the documents",
         "text": joined[:1].upper()
         + joined[1:]
         + (
-            f". The documents give different figures for: {', '.join(subs)}."
-            if subs
+            f". The documents give different figures for: {', '.join(doc_fields)}."
+            if doc_fields
             else "."
-        ),
+        )
+        + (f" {credit_note}" if credit_note else ""),
         "doc_status": doc_status if eligibility_differs else None,
         "doc_dti": elig.get("documentary_dti_ratio"),
         "doc_risk_category": doc.get("risk_category") if risk_differs else None,

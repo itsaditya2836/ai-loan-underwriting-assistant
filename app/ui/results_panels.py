@@ -37,7 +37,7 @@ from app.ui.results_context import (  # noqa: F401  (re-exported, audit F-22)
 from app.ui.state import (
     store_workflow_snapshot,
 )
-from app.ui.viewmodels import eligibility_subtitle
+from app.ui.viewmodels import eligibility_subtitle, reason_code_label
 
 
 def _render_workflow_hybrid_panel(
@@ -376,7 +376,7 @@ def _render_evaluation_details(ctx: Dict[str, Any]) -> None:
                 headers=["Code", "Category", "Severity", "Source", "Summary"],
                 rows=[
                     [
-                        str(r.get("code", "")),
+                        reason_code_label(r.get("code", ""), r.get("description")),
                         str(r.get("category", "")),
                         str(r.get("severity", "")),
                         str(r.get("source_agent", "")),

@@ -176,6 +176,12 @@ def _inspect_api_applicant_context(
     return ctx
 
 
+def _plain_label(value: object) -> str:
+    """MANUAL_REVIEW -> Manual review, for receipts and notices."""
+    text = str(value or "").replace("_", " ").strip()
+    return text[:1].upper() + text[1:].lower() if text else ""
+
+
 def _render_intake_receipt() -> None:
     """Display completion confirmation banner cleanly after a successful submission."""
     receipt = st.session_state.get(STATE_LAST_SUBMISSION_RECEIPT)
@@ -219,13 +225,11 @@ def _render_intake_receipt() -> None:
             )
         elif thread_id:
             st.success(
-                f"Submitted `{app_id}` to Backend Workflow `{thread_id}` ({wf_status or 'ACTIVE'}) — "
-                f"AI Recommendation: **{rec}**"
+                f"Application {app_id} was evaluated. AI recommendation: "
+                f"**{_plain_label(rec)}** · {_plain_label(wf_status or 'active')}."
             )
-            st.caption(
-                f"Workflow Sync Status: `{legacy_sync_status or 'UNKNOWN'}`"
-                + (f" · Audit Run: `{run_id}`" if run_id else "")
-            )
+            if legacy_sync_status not in (None, "", "NOT_APPLICABLE", "SYNCED"):
+                st.caption(f"Audit record: {_plain_label(legacy_sync_status)}")
         else:
             st.success(
                 f"Submitted `{app_id}` in {receipt.get('duration_ms', 0.0):.1f} ms — "
@@ -241,7 +245,7 @@ def _render_intake_receipt() -> None:
         b1, b2, b3, b4 = st.columns(4)
         with b1:
             if st.button(
-                "Open App Workspace",
+                "Open case",
                 key="receipt_goto_workspace",
                 type="primary",
                 width="stretch",
@@ -1209,6 +1213,11 @@ def render_new_application_view() -> None:
                                     "The evaluation is still running on the server. "
                                     "This page updates when it finishes."
                                 )
+                                navigate_to(
+                                    "Application Details",
+                                    applicant_id=validated_applicant.applicant_id,
+                                    thread_id=existing_tid,
+                                )
                                 st.rerun()
                             store_workflow_snapshot(
                                 validated_applicant.applicant_id,
@@ -1273,6 +1282,20 @@ def render_new_application_view() -> None:
                             "duration_ms": 0.0,
                         }
                         clear_intake_after_submission(generate_applicant_reference())
+                        # Open the evaluated case straight away; the receipt
+                        # stays for when the officer comes back to this page.
+                        st.session_state["_ui_results_workflow_notice"] = (
+                            f"Evaluation complete for {validated_applicant.applicant_id}. "
+                            "AI recommendation: "
+                            f"{_plain_label(state_sum.get('recommendation') or 'MANUAL_REVIEW')}."
+                        )
+                        navigate_to(
+                            "Application Details",
+                            applicant_id=validated_applicant.applicant_id,
+                            run_id=wf_resp.get("legacy_run_id")
+                            or wf_resp.get("run_id"),
+                            thread_id=wf_resp["thread_id"],
+                        )
                         st.rerun()
                 else:
                     try:

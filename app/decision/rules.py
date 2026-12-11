@@ -314,6 +314,8 @@ class DecisionRulesEngine:
                 if f.severity in self.policy.blocking_anomaly_severities
             ]
             if blocking_flags:
+                # HIGH flags first, so the reason list reads in severity order.
+                blocking_flags.sort(key=lambda f: f.severity != AnomalySeverity.HIGH)
                 for flag in blocking_flags:
                     code = (
                         "DEC-ANOM-001"
@@ -937,9 +939,15 @@ class DecisionRulesEngine:
         # Risk Factors
         if risk_res and not self._is_risk_unavailable(analysis):
             if risk_res.risk_category in [RiskLevel.LOW, RiskLevel.MEDIUM]:
-                positive_factors.append(
-                    f"Repayment risk tier assessed as {risk_res.risk_category.value} (Score: {risk_res.risk_score:.1f}/100)."
-                )
+                tier_msg = f"Repayment risk tier assessed as {risk_res.risk_category.value} (Score: {risk_res.risk_score:.1f}/100)."
+                doc_basis = getattr(risk_res, "documentary_basis", None) or {}
+                if doc_basis.get("tier_worse"):
+                    tier_msg = (
+                        f"Repayment risk tier assessed as {risk_res.risk_category.value} on the form figures "
+                        f"(Score: {risk_res.risk_score:.1f}/100); on the document figures it is "
+                        f"{doc_basis.get('risk_category')} ({float(doc_basis.get('risk_score') or 0):.1f}/100)."
+                    )
+                positive_factors.append(tier_msg)
             elif risk_res.risk_category == RiskLevel.BORDERLINE:
                 msg = f"Borderline credit risk profile (Score: {risk_res.risk_score:.1f}/100)."
                 negative_factors.append(msg)
