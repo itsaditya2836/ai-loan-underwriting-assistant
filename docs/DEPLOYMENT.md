@@ -19,9 +19,10 @@ Hugging Face was the first choice, but new free Spaces can no longer run Docker 
 
 `Dockerfile` installs Tesseract and the runtime requirements (no pytest, black or ruff) and runs `deploy/start.sh`, which:
 
-1. wipes `~/data`, then runs `deploy/seed_demo.py all` in one short-lived process: it creates the shared demo accounts and registers eight synthetic applicants through an in-process copy of the API, uploading their documents and running the agents. Five come from `data/synthetic_data` (APP0003, APP0002, APP0001, APP0016, APP0017, documents in `data/documents`) and three are the hand-built test dossiers in `data/demo_cases` (APP9601 Vikram Deshpande, APP9604 Rahul Sawant, APP9605 Priya Kulkarni). The underwriter approves APP0003; the other seven wait in the review queue. The seed cases always run with the LLMs off, so a wake-up never spends LLM quota;
+1. wipes `~/data`, then creates the shared demo accounts (`deploy/seed_demo.py users`);
 2. starts `deploy/serve.py`: FastAPI in a background thread on `127.0.0.1:8001` (unreachable from outside) and Streamlit on `$PORT` in the main thread. One process, because the API and the workbench import the same ~300 MB of libraries and the free instance has 512 MB;
-3. starts over with fresh data every `PUBLIC_DEMO_RESET_HOURS` (24 by default), or at once if the process stops.
+3. registers eight synthetic applicants and runs the agents (`deploy/seed_demo.py cases`): five from `data/synthetic_data` (APP0003, APP0002, APP0001, APP0016, APP0017, documents in `data/documents`) and the three hand-built test dossiers in `data/demo_cases` (APP9601 Vikram Deshpande, APP9604 Rahul Sawant, APP9605 Priya Kulkarni). The underwriter approves APP0003; the other seven wait in the review queue;
+4. starts over with fresh data every `PUBLIC_DEMO_RESET_HOURS` (24 by default), or at once if the process stops.
 
 On Render the free service also sleeps after 15 minutes without visitors and loses its disk, so every wake-up starts from fresh demo data.
 
@@ -44,7 +45,7 @@ So the first visitor after a sleep waits about two minutes. The demo is usable b
 
 | Concern | What the demo does |
 | --- | --- |
-| LLM keys on free tiers | Gemini, Groq and fallback are off in the image; the decisions are deterministic either way. To switch the advisory agents on, set `GROQ_API_KEY`, `GEMINI_API_KEY` (and `_2`), `GROQ_ENABLED=true`, `GEMINI_ENABLED=true`, `DEFAULT_LLM_PROVIDER=groq`, `LLM_FALLBACK_ENABLED=true` and `LLM_FALLBACK_PROVIDER=gemini` in Render's Environment. Then every visitor's run spends your free quota (seed cases do not), and uploads go to a free-tier API. |
+| LLM keys on free tiers | Gemini, Groq and fallback are off in the image. The decisions are deterministic, so the demo loses only the advisory text. Leave the LLM keys empty: anyone could spend the quota, and uploads would go to a free-tier API. |
 | Shared accounts | `demo_officer`, `demo_underwriter` and `demo_supervisor` share the published `PUBLIC_DEMO_PASSWORD`. Because their password is public, they are exempt from login throttling and lockout (otherwise one visitor could lock everyone out). Every other account keeps both. |
 | Administrator | No admin account exists unless you set `DEMO_ADMIN_PASSWORD`. It is never shown on the page and keeps throttling and lockout. |
 | Secrets | Render generates `JWT_SECRET_KEY` (`generateValue` in `render.yaml`); without it `start.sh` makes a random one per start. No `.env` file goes into the image (`.dockerignore`). |
