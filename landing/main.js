@@ -28,6 +28,10 @@
       toStreamlit("streamlit:setComponentValue", { value: "signin", dataType: "json" });
     });
   });
+  // Streamlit gives the frame scrolling="no", so the body is the scroller there.
+  if (inWorkbench) document.documentElement.classList.add("in-workbench");
+  const scroller = inWorkbench ? document.body : window;
+  const scrollTop = () => (inWorkbench ? document.body.scrollTop : window.scrollY);
   if (inWorkbench) {
     toStreamlit("streamlit:componentReady");
     toStreamlit("streamlit:setFrameHeight", { height: window.parent.innerHeight || 900 });
@@ -48,9 +52,9 @@
   /* ------------------------------------------------------------ navigation */
   const nav = $("[data-nav]");
   const toggle = $("[data-nav-toggle]");
-  const setSolid = () => nav.classList.toggle("is-solid", window.scrollY > 16);
+  const setSolid = () => nav.classList.toggle("is-solid", scrollTop() > 16);
   setSolid();
-  window.addEventListener("scroll", setSolid, { passive: true });
+  scroller.addEventListener("scroll", setSolid, { passive: true });
 
   const closeMenu = () => {
     nav.removeAttribute("data-open");

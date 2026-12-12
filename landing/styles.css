@@ -72,6 +72,11 @@ em { font-family: var(--font-serif); font-style: italic; font-weight: 400; lette
 .mono, code, pre { font-family: var(--font-mono); font-size: .86em; }
 section[id], main [id] { scroll-margin-top: calc(var(--nav-h) + 8px); }
 
+/* Inside the Streamlit workbench the page is an iframe with scrolling="no",
+   which blocks the frame's own scrolling. The body scrolls instead. */
+html.in-workbench { height: 100%; overflow: hidden; }
+html.in-workbench body { height: 100%; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+
 .wrap { width: min(var(--wrap), 100% - 48px); margin-inline: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .skip-link { position: absolute; left: 16px; top: -48px; z-index: 100; background: var(--card); color: var(--ink); padding: 8px 14px; border-radius: var(--r-sm); }
@@ -703,7 +708,7 @@ section[id], main [id] { scroll-margin-top: calc(var(--nav-h) + 8px); }
 
 /* ---------------------------------------------------------------- motion preferences */
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  html, html.in-workbench body { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
   .js .reveal { opacity: 1; transform: none; }
   .graph__edges path.e-flow { stroke-dasharray: none; }
