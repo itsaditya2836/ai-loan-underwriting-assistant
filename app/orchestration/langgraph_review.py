@@ -47,6 +47,7 @@ from app.orchestration.langgraph_state import (
     graph_state_to_loan_case_state,
     scrub_and_mask_sensitive_text,
 )
+from app.review.override import OverrideReasonError, validate_override_reason
 from app.review.service import validate_review_transition
 from app.schemas import (
     AgentExecutionMetadata,
@@ -1125,6 +1126,10 @@ class HumanReviewMixin:
             if action == HumanReviewAction.APPROVE
             else ("REJECT" if action == HumanReviewAction.REJECT else None)
         )
+        try:
+            validate_override_reason(ai_rec, action, reason)
+        except OverrideReasonError as exc:
+            raise InvalidHumanReviewResumeError(str(exc)) from exc
 
         sub_hash = client_hash or computed_hash
 

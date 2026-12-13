@@ -22,10 +22,18 @@ import streamlit as st
 
 from app.auth.permissions import Permission, check_permission
 from app.database.audit import get_applicant_run_history
+from app.review.override import is_ai_override
 from app.review.service import get_case_review_summary, record_additional_info_return
 from app.schemas.applicant import Applicant
 from app.schemas.review import ReviewStatus
 from app.ui.api_client import ApiClientError, build_ui_api_client, is_api_mode_enabled
+from app.ui.case_tools import (
+    render_document_viewer,
+    render_override_panel,
+    render_report_button,
+    render_verdict_explainer,
+    render_what_if,
+)
 from app.ui.components import (
     _esc,
     checks_html,
@@ -416,6 +424,15 @@ def _render_header(
         with b2:
             with st.popover("More", width="stretch"):
                 ran_any = False
+                if view.evaluated and not view.in_progress and loaded["ctx"]:
+                    ran_any = True
+                    render_report_button(
+                        record,
+                        loaded["ctx"],
+                        loaded["case_summary"],
+                        get_authenticated_ui_user(),
+                        key="case_menu_report",
+                    )
                 if (
                     perms.can_initiate
                     and view.evaluated
@@ -816,6 +833,7 @@ def _render_summary_tab(
             "Not evaluated yet", "Run the evaluation to see the policy rules and risk."
         )
         return
+    render_verdict_explainer(ctx)
     c1, c2 = st.columns([6, 5], gap="small")
     with c1, tile():
         checks = policy_checks(ctx, limit=50)
@@ -890,6 +908,7 @@ def _render_review_tab(
 ) -> None:
     case_summary = loaded["case_summary"]
     render_human_vs_ai_summary_panel(case_summary)
+    render_override_panel(chosen_id, loaded, client, role, get_authenticated_ui_user())
     status = str(
         loaded.get("live_review_status")
         or case_summary.get("human_review_status")
@@ -973,6 +992,14 @@ def _render_review_tab(
                     f"{format_compact_status(ev.get('previous_review_status'))} → {format_compact_status(ev.get('new_review_status'))}",
                     (
                         format_compact_status(ev.get("human_decision"))
+                        + (
+                            " (AI override)"
+                            if is_ai_override(
+                                ev.get("original_ai_recommendation"),
+                                ev.get("human_decision"),
+                            )
+                            else ""
+                        )
                         if ev.get("human_decision")
                         else "—"
                     ),
@@ -1214,8 +1241,12 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
     with t_sum:
         _render_summary_tab(view, record, loaded["ctx"], _summary_for_ctx(loaded))
     with t_docs:
+        if view.evaluated and not view.in_progress:
+            render_document_viewer(chosen_id, record, loaded["ctx"], client)
         render_document_review_view(embedded=True)
     with t_an:
+        if view.evaluated and not view.in_progress:
+            render_what_if(chosen_id, record, loaded["ctx"])
         render_underwriting_results_view(embedded=True)
     with t_rev:
         _render_review_tab(chosen_id, record, loaded, client, role)
