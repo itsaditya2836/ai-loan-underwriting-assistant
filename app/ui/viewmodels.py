@@ -836,6 +836,7 @@ __all__ = [
     "CaseView",
     "RISK_BANDS",
     "bento_figures",
+    "foir_breakdown",
     "summary_parts",
     "credited_positive_factors",
     "factor_rows",
@@ -1155,3 +1156,90 @@ def bento_figures(
             }
         )
     return {"foir": foir, "compare": compare}
+
+
+def _benchmark_rate() -> float:
+    try:
+        from app.eligibility.policy import EligibilityPolicy
+
+        return float(EligibilityPolicy.default_policy().benchmark_annual_interest_rate)
+    except Exception:  # pragma: no cover - policy module always present in repo
+        return 0.105
+
+
+def foir_breakdown(
+    record: Mapping[str, Any], ctx: Optional[Mapping[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """Where the monthly income goes once the new EMI starts, and the requested
+    amount against the largest loan that keeps FOIR at the cap.
+
+    Uses the document figures when the documents give them (the same rule as
+    the FOIR tile) and the form otherwise. ``None`` when the evaluation did
+    not record a proposed EMI or there is no income to divide.
+    """
+    risk = (ctx or {}).get("risk") or {}
+    doc_values = (risk.get("documentary_basis") or {}).get("documentary_values") or {}
+    elig = (ctx or {}).get("eligibility") or {}
+    new_emi = _num(elig.get("proposed_emi"))
+    income = _num(doc_values.get("monthly_income"))
+    on_documents = income is not None
+    if income is None:
+        income = _num(record.get("monthly_income"))
+    existing = _num(doc_values.get("existing_emi"))
+    if existing is None:
+        existing = _num(record.get("existing_emi"))
+    requested = _num(record.get("loan_amount"))
+    tenure = _num(record.get("loan_tenure"))
+    rate = _benchmark_rate()
+    if new_emi is None and requested and tenure:
+        from app.utils.finance import amortized_emi
+
+        new_emi = amortized_emi(requested, rate, int(tenure))
+    if new_emi is None or not income or income <= 0:
+        return None
+    existing = existing or 0.0
+    outgoing = existing + new_emi
+    scale = max(income, outgoing)
+    left = income - outgoing
+    segments = [
+        ("Existing EMIs", existing, "var(--bank-warning-fg)"),
+        ("New EMI", new_emi, "var(--bank-primary)"),
+        (
+            ("Short each month", -left, "var(--bank-danger-fg)")
+            if left < 0
+            else ("Left after EMIs", left, "var(--bank-success-border)")
+        ),
+    ]
+    # The policy's own figure is on the form; with document figures in play,
+    # recompute it on the same basis as the bar above.
+    capacity = None if on_documents else _num(elig.get("max_eligible_amount"))
+    if capacity is None and tenure:
+        # Largest principal whose EMI keeps FOIR at the cap over the same tenure.
+        room = income * _post_loan_cap() / 100.0 - existing
+        r, n = rate / 12.0, int(tenure)
+        capacity = (
+            max(0.0, room) * ((1 + r) ** n - 1) / (r * (1 + r) ** n)
+            if r > 0
+            else room * n
+        )
+    return {
+        "income": income,
+        "on_documents": on_documents,
+        "segments": [
+            {
+                "label": label,
+                "value": value,
+                "text": ("−" if label == "Short each month" else "")
+                + format_amount(value),
+                "pct": round(max(0.0, value) / scale * 100, 2),
+                "colour": colour,
+            }
+            for label, value, colour in segments
+        ],
+        "short": left < 0,
+        "requested": requested,
+        "capacity": capacity,
+        "over_capacity": bool(
+            requested is not None and capacity is not None and requested > capacity
+        ),
+    }

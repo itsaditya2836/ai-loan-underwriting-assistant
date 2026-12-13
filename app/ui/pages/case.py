@@ -77,6 +77,8 @@ from app.ui.viewmodels import (
     count_rules,
     credited_positive_factors,
     first_items,
+    foir_breakdown,
+    format_amount,
     policy_checks,
     reason_headline,
     summary_parts,
@@ -551,17 +553,85 @@ def _foir_tile_html(view: CaseView, foir: Optional[Dict[str, Any]]) -> str:
             "All EMIs including this loan, over monthly income</div></div>"
         )
     value, cap = float(foir["value"]), float(foir["cap"])
-    width = max(2.0, min(100.0, value))
-    cls = "bad" if foir["over_cap"] else ("" if value > cap * 0.75 else "ok")
+    form = foir.get("form")
+    top = max([100.0, value + 8] + ([float(form) + 8] if form is not None else []))
+    top = float(int((top + 9.999) // 10 * 10))
+    colour = (
+        "var(--bank-danger-fg)"
+        if foir["over_cap"]
+        else (
+            "var(--bank-warning-fg)" if value > cap * 0.85 else "var(--bank-success-fg)"
+        )
+    )
     sub = "On documents" if foir["on_documents"] else "On form figures"
-    if foir["on_documents"] and foir.get("form") is not None:
-        sub += f" · form said {float(foir['form']):.1f}%"
+    form_marker = ""
+    if foir["on_documents"] and form is not None:
+        sub += f" · form said {float(form):.1f}%"
+        form_marker = (
+            f'<i class="form" style="left:{min(float(form), top) / top * 100:.1f}%" '
+            'title="Form figure"></i>'
+        )
     return (
         f'<div class="bento-tile">{head}<span>cap {cap:.0f}%</span></div>'
-        f'<div class="bento-big">{value:.1f}%</div>'
-        f'<div class="bento-bar"><span class="{cls}" style="width:{width:.1f}%"></span>'
-        f'<i style="left:{min(cap, 100):.1f}%"></i></div>'
+        f'<div class="bento-big" style="color:{colour}">{value:.1f}%</div>'
+        f'<div class="foir-scale"><span style="width:{min(value, top) / top * 100:.1f}%;background:{colour}"></span>'
+        f'<i style="left:{cap / top * 100:.1f}%" title="Cap"></i>{form_marker}</div>'
+        f'<div class="foir-ticks"><span>0%</span><span>cap {cap:.0f}%</span><span>{top:.0f}%</span></div>'
         f'<div class="bento-sub">{_esc(sub)}</div></div>'
+    )
+
+
+def _income_tile_html(breakdown: Optional[Dict[str, Any]], tenure: Any) -> str:
+    """Where the monthly income goes, and requested amount against capacity."""
+    if not breakdown:
+        return ""
+    stack = "".join(
+        f'<span style="width:{seg["pct"]}%;background:{seg["colour"]}" title="{_esc(seg["label"])}"></span>'
+        for seg in breakdown["segments"]
+    )
+    rows = []
+    for seg in breakdown["segments"]:
+        label = seg["label"]
+        if label == "New EMI" and tenure:
+            label = f"New EMI · {tenure} months"
+        value_colour = (
+            "var(--bank-danger-fg)"
+            if seg["label"] == "Short each month"
+            else (
+                "var(--bank-success-fg)"
+                if seg["label"] == "Left after EMIs"
+                else "var(--bank-text)"
+            )
+        )
+        rows.append(
+            f'<div><i style="background:{seg["colour"]}"></i>{_esc(label)}'
+            f'<b style="color:{value_colour}">{_esc(seg["text"])}</b></div>'
+        )
+    basis = "on documents" if breakdown["on_documents"] else "on the form"
+    cap_html = ""
+    req, capy = breakdown.get("requested"), breakdown.get("capacity")
+    if req and capy is not None:
+        top = max(req, capy) or 1.0
+        req_colour = (
+            "var(--bank-danger-fg)"
+            if breakdown["over_capacity"]
+            else "var(--bank-primary)"
+        )
+        cap_html = (
+            '<div class="foir-section"><div class="foir-section-title">Requested amount vs capacity</div>'
+            f'<div class="foir-cap-row"><span>Requested</span><b style="color:{req_colour}">{_esc(format_amount(req))}</b></div>'
+            f'<div class="foir-cap-bar"><span style="width:{req / top * 100:.1f}%;background:{req_colour}"></span></div>'
+            f'<div class="foir-cap-row"><span>Capacity at the cap</span><b style="color:var(--bank-success-fg)">{_esc(format_amount(capy))}</b></div>'
+            f'<div class="foir-cap-bar"><span style="width:{capy / top * 100:.1f}%;background:var(--bank-success-fg)"></span></div>'
+            '<div class="bento-sub">Capacity is the largest loan that keeps FOIR at the policy cap over the same tenure.</div></div>'
+        )
+    return (
+        '<div class="bento-tile" style="height:auto">'
+        '<div class="foir-section-title">Where the monthly income goes</div>'
+        f'<div class="bento-sub">Income {basis} {_esc(format_amount(breakdown["income"]))}</div>'
+        f'<div class="foir-stack">{stack}</div>'
+        f'<div class="foir-legend">{"".join(rows)}</div>'
+        f"{cap_html}</div>"
     )
 
 
@@ -617,7 +687,7 @@ def _render_decision_summary(
                 tier_chip = chip(tier)
             st.markdown(
                 '<div class="bento-tile" style="min-height:300px">'
-                f'<div class="bento-tile-label"><span>Credit risk</span>{tier_chip}</div>'
+                f'<div class="bento-tile-label"><span>Risk-o-meter</span>{tier_chip}</div>'
                 f"{gauge}</div>",
                 unsafe_allow_html=True,
             )
@@ -675,6 +745,13 @@ def _render_decision_summary(
                     f'<div class="bento-sub">{_esc(_AI_DISCLAIMER)}</div></div>',
                     unsafe_allow_html=True,
                 )
+            if not pending:
+                income_html = _income_tile_html(
+                    foir_breakdown(record or {}, ctx),
+                    (record or {}).get("loan_tenure"),
+                )
+                if income_html:
+                    st.markdown(income_html, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
