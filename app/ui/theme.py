@@ -4,10 +4,11 @@ One place for colour, type and spacing. Components reference the CSS
 variables defined here (``--bank-*``) and never hard-code colours, so the
 light and dark themes stay in step.
 
-The look follows the landing page (``landing/``): Midnight Indigo. A night
-sidebar, warm paper ground, white tiles of mixed sizes, indigo for primary
-actions and selection, and green, amber and coral washes for status. Type
-is Geist with Geist Mono for identifiers (set in config.toml).
+The look follows the "Loan Officer Dashboard" mockups (Ocean): a navy
+sidebar, cool grey ground, white tiles of mixed sizes, ocean blue for
+primary actions and selection, amber for counts that need the user, and
+green, amber and coral washes for status. Dark mode is a soft graphite.
+Type is Geist with Geist Mono for identifiers (set in config.toml).
 """
 
 from __future__ import annotations
@@ -20,45 +21,48 @@ from app.ui.state import STATE_UI_THEME
 
 # Semantic colours keep one meaning in both palettes: green = approve /
 # verified, coral = reject / blocking, amber = manual review / warning,
-# indigo = in progress / info, grey = pending. Indigo is used only for
+# blue = in progress / info, grey = pending. Ocean blue is used only for
 # navigation, primary actions and selection, never for a decision outcome.
+# The amber "badge" colour marks counts that need the user (sidebar badge).
 THEME_PALETTES: Dict[str, Dict[str, str]] = {
     "light": {
-        "bg": "#F6F5F1",
+        "bg": "#F3F5F8",
         "surface": "#FFFFFF",
-        "surface_alt": "#FAF9F6",
-        "surface_hover": "#F1EFE9",
-        "border": "#E2DFD5",
-        "border_strong": "#D3CFC3",
-        "text": "#13152C",
-        "text_secondary": "#3B3E57",
-        "muted": "#676A80",
-        "primary": "#3730A3",
-        "primary_hover": "#4C46C4",
-        "primary_soft": "#E9E9F8",
-        "primary_text": "#3730A3",
+        "surface_alt": "#F8F9FB",
+        "surface_hover": "#EDF0F5",
+        "border": "#DDE2EA",
+        "border_strong": "#CBD2DD",
+        "text": "#111827",
+        "text_secondary": "#374151",
+        "muted": "#5F6B7C",
+        "primary": "#2453C9",
+        "primary_hover": "#3464DB",
+        "primary_soft": "#E6EDFB",
+        "primary_text": "#1E47B0",
         "on_primary": "#FFFFFF",
-        "accent": "#E9E9F8",
-        "accent_text": "#2A2580",
-        "peach": "#F5E6CC",
-        "hero_bg": "#0B0E29",
-        "hero_text": "#ECEDF8",
-        "hero_muted": "#A9ADCC",
-        "hero_chip": "#1A2050",
+        "accent": "#E6EDFB",
+        "accent_text": "#1E47B0",
+        "badge": "#F2B544",
+        "on_badge": "#1A1406",
+        "peach": "#F8ECD6",
+        "hero_bg": "#0F1B33",
+        "hero_text": "#EAF0FB",
+        "hero_muted": "#9FB0CC",
+        "hero_chip": "#1A2A4A",
         # Case hero tinted by the AI recommendation: a soft shade of the
         # verdict card's own hue, dark text on top.
         "hero_tone_success": "#E3F1EA",
         "hero_tone_warning": "#F8ECD6",
         "hero_tone_danger": "#FBE7E2",
-        "hero_tone_neutral": "#EEECE5",
-        "hero_tone_text": "#13152C",
-        "hero_tone_muted": "#3B3E57",
+        "hero_tone_neutral": "#EBEEF3",
+        "hero_tone_text": "#111827",
+        "hero_tone_muted": "#374151",
         "hero_tone_chip": "rgba(255,255,255,0.75)",
         "teal": "#1E6B5F",
         "teal_soft": "#E4F2EF",
         "amber": "#9A6213",
         "coral": "#B33F2C",
-        "purple": "#4447C2",
+        "purple": "#5B4FC4",
         "success_bg": "#E3F1EA",
         "success_border": "#BFE0D1",
         "success_fg": "#1F6A4E",
@@ -68,97 +72,105 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "danger_bg": "#FBE7E2",
         "danger_border": "#F2C5BA",
         "danger_fg": "#A33A27",
-        "info_bg": "#E9E9F8",
-        "info_border": "#CFD0F3",
-        "info_fg": "#3730A3",
-        "purple_bg": "#ECECFC",
-        "purple_border": "#D4D5FA",
-        "purple_fg": "#4447C2",
+        "info_bg": "#E6EDFB",
+        "info_border": "#C6D5F5",
+        "info_fg": "#1E47B0",
+        "purple_bg": "#EEEBFA",
+        "purple_border": "#D7D1F4",
+        "purple_fg": "#5B4FC4",
         "teal_bg": "#E4F2EF",
         "teal_border": "#BCDDD6",
         "teal_fg": "#1E6B5F",
-        "neutral_bg": "#EEECE5",
-        "neutral_border": "#E2DFD5",
-        "neutral_fg": "#3B3E57",
+        "neutral_bg": "#EBEEF3",
+        "neutral_border": "#DDE2EA",
+        "neutral_fg": "#374151",
         "shadow": "0 1px 2px rgba(17, 17, 17, 0.04)",
-        "sidebar_bg": "#0B0E29",
-        "sidebar_surface": "#12173A",
-        "sidebar_hover": "#1A2050",
-        "sidebar_line": "rgba(176, 182, 255, 0.13)",
-        "sidebar_text": "#ECEDF8",
-        "sidebar_muted": "#A9ADCC",
-        "sidebar_active": "#3730A3",
+        "sidebar_bg": "#0F1B33",
+        "sidebar_surface": "#16253F",
+        "sidebar_hover": "#1C2E4E",
+        "sidebar_line": "rgba(160, 190, 255, 0.12)",
+        "sidebar_text": "#EAF0FB",
+        "sidebar_muted": "#9FB0CC",
+        "sidebar_active": "#2453C9",
+        "toggle_on": "#2453C9",
+        "toggle_off": "#D4DCEA",
         "input_bg": "#FFFFFF",
         "grid_filter": "none",
         "color_scheme": "light",
     },
+    # Dark is a soft graphite, not near-black: surfaces step up in grey and
+    # the accent turns to a light ocean blue with dark text on it.
     "dark": {
-        "bg": "#0B0E29",
-        "surface": "#12173A",
-        "surface_alt": "#161C45",
-        "surface_hover": "#1A2050",
-        "border": "#232A5C",
-        "border_strong": "#2F3770",
-        "text": "#ECEDF8",
-        "text_secondary": "#C9CCEA",
-        "muted": "#A9ADCC",
-        "primary": "#8E93F0",
-        "primary_hover": "#A5A9F5",
-        "primary_soft": "#1F2560",
-        "primary_text": "#A5A9F5",
-        "on_primary": "#0B0E29",
-        "accent": "#8E93F0",
-        "accent_text": "#0B0E29",
+        "bg": "#3A3D43",
+        "surface": "#464A51",
+        "surface_alt": "#4B4F57",
+        "surface_hover": "#545861",
+        "border": "#595E67",
+        "border_strong": "#6A6F79",
+        "text": "#FFFFFF",
+        "text_secondary": "#E6E7EA",
+        "muted": "#C6C8CE",
+        "primary": "#A3BFFF",
+        "primary_hover": "#BCD1FF",
+        "primary_soft": "rgba(163, 191, 255, 0.20)",
+        "primary_text": "#B7CDFF",
+        "on_primary": "#14181F",
+        "accent": "rgba(163, 191, 255, 0.20)",
+        "accent_text": "#B7CDFF",
+        "badge": "#F2B544",
+        "on_badge": "#1A1406",
         "peach": "#E7B865",
-        "hero_bg": "#1A2050",
-        "hero_text": "#ECEDF8",
-        "hero_muted": "#A9ADCC",
-        "hero_chip": "#232A5C",
-        "hero_tone_success": "#10302A",
-        "hero_tone_warning": "#33270F",
-        "hero_tone_danger": "#3A1A1A",
-        "hero_tone_neutral": "#161C45",
-        "hero_tone_text": "#ECEDF8",
-        "hero_tone_muted": "#C9CCEA",
-        "hero_tone_chip": "rgba(255,255,255,0.10)",
+        "hero_bg": "#2E3238",
+        "hero_text": "#FFFFFF",
+        "hero_muted": "#C9CBD1",
+        "hero_chip": "#4A5060",
+        "hero_tone_success": "#3E5A4E",
+        "hero_tone_warning": "#5C5138",
+        "hero_tone_danger": "#61443F",
+        "hero_tone_neutral": "#4B4F57",
+        "hero_tone_text": "#FFFFFF",
+        "hero_tone_muted": "#E6E7EA",
+        "hero_tone_chip": "rgba(255,255,255,0.14)",
         "teal": "#7FD6C4",
-        "teal_soft": "#0F2E2B",
-        "amber": "#E7B865",
-        "coral": "#F09A88",
-        "purple": "#B4B6F8",
-        "success_bg": "rgba(111, 207, 165, 0.13)",
-        "success_border": "rgba(111, 207, 165, 0.36)",
-        "success_fg": "#6FCFA5",
-        "warning_bg": "rgba(231, 184, 101, 0.14)",
-        "warning_border": "rgba(231, 184, 101, 0.38)",
-        "warning_fg": "#E7B865",
-        "danger_bg": "rgba(240, 154, 136, 0.14)",
-        "danger_border": "rgba(240, 154, 136, 0.40)",
-        "danger_fg": "#F09A88",
-        "info_bg": "rgba(142, 147, 240, 0.16)",
-        "info_border": "rgba(142, 147, 240, 0.40)",
-        "info_fg": "#A5A9F5",
-        "purple_bg": "rgba(180, 182, 248, 0.16)",
-        "purple_border": "rgba(180, 182, 248, 0.40)",
-        "purple_fg": "#B4B6F8",
-        "teal_bg": "rgba(127, 214, 196, 0.14)",
-        "teal_border": "rgba(127, 214, 196, 0.38)",
-        "teal_fg": "#7FD6C4",
-        "neutral_bg": "#161C45",
-        "neutral_border": "#2A3168",
-        "neutral_fg": "#C9CCEA",
-        "shadow": "0 1px 2px rgba(0, 0, 0, 0.4)",
-        "sidebar_bg": "#070920",
-        "sidebar_surface": "#12173A",
-        "sidebar_hover": "#1A2050",
-        "sidebar_line": "rgba(176, 182, 255, 0.13)",
-        "sidebar_text": "#ECEDF8",
-        "sidebar_muted": "#A9ADCC",
-        "sidebar_active": "#4C46C4",
-        "input_bg": "#0E1233",
+        "teal_soft": "#3B5450",
+        "amber": "#F8D894",
+        "coral": "#FFBCAE",
+        "purple": "#CDBDFF",
+        "success_bg": "rgba(120, 220, 170, 0.18)",
+        "success_border": "rgba(120, 220, 170, 0.45)",
+        "success_fg": "#9AEBC6",
+        "warning_bg": "rgba(245, 200, 110, 0.18)",
+        "warning_border": "rgba(245, 200, 110, 0.45)",
+        "warning_fg": "#F8D894",
+        "danger_bg": "rgba(255, 150, 130, 0.18)",
+        "danger_border": "rgba(255, 150, 130, 0.45)",
+        "danger_fg": "#FFBCAE",
+        "info_bg": "rgba(163, 191, 255, 0.18)",
+        "info_border": "rgba(163, 191, 255, 0.45)",
+        "info_fg": "#C2D5FF",
+        "purple_bg": "rgba(205, 189, 255, 0.18)",
+        "purple_border": "rgba(205, 189, 255, 0.45)",
+        "purple_fg": "#D9CCFF",
+        "teal_bg": "rgba(127, 214, 196, 0.16)",
+        "teal_border": "rgba(127, 214, 196, 0.42)",
+        "teal_fg": "#9BE3D3",
+        "neutral_bg": "#50545C",
+        "neutral_border": "#626770",
+        "neutral_fg": "#E6E7EA",
+        "shadow": "inset 0 0 0 1px rgba(255, 255, 255, 0.07)",
+        "sidebar_bg": "#2D3035",
+        "sidebar_surface": "#393C42",
+        "sidebar_hover": "#43474E",
+        "sidebar_line": "rgba(255, 255, 255, 0.10)",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_muted": "#C6C8CE",
+        "sidebar_active": "#3B66D6",
+        "toggle_on": "#5F86E8",
+        "toggle_off": "#6A6F79",
+        "input_bg": "#3F4248",
         # st.dataframe draws on a canvas with the static (light) config theme,
         # which CSS colours cannot reach; invert it in the dark theme.
-        "grid_filter": "invert(0.9) hue-rotate(180deg)",
+        "grid_filter": "invert(0.86) hue-rotate(180deg)",
         "color_scheme": "dark",
     },
 }
@@ -194,6 +206,8 @@ def _variables(t: Dict[str, str]) -> str:
         "on_primary": "on-primary",
         "accent": "accent",
         "accent_text": "accent-text",
+        "badge": "badge",
+        "on_badge": "on-badge",
         "peach": "peach",
         "hero_bg": "hero-bg",
         "hero_text": "hero-text",
@@ -214,6 +228,8 @@ def _variables(t: Dict[str, str]) -> str:
         "sidebar_text": "sidebar-text",
         "sidebar_muted": "sidebar-muted",
         "sidebar_active": "sidebar-active",
+        "toggle_on": "toggle-on",
+        "toggle_off": "toggle-off",
         "grid_filter": "grid-filter",
     }
     lines = [f"--bank-{css}: {t[key]};" for key, css in names.items()]
@@ -750,18 +766,18 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 .bento-hero.tone-info, .bento-hero.tone-neutral { --bank-hero-bg: var(--bank-hero-tone-neutral); }
 .bento-hero[class*="tone-"] .bento-avatar { background: var(--bank-surface); color: var(--bank-text) !important; }
 .bento-hero-top { display: flex; align-items: center; gap: 12px; }
-.bento-avatar { width: 50px; height: 50px; border-radius: 16px; background: var(--bank-peach); color: #13152C !important; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; flex: none; }
+.bento-avatar { width: 50px; height: 50px; border-radius: 16px; background: var(--bank-peach); color: #111827 !important; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; flex: none; }
 .bento-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
 .bento-name-sub { font-size: 0.82rem; color: var(--bank-hero-muted) !important; }
 .bento-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .bento-pills span { background: var(--bank-hero-chip); border-radius: 999px; padding: 5px 11px; font-size: 0.8rem; }
 .bento-rec { border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; margin-top: auto; }
-.bento-rec, .bento-rec * { color: #13152C !important; }
-.bento-rec.warning { background: #E7B865; }
+.bento-rec, .bento-rec * { color: #111827 !important; }
+.bento-rec.warning { background: #E8B860; }
 .bento-rec.danger { background: #E89C8B; }
 .bento-rec.success { background: #9FD8BC; }
 .bento-hero.tone-success .bento-rec.success { background: #84CBA8; }
-.bento-rec.info, .bento-rec.neutral { background: #D9DAF5; }
+.bento-rec.info, .bento-rec.neutral { background: #CFDCF7; }
 .bento-rec-label { font-size: 0.74rem; font-weight: 650; opacity: 0.8; }
 .bento-rec-value { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 .bento-rec-side { margin-left: auto; font-size: 0.8rem; font-weight: 650; text-align: right; max-width: 45%; }
@@ -847,21 +863,165 @@ div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] , .st-emotion-c
 
 /* Sign-in */
 .st-key-sign_in { max-width: 420px; margin: 8vh auto 0; background: var(--bank-surface); border: 0; border-radius: var(--bank-r-xl); padding: 28px 28px 18px; }
-/* Sign-in: the landing page's night backdrop behind the card. */
+/* Sign-in: the navy of the sidebar behind the card. */
 [data-testid="stAppViewContainer"]:has(.st-key-sign_in) {
   background:
-    radial-gradient(ellipse 60% 50% at 70% 0%, rgba(76, 70, 196, 0.38), transparent 70%),
-    radial-gradient(rgba(176, 182, 255, 0.14) 1px, transparent 1px) 0 0 / 22px 22px,
-    #0B0E29 !important;
+    radial-gradient(ellipse 60% 50% at 70% 0%, rgba(36, 83, 201, 0.40), transparent 70%),
+    radial-gradient(rgba(160, 190, 255, 0.14) 1px, transparent 1px) 0 0 / 22px 22px,
+    #0F1B33 !important;
 }
 [data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stHeader"],
 [data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stMain"] { background: transparent !important; }
-[data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stToolbar"] * { color: #A9ADCC !important; }
-.st-key-sign_in { box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.55); border: 1px solid rgba(176, 182, 255, 0.18) !important; }
+[data-testid="stAppViewContainer"]:has(.st-key-sign_in) [data-testid="stToolbar"] * { color: #9FB0CC !important; }
+.st-key-sign_in { box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.55); border: 1px solid rgba(160, 190, 255, 0.18) !important; }
 .st-key-sign_in .bank-brand-mark { background: transparent; padding: 0; overflow: hidden; border-radius: 8px; }
 .st-key-sign_in .bank-brand-mark svg { width: 100%; height: 100%; display: block; }
 [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) { background: var(--bank-info-bg) !important; color: var(--bank-info-fg) !important; }
 [data-testid="stAlertContentInfo"], [data-testid="stAlertContentInfo"] p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) [data-testid="stAlertDynamicIcon"] { color: var(--bank-info-fg) !important; }
+
+/* ---------------------------------------------------------------
+   Ocean layer (Loan Officer Dashboard mockups): navy rail, cool
+   grey ground, ocean-blue selection. Later rules win.
+   --------------------------------------------------------------- */
+.bank-icon { font-family: "Material Symbols Rounded"; font-weight: 400; font-style: normal; font-size: 20px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; }
+.bank-page-title { font-size: 1.75rem !important; letter-spacing: -0.03em; }
+.bank-page-sub { font-size: 0.95rem; color: var(--bank-muted); }
+
+/* Sidebar rail */
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] p { font-size: 0.94rem !important; font-weight: 600 !important; }
+[data-testid="stSidebar"] label[data-testid="stRadioOption"] { padding: 9px 14px !important; }
+[data-testid="stSidebar"] [data-testid="stCheckbox"] label > div:not([data-testid]) { background: var(--bank-toggle-off) !important; }
+[data-testid="stSidebar"] [data-testid="stCheckbox"] label:has(input:checked) > div:not([data-testid]) { background: var(--bank-toggle-on) !important; }
+[data-testid="stSidebar"] [data-testid="stCheckbox"] label > div:not([data-testid]) > div { background: #FFFFFF !important; }
+[data-testid="stSidebar"] .bank-account { border-radius: 18px; }
+
+/* Buttons and inputs */
+.stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] { box-shadow: 0 1px 2px rgba(15, 27, 51, 0.10); }
+.stButton > button:hover, [data-testid="stPopover"] > div > button:hover { border-color: var(--bank-primary) !important; color: var(--bank-primary-text) !important; }
+.stButton > button[kind="primary"]:hover { color: var(--bank-on-primary) !important; }
+[data-testid="stTextInputRootElement"]:focus-within, [data-baseweb="input"]:focus-within { border-color: var(--bank-primary) !important; box-shadow: 0 0 0 3px var(--bank-primary-soft) !important; }
+
+/* Pills (st.pills / segmented filters) */
+[data-testid="stButtonGroup"] button { border-radius: 999px !important; border: 1px solid var(--bank-border) !important; background: var(--bank-surface) !important; color: var(--bank-text) !important; font-weight: 600 !important; min-height: 36px; }
+[data-testid="stButtonGroup"] button p { color: inherit !important; }
+[data-testid="stButtonGroup"] button[kind$="Active"], [data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[aria-pressed="true"] { background: var(--bank-primary) !important; border-color: var(--bank-primary) !important; color: var(--bank-on-primary) !important; }
+
+/* Case path: done steps get a soft-blue tick, the current one is solid blue. */
+.bank-path-step.done .bank-path-mark { background: var(--bank-primary-soft); border-color: transparent; color: var(--bank-primary-text); }
+.bank-path-step.current .bank-path-mark { background: transparent; }
+
+/* Home: needs-attention rows */
+.home-attn { display: flex; gap: 14px; align-items: flex-start; }
+.home-attn-icon { flex: none; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.home-attn-icon .bank-icon { font-size: 21px; }
+.home-attn-icon.tone-danger { background: var(--bank-danger-bg); color: var(--bank-danger-fg); }
+.home-attn-icon.tone-warning { background: var(--bank-warning-bg); color: var(--bank-warning-fg); }
+.home-attn-icon.tone-success { background: var(--bank-success-bg); color: var(--bank-success-fg); }
+.home-attn-icon.tone-info { background: var(--bank-info-bg); color: var(--bank-info-fg); }
+.home-attn-icon.tone-neutral, .home-attn-icon.tone-teal, .home-attn-icon.tone-purple { background: var(--bank-neutral-bg); color: var(--bank-neutral-fg); }
+.home-attn-main { min-width: 0; }
+.home-attn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.home-attn-head b { font-size: 0.98rem; color: var(--bank-text); }
+.home-id { font-family: "Geist Mono", ui-monospace, Menlo, monospace; font-size: 0.76rem; color: var(--bank-muted); }
+.home-attn-text { color: var(--bank-text-secondary); font-size: 0.88rem; line-height: 1.5; margin-top: 4px; }
+[class*="st-key-priority_task_"] { padding: 14px 0; }
+
+/* Home: navy quick-start tile */
+.st-key-home_quick { background: var(--bank-hero-bg); border-radius: var(--bank-r-xl); padding: 22px 22px 20px; gap: 12px !important; height: 100%; box-sizing: border-box; }
+.st-key-home_quick * { color: var(--bank-hero-text); }
+.home-quick-eyebrow { font-size: 0.78rem; font-weight: 600; color: var(--bank-hero-muted) !important; }
+.home-quick-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.025em; margin-top: 2px; }
+.home-quick-text { font-size: 0.9rem; color: var(--bank-hero-muted) !important; margin-top: 6px; line-height: 1.5; }
+.home-quick-label { font-size: 0.78rem; font-weight: 600; color: var(--bank-hero-muted) !important; border-top: 1px solid rgba(160, 190, 255, 0.16); padding-top: 14px; margin-top: 6px; }
+.st-key-home_quick .stButton > button { background: var(--bank-hero-text) !important; border: 0 !important; min-height: 44px; }
+.st-key-home_quick .stButton > button, .st-key-home_quick .stButton > button * { color: var(--bank-hero-bg) !important; }
+.st-key-home_quick .stButton > button:hover { opacity: 0.92; }
+.st-key-dash_quick_continue_draft button { background: var(--bank-hero-chip) !important; justify-content: space-between !important; text-align: left; }
+.st-key-dash_quick_continue_draft button, .st-key-dash_quick_continue_draft button * { color: var(--bank-hero-text) !important; }
+
+/* Home: the case board */
+[class*="st-key-home_col_"] { background: var(--bank-surface-alt); border-radius: 18px; padding: 14px 12px; gap: 8px !important; height: 100%; box-sizing: border-box; }
+.home-col-head { display: flex; align-items: center; gap: 8px; font-size: 0.92rem; color: var(--bank-text); padding: 0 4px; }
+.home-col-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.home-col-count { color: var(--bank-muted); font-size: 0.8rem; font-weight: 500; }
+.home-col-sub { font-size: 0.78rem; color: var(--bank-muted); padding: 2px 4px 6px; }
+.home-board-empty, .home-board-more { font-size: 0.8rem; color: var(--bank-muted); padding: 4px; }
+[class*="st-key-home_card_"] { position: relative; background: var(--bank-surface); border: 1px solid var(--bank-border); border-radius: 14px; padding: 12px 14px; transition: border-color 120ms ease, box-shadow 120ms ease; }
+[class*="st-key-home_card_"]:hover { border-color: var(--bank-primary); box-shadow: 0 6px 18px rgba(15, 27, 51, 0.08); }
+[class*="st-key-home_card_"] .stButton, [class*="st-key-home_card_"] [data-testid="stElementContainer"]:has(.stButton) { position: absolute !important; inset: 0; margin: 0 !important; z-index: 2; }
+[class*="st-key-home_card_"] .stButton button { width: 100% !important; height: 100% !important; opacity: 0; cursor: pointer; }
+.home-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.home-card-top b { font-size: 0.9rem; color: var(--bank-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.home-card-top .home-id { flex: none; font-size: 0.7rem; }
+.home-card-amt { font-size: 0.84rem; color: var(--bank-text-secondary); margin-top: 3px; }
+.home-card-line { font-size: 0.8rem; margin-top: 6px; color: var(--bank-muted); }
+.home-card-line.tone-success { color: var(--bank-success-fg); }
+.home-card-line.tone-danger { color: var(--bank-danger-fg); }
+.home-card-line.tone-warning { color: var(--bank-warning-fg); }
+.home-card-line.tone-info { color: var(--bank-info-fg); }
+@media (max-width: 960px) { [class*="st-key-home_col_"] { height: auto; } }
+
+/* Applications: progress segments in the stage column */
+.cases-progress { display: inline-flex; gap: 4px; }
+.cases-progress i { width: 18px; height: 5px; border-radius: 999px; background: var(--bank-neutral-bg); }
+.cases-progress i.on { background: var(--bank-primary); }
+
+/* Risk-o-meter */
+.risk-meter { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.risk-meter svg { width: 100%; max-width: 260px; height: auto; display: block; }
+.risk-level { display: inline-flex; align-items: center; gap: 8px; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.02em; color: var(--bank-text); margin-top: 4px; }
+.risk-level i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.risk-sub { font-size: 0.84rem; color: var(--bank-text-secondary); margin-top: 4px; }
+.risk-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bank-border); width: 100%; text-align: left; }
+.risk-legend span { font-size: 0.78rem; color: var(--bank-muted); display: inline-flex; align-items: center; gap: 7px; }
+.risk-legend span i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.risk-legend span.on { color: var(--bank-text); font-weight: 650; }
+
+/* FOIR card: scale, income breakdown and capacity */
+.foir-scale { position: relative; height: 10px; border-radius: 999px; background: var(--bank-neutral-bg); margin-top: 12px; }
+.foir-scale > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+.foir-scale > i { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--bank-text); border-radius: 2px; }
+.foir-scale > i.form { width: 8px; top: -4px; bottom: -4px; background: var(--bank-surface); border: 2px solid var(--bank-text); border-radius: 3px; transform: translateX(-4px); }
+.foir-ticks { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--bank-muted); margin-top: 6px; }
+.foir-section { border-top: 1px solid var(--bank-border); margin-top: 14px; padding-top: 12px; }
+.foir-section-title { font-size: 0.88rem; font-weight: 650; color: var(--bank-text); }
+.foir-stack { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--bank-neutral-bg); margin-top: 10px; }
+.foir-stack span { display: block; height: 100%; }
+.foir-legend { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.foir-legend div { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--bank-text-secondary); }
+.foir-legend div i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.foir-legend div b { margin-left: auto; color: var(--bank-text); font-weight: 650; }
+.foir-cap-row { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--bank-text-secondary); margin-top: 10px; }
+.foir-cap-row b { font-weight: 700; }
+.foir-cap-bar { height: 8px; border-radius: 999px; background: var(--bank-neutral-bg); margin-top: 6px; overflow: hidden; }
+.foir-cap-bar span { display: block; height: 100%; border-radius: 999px; }
+
+/* Layout fixes for the Ocean layer */
+[data-testid="stSidebar"][data-collapsed="false"] { width: 256px !important; min-width: 256px !important; max-width: 256px !important; }
+[data-testid="stSidebar"][data-collapsed="true"] { min-width: 0 !important; max-width: 0 !important; width: 0 !important; overflow: hidden; }
+.st-key-home_quick [data-testid="stMarkdownContainer"], [class*="st-key-home_card_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-home_col_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-case_board [data-testid="stHorizontalBlock"], [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-home_quick) { align-items: stretch; }
+[data-testid="stColumn"]:has(> [data-testid="stVerticalBlock"] > [class*="st-key-home_col_"]) > [data-testid="stVerticalBlock"],
+[data-testid="stColumn"]:has(.st-key-home_quick) > [data-testid="stVerticalBlock"],
+[data-testid="stColumn"]:has(.st-key-priority_tasks) > [data-testid="stVerticalBlock"] { height: 100%; }
+.st-key-priority_tasks { height: 100%; box-sizing: border-box; }
+.st-key-home_quick .home-quick-text { margin-bottom: 8px; }
+.risk-level small { font-size: 0.85rem; font-weight: 600; color: var(--bank-muted); letter-spacing: 0; }
+.risk-legend em { font-style: normal; color: var(--bank-muted); font-weight: 400; font-size: 0.72rem; }
+.glance { margin-top: 12px; height: auto !important; }
+.glance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 12px; }
+.glance-label { font-size: 0.78rem; color: var(--bank-muted); }
+.glance-value { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.03em; color: var(--bank-text); line-height: 1.15; margin-top: 2px; }
+.glance-note { font-size: 0.74rem; color: var(--bank-muted); }
+[class*="st-key-home_col_"] { min-height: 260px; }
+[data-testid="stSidebar"] .bank-brand-sub { white-space: nowrap !important; font-size: 0.66rem; }
+.st-key-home_quick { height: auto; }
+[data-testid="stMarkdownContainer"]:has(.glance), [data-testid="stMarkdownContainer"]:has(.foir-stack) { margin-bottom: 0 !important; }
+[data-testid="stButtonGroup"] button * { color: var(--bank-text) !important; }
+[data-testid="stButtonGroup"] button[aria-checked="true"] *, [data-testid="stButtonGroup"] button[aria-pressed="true"] * { color: var(--bank-on-primary) !important; }
+/* Vega charts draw with the static light theme too; invert them in dark. */
+[data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] { filter: var(--bank-grid-filter); border-radius: var(--bank-r-md); overflow: hidden; }
 """
 
 
