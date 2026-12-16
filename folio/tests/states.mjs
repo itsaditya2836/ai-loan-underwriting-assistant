@@ -48,7 +48,7 @@ try {
   await p.getByPlaceholder("Applicant name or ID").fill("APP0003");
   await p.locator(".results button").first().click();
   await see("Approved");
-  await p.getByRole("heading", { name: "Repayment risk" }).waitFor();
+  await p.getByRole("heading", { name: "Risk-o-meter" }).waitFor();
   await click("Review");
   await see("Decision history");
   assert.equal(await p.getByLabel("Action", { exact: true }).count(), 0);

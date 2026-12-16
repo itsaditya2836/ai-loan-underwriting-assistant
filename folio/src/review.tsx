@@ -16,7 +16,7 @@ import {
   Go,
   endpoint,
 } from "./core";
-import { Comparison } from "./case";
+import { Comparison } from "./financial";
 export function filesBody(files: File[]) {
   const data = new FormData();
   files.forEach((f) => data.append("files", f));

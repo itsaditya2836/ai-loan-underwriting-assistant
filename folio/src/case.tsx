@@ -17,9 +17,9 @@ import {
   Workflow,
 } from "lucide-react";
 import {
+  Avatar,
   employment,
   Row,
-  Dict,
   Head,
   useApp,
   useLoad,
@@ -40,6 +40,7 @@ import {
   Loading,
   terminal,
 } from "./core";
+import { Comparison, Financials, Differences, Repayment } from "./financial";
 import { Review, EvidenceUpload } from "./review";
 export function Case({ row }: { row: Row }) {
   const {
@@ -114,71 +115,82 @@ export function Case({ row }: { row: Row }) {
     create &&
     (!c.run || x.execution_status === "Failed" || terminal(c.status)) &&
     !running;
-  return (
-    <>
-      <Head
-        title={p.name}
-        sub={[
-          id,
-          money(p.loan_amount),
-          p.loan_tenure + " months",
-          employment(p),
-        ].join("   ·   ")}
-      >
-        <div className="actions">
-          <button disabled={working} onClick={returnToList}>
-            <ArrowLeft />
-            Back
-          </button>
-          {t.thread_id && s.recommendation && (
-            <button disabled={busy} onClick={pdf}>
-              <Download />
-              Report
-            </button>
-          )}
-          {(
-            recovery
-              ? t.reconciliation_pending
-                ? review
-                : create || review
-              : canRun
-          ) ? (
-            <button
-              disabled={working}
-              className="primary"
-              onClick={() =>
-                ask(
-                  recovery
-                    ? "Recover workflow"
-                    : c.run
-                      ? "Run new assessment"
-                      : "Run assessment",
-                )
-              }
-            >
-              {recovery
+  const failed = Object.values(s.agent_execution_details || {}).filter(
+    (d: any) => d.error || ["FAILED", "UNAVAILABLE"].includes(d.llm_status),
+  ).length;
+  const overview = tab === "Summary" && c.run && !running;
+  const actions = (
+    <div className="actions">
+      <button disabled={working} onClick={returnToList}>
+        <ArrowLeft />
+        Back
+      </button>
+      {t.thread_id && s.recommendation && (
+        <button disabled={busy} onClick={pdf}>
+          <Download />
+          Report
+        </button>
+      )}
+      {(
+        recovery
+          ? t.reconciliation_pending
+            ? review
+            : create || review
+          : canRun
+      ) ? (
+        <button
+          disabled={working}
+          className="primary"
+          onClick={() =>
+            ask(
+              recovery
                 ? "Recover workflow"
                 : c.run
-                  ? "Reassess"
-                  : "Run assessment"}
-            </button>
-          ) : (
-            tab !== "Review" &&
-            c.actions.length > 0 &&
-            !running &&
-            !working && (
-              <button
-                disabled={working}
-                className="primary"
-                onClick={() => setTab("Review")}
-              >
-                Open review
-                <ArrowRight />
-              </button>
+                  ? "Run new assessment"
+                  : "Run assessment",
             )
-          )}
-        </div>
-      </Head>
+          }
+        >
+          {recovery
+            ? "Recover workflow"
+            : c.run
+              ? "Reassess"
+              : "Run assessment"}
+        </button>
+      ) : (
+        tab !== "Review" &&
+        c.actions.length > 0 &&
+        !running &&
+        !working && (
+          <button
+            disabled={working}
+            className="primary"
+            onClick={() => setTab("Review")}
+          >
+            Open review
+            <ArrowRight />
+          </button>
+        )
+      )}
+    </div>
+  );
+  return (
+    <>
+      {overview ? (
+        <div className="overview-tools">{actions}</div>
+      ) : (
+        <Head
+          title={p.name}
+          sub={[
+            id,
+            money(p.loan_amount),
+            p.loan_tenure + " months",
+            employment(p),
+          ].join("   ·   ")}
+        >
+          {actions}
+        </Head>
+      )}
       {confirm && (
         <Modal title={confirm} close={() => ask("")}>
           <p>
@@ -191,22 +203,46 @@ export function Case({ row }: { row: Row }) {
         </Modal>
       )}
       <ErrorBox message={error} />
-      <section className="panel strip">
+      <div className="tabs">
         {[
-          [
-            "Workflow",
-            x.execution_status || (c.run ? "Stored assessment" : "Not started"),
-          ],
-          ["AI recommendation", s.recommendation],
-          ["Policy eligibility", s.eligibility_status],
-          ["Human review", c.status],
-        ].map(([k, v]) => (
-          <div key={k}>
-            <small>{k}</small>
-            <Tag value={v} />
-          </div>
+          "Summary",
+          "Documents",
+          "Agents",
+          "Financials",
+          "Review",
+          "Activity",
+        ].map((k) => (
+          <button
+            key={k}
+            disabled={working}
+            aria-pressed={tab === k}
+            onClick={() => setTab(k)}
+          >
+            {k}
+          </button>
         ))}
-      </section>
+      </div>
+      {overview ? (
+        <CaseOverview c={c} />
+      ) : (
+        <section className="panel strip">
+          {[
+            [
+              "Workflow",
+              x.execution_status ||
+                (c.run ? "Stored assessment" : "Not started"),
+            ],
+            ["AI recommendation", s.recommendation],
+            ["Policy eligibility", s.eligibility_status],
+            ["Human review", c.status],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <Tag value={v} />
+            </div>
+          ))}
+        </section>
+      )}
       {running && (
         <Loading text="Assessment running. Checking the saved workflow…" />
       )}
@@ -226,7 +262,7 @@ export function Case({ row }: { row: Row }) {
             "Additional evidence required."}
         </div>
       )}
-      {s.blocking_factors?.length > 0 && (
+      {!overview && s.blocking_factors?.length > 0 && (
         <div className="between warning">
           <strong>
             {s.blocking_factors.length} blocking findings ·{" "}
@@ -251,25 +287,36 @@ export function Case({ row }: { row: Row }) {
           )}
         </div>
       )}
-      <div className="tabs">
-        {[
-          "Summary",
-          "Documents",
-          "Agents",
-          "Financials",
-          "Review",
-          "Activity",
-        ].map((k) => (
-          <button
-            key={k}
-            disabled={working}
-            aria-pressed={tab === k}
-            onClick={() => setTab(k)}
-          >
-            {k}
-          </button>
-        ))}
-      </div>
+      {(tab === "Summary" || tab === "Review") && c.run && !running && (
+        <div className="split">
+          <section className="panel pad stack evidence-summary">
+            <Differences c={c} />
+            <div>
+              <h2>Reasons</h2>
+              <Reasons c={c} />
+            </div>
+            {failed > 0 && (
+              <p className="warn note">
+                {failed} stages reported processing or advisory issues. Inspect
+                the agent map for details.
+              </p>
+            )}
+          </section>
+          <div className="stack">
+            <section className="panel pad advisory">
+              <div className="between">
+                <h2>AI summary</h2>
+                <span className="tag">Advisory</span>
+              </div>
+              <p>
+                {s.ai_case_summary ||
+                  "No summary was returned for this assessment. Review the recorded findings and policy checks. An authorised underwriter makes the final decision."}
+              </p>
+            </section>
+            {c.breakdown && <Repayment c={c} />}
+          </div>
+        </div>
+      )}
       {tab === "Summary" ? (
         <Summary c={c} />
       ) : tab === "Documents" ? (
@@ -287,50 +334,27 @@ export function Case({ row }: { row: Row }) {
     </>
   );
 }
-function Risk({ s }) {
-  const d = s.risk.documentary_basis;
-  return (
-    <section className="panel pad stack">
-      <div>
-        <h2>Repayment risk</h2>
-        <p>Score out of 100 · higher means more risk</p>
-      </div>
-      {[
-        ["Documents", d?.risk_score, d?.risk_category],
-        ["Application", s.risk_score, s.risk_category],
-      ].map(([k, n, v]) => (
-        <div key={k}>
-          <div className="between">
-            {k}
-            <strong>
-              {n?.toFixed(1) ?? "—"} <Tag value={v} />
-            </strong>
-          </div>
-          <div className="track">
-            <i
-              style={{
-                width: (n || 0) + "%",
-                background:
-                  v === "HIGH"
-                    ? "#d76956"
-                    : v === "LOW"
-                      ? "var(--accent)"
-                      : "#e2ad54",
-              }}
-            />
-          </div>
-        </div>
+function Reasons({ c }) {
+  const s = c.data;
+  if (!c.headlines.length && !s.reasons?.length)
+    return <p>No reasons recorded for this assessment.</p>;
+  return c.headlines.length > 0 ? (
+    <div>
+      {c.headlines.map((r, i) => (
+        <details key={i}>
+          <summary>{r.title}</summary>
+          <small>{r.code}</small>
+          <p>{r.text}</p>
+        </details>
       ))}
-      {d?.note && <p>{d.note}</p>}
-    </section>
+    </div>
+  ) : (
+    <Notes title="Recommendation reasons" items={s.reasons} />
   );
 }
 function Summary({ c }) {
   const { setTab } = useApp(),
     { data: s, profile: p, package: pkg, explanation: exp } = c;
-  const failed = Object.values(s.agent_execution_details || {}).filter(
-    (d: any) => d.error || ["FAILED", "UNAVAILABLE"].includes(d.llm_status),
-  ).length;
   return (
     <div className="split">
       <div className="stack">
@@ -340,40 +364,18 @@ function Summary({ c }) {
               <h2>Assessment findings</h2>
               <Go onClick={() => setTab("Agents")}>Agent map</Go>
             </div>
-            {s.ai_case_summary && (
-              <div className="note">AI summary · {s.ai_case_summary}</div>
-            )}
-            {failed > 0 && (
-              <p className="warn note">
-                {failed} stages reported processing or advisory issues. Inspect
-                the agent map for details.
-              </p>
-            )}
             {pkg.documents_missing?.length > 0 && (
               <p className="danger note">
                 Missing · {pkg.documents_missing.map(label).join(", ")}
               </p>
-            )}
-            {c.headlines.length > 0 ? (
-              <div>
-                {c.headlines.map((r, i) => (
-                  <details key={i}>
-                    <summary>{r.title}</summary>
-                    <small>{r.code}</small>
-                    <p>{r.text}</p>
-                  </details>
-                ))}
-              </div>
-            ) : (
-              <Notes title="Recommendation reasons" items={s.reasons} />
             )}
             <Notes items={s.blocking_factors} title="Blocking findings" />
             <Notes items={s.review_reasons} title="Required checks" />
             <Notes items={c.strengths} title="Supporting factors" />
             <Notes items={s.negative_factors} title="Adverse factors" />
             <p>
-              Evidence agreement · {pct(s.confidence_pct)}. A human decision is
-              required. This workspace cannot disburse loans.
+              A human decision is required. This workspace cannot disburse
+              loans.
             </p>
           </section>
         ) : (
@@ -415,7 +417,6 @@ function Summary({ c }) {
         )}
       </div>
       <div className="stack">
-        {c.run && <Risk s={s} />}
         {c.run && (
           <section className="panel pad">
             <h2>Evidence checks</h2>
@@ -435,47 +436,6 @@ function Summary({ c }) {
           <small>Credit score is self-declared.</small>
         </section>
       </div>
-    </div>
-  );
-}
-export function Comparison({ c }) {
-  const { profile: p, data: s } = c,
-    d = s.risk.documentary_basis?.documentary_values || {},
-    e = s.eligibility || {};
-  return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Measure</th>
-            <th>Form</th>
-            <th>Documents</th>
-          </tr>
-        </thead>
-        <tbody>
-          {["monthly_income", "existing_emi", "bank_balance"].map((k) => (
-            <tr key={k}>
-              <td>{label(k)}</td>
-              <td>{money(p[k])}</td>
-              <td>{money(d[k])}</td>
-            </tr>
-          ))}
-          <tr>
-            <td>Existing EMI / income</td>
-            <td>{pct(e.dti_ratio)}</td>
-            <td>{pct(e.documentary_dti_ratio)}</td>
-          </tr>
-          <tr>
-            <td>All EMIs / income</td>
-            <td>{pct(e.post_loan_dti_ratio)}</td>
-            <td>{pct(e.documentary_post_loan_dti_ratio)}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p>
-        Document figures show recorded substitutions and policy ratios only. A
-        dash means unavailable.
-      </p>
     </div>
   );
 }
@@ -667,199 +627,6 @@ function Viewer({ doc: d, id }) {
           Agreement with the application alone does not verify a field.
         </small>
       </div>
-    </div>
-  );
-}
-function Financials({ c }) {
-  const { data: s, profile: p } = c,
-    e = s.eligibility || {};
-  const [result, set] = useState<Dict>(),
-    [error, err] = useState(""),
-    [busy, wait] = useState(false);
-  async function scenario(ev) {
-    ev.preventDefault();
-    wait(true);
-    err("");
-    try {
-      set(
-        await api(
-          "folio/scenario/" + enc(p.applicant_id),
-          Object.fromEntries(new FormData(ev.currentTarget)),
-        ),
-      );
-    } catch (e: any) {
-      err(e.message);
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="two">
-      <div className="stack">
-        <section className="panel pad">
-          <h2>Affordability</h2>
-          <Comparison c={c} />
-          <p>{e.basis_statement}</p>
-          <Facts
-            items={{
-              "Maximum eligible amount": money(e.max_eligible_amount),
-              "Policy scope": label(e.assessment_scope),
-              "Document eligibility": label(e.documentary_status),
-            }}
-          />
-        </section>
-        {c.breakdown && (
-          <section className="panel pad">
-            <h2>Monthly repayment capacity</h2>
-            <p>
-              Income · {money(c.breakdown.income)} (
-              {c.breakdown.on_documents ? "documents" : "form"})
-            </p>
-            <div className="allocation">
-              {c.breakdown.segments
-                .slice(0, c.breakdown.short ? 2 : 3)
-                .map((a, i) => (
-                  <i key={i} style={{ width: a.pct + "%" }} />
-                ))}
-            </div>
-            <Facts
-              items={{
-                ...Object.fromEntries(
-                  c.breakdown.segments.map((a) => [a.label, a.text]),
-                ),
-                "Policy cap": pct(c.foir?.cap),
-                "Principal at cap": money(c.breakdown.capacity),
-              }}
-            />
-            <small>
-              Estimated with the benchmark rate over {p.loan_tenure} months.
-              Living expenses are excluded.
-            </small>
-          </section>
-        )}
-        <section className="panel pad">
-          <h2>Policy checks</h2>
-          <p>{e.policy_version || "No recorded checks"}</p>
-          {e.rule_results?.map((r) => (
-            <details key={r.rule_id}>
-              <summary>
-                <Tag value={r.status} /> {r.rule_name}
-              </summary>
-              <p>{r.reason}</p>
-              <Facts
-                items={{ Observed: r.actual_value, Expected: r.expected_value }}
-              />
-            </details>
-          ))}
-          <Notes
-            items={e.documentary_rules_failed}
-            title="Failed on documents"
-          />
-        </section>
-      </div>
-      <section className="panel pad stack">
-        <h2>What-if simulator</h2>
-        <p>
-          Compare a scenario with the declared profile using the current risk
-          model and policy. Changes are never saved.
-        </p>
-        <form
-          className="stack"
-          onSubmit={scenario}
-          onReset={() => set(undefined)}
-          onChange={() => set(undefined)}
-        >
-          {["loan_amount", "loan_tenure", "monthly_income"].map((k) => (
-            <label key={k}>
-              {label(k)} {k === "loan_tenure" ? "(months)" : "(₹)"}
-              <input
-                required
-                name={k}
-                type="number"
-                disabled={busy}
-                min={k === "loan_tenure" ? 6 : k === "loan_amount" ? 1 : 0}
-                step={k === "loan_tenure" ? 1 : 0.01}
-                max={k === "loan_tenure" ? 360 : 1e12}
-                defaultValue={p[k]}
-              />
-            </label>
-          ))}
-          <div className="actions">
-            <button type="reset" disabled={busy}>
-              Reset
-            </button>
-            {s.risk.documentary_basis?.documentary_values?.monthly_income !=
-              null && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={(ev) => {
-                  const form = ev.currentTarget.form!;
-                  (
-                    form.elements.namedItem(
-                      "monthly_income",
-                    ) as HTMLInputElement
-                  ).value = String(
-                    s.risk.documentary_basis.documentary_values.monthly_income,
-                  );
-                  set(undefined);
-                }}
-              >
-                Use document income
-              </button>
-            )}
-          </div>
-          <button disabled={busy} className="primary">
-            {busy ? "Comparing…" : "Compare scenario"}
-          </button>
-        </form>
-        <ErrorBox message={error} />
-        {result && (
-          <>
-            <table>
-              <thead>
-                <tr>
-                  <th>Measure</th>
-                  <th>Baseline</th>
-                  <th>Scenario</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  "emi",
-                  "post_loan_foir",
-                  "eligibility_status",
-                  "risk_score",
-                  "risk_category",
-                ].map((k) => (
-                  <tr key={k}>
-                    <td>
-                      {k === "post_loan_foir" ? "All EMIs / income" : label(k)}
-                    </td>
-                    {[result.baseline, result.scenario].map((a, i) => (
-                      <td key={i}>
-                        {k === "emi"
-                          ? money(a[k])
-                          : k === "post_loan_foir"
-                            ? pct(a[k])
-                            : a[k]}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <small>
-              {label(result.scenario.risk_method)} · Policy cap{" "}
-              {pct(result.scenario.foir_cap)}
-            </small>
-            <Notes
-              title="Scenario failures"
-              items={result.scenario.rules_failed}
-            />
-          </>
-        )}
-      </section>
     </div>
   );
 }
@@ -1147,5 +914,193 @@ function Budget({ id }) {
         </>
       )}
     </section>
+  );
+}
+
+// Same score intervals as the Classic risk gauge. Always show the recorded tier.
+const bands = [
+  [0, 35, "Low", "#63b996"],
+  [35, 55, "Medium", "#e2bd4c"],
+  [55, 72, "Borderline", "#edaa64"],
+  [72, 100, "High", "#d67164"],
+] as const;
+const clamp = (n: number) => Math.max(0, Math.min(100, n));
+function RiskGauge({ s }) {
+  const d = s.risk.documentary_basis;
+  const fromDocs = d?.risk_score != null;
+  const score = fromDocs ? d.risk_score : s.risk_score;
+  const tier = fromDocs ? d.risk_category : s.risk_category;
+  return (
+    <section className="panel gauge">
+      <div className="between">
+        <h2>Risk-o-meter</h2>
+        <Tag value={tier} />
+      </div>
+      {score != null && (
+        <svg viewBox="0 0 220 118" aria-hidden="true">
+          {bands.map(([start, end, name, color]) => (
+            <path
+              key={name}
+              d="M 14 106 A 96 96 0 0 1 206 106"
+              pathLength="100"
+              strokeDasharray={[end - start - 0.85, 100].join(" ")}
+              strokeDashoffset={-start - 0.425}
+              fill="none"
+              stroke={color}
+              strokeWidth="20"
+            />
+          ))}
+          <g
+            transform={`rotate(${1.8 * clamp(score) - 90} 110 106)`}
+            fill="var(--ink)"
+          >
+            <path d="M 106 106 L 108 28 Q 110 24 112 28 L 114 106 Z" />
+            <circle cx="110" cy="106" r="8" />
+          </g>
+        </svg>
+      )}
+      <div className="gauge-score">
+        <strong>{label(tier)}</strong>{" "}
+        {score != null ? score.toFixed(1) + " / 100" : "Score unavailable"}
+      </div>
+      <small>
+        {fromDocs
+          ? "On documents · form " +
+            label(s.risk_category) +
+            " " +
+            (s.risk_score?.toFixed(1) ?? "—")
+          : "On form figures"}
+      </small>
+      <div className="bands">
+        {bands.map(([a, b, name, color]) => (
+          <small key={name}>
+            <i style={{ background: color }} />
+            {name} {a}–{b}
+          </small>
+        ))}
+      </div>
+    </section>
+  );
+}
+function CaseOverview({ c }) {
+  const { profile: p, data: s, foir: f } = c;
+  const { setTab } = useApp();
+  const rules = s.eligibility?.rule_results ?? [];
+  const passed = rules.filter((r) => /^PASS(ED)?$/i.test(r.status)).length;
+  const docStatus = s.eligibility?.documentary_status;
+  const status = docStatus || s.eligibility_status;
+  const tone = (v: string) =>
+    v === "APPROVE" || v === "ELIGIBLE"
+      ? "green"
+      : v === "REJECT" || v === "INELIGIBLE"
+        ? "red"
+        : v
+          ? "gold"
+          : "";
+  return (
+    <div className="overview-grid">
+      <section className={"panel identity " + tone(s.recommendation)}>
+        <div className="person">
+          <Avatar name={p.name} />
+          <div>
+            <h1 tabIndex={-1}>{p.name}</h1>
+            <small>{p.applicant_id}</small>
+          </div>
+        </div>
+        <div className="case-facts">
+          {[
+            money(p.loan_amount),
+            p.loan_tenure + " months",
+            employment(p),
+            label(c.source),
+          ].map((v, i) => (
+            <span key={i}>{v}</span>
+          ))}
+        </div>
+        <div className="case-state">
+          <div className="between">
+            <span>Workflow</span>
+            <strong>
+              {c.execution.execution_status || "Stored assessment"}
+            </strong>
+          </div>
+          <div className="between">
+            <span>Human review</span>
+            <strong>{label(c.status)}</strong>
+          </div>
+        </div>
+        <div className="recommendation">
+          <small>AI recommendation · advisory</small>
+          <strong>{label(s.recommendation)}</strong>
+          <small>
+            Evidence agreement {pct(s.confidence_pct)} · {c.headlines.length}{" "}
+            {c.headlines.length === 1 ? "finding" : "findings"}
+          </small>
+        </div>
+        {s.blocking_factors?.length > 0 && (
+          <Go onClick={() => setTab("Review")}>
+            {s.blocking_factors.length} blocking findings ·{" "}
+            {s.review_reasons?.length || 0} review requirements
+          </Go>
+        )}
+      </section>
+      <RiskGauge s={s} />
+      <div className="policy-pair">
+        <section className={"panel " + tone(status)}>
+          <h2>Policy checks</h2>
+          <strong>{label(status)}</strong>
+          <small>
+            {docStatus && docStatus !== s.eligibility_status
+              ? "On documents · form " + label(s.eligibility_status)
+              : (rules.length
+                  ? passed === rules.length
+                    ? "All " + passed + " rules pass"
+                    : passed + " of " + rules.length + " rules pass"
+                  : "No rule results") +
+                (docStatus ? " · same on documents" : "")}
+          </small>
+        </section>
+        <section className="panel foir">
+          <div className="between">
+            <h2>Post-loan FOIR</h2>
+            {f && <b>Cap {pct(f.cap)}</b>}
+          </div>
+          {f ? (
+            <>
+              <strong
+                style={{ color: f.over_cap ? "var(--red)" : "var(--gold)" }}
+              >
+                {f.value.toFixed(1)}%
+              </strong>
+              <div className="foir-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: clamp(f.value) + "%",
+                    background: f.over_cap ? "var(--red)" : "var(--gold)",
+                  }}
+                />
+                <b style={{ left: clamp(f.cap) + "%" }} />
+                {f.on_documents && f.form != null && (
+                  <span style={{ left: clamp(f.form) + "%" }} />
+                )}
+              </div>
+              <small className="between">
+                <span>0%</span>
+                <span>Cap {pct(f.cap)}</span>
+                <span>100%</span>
+              </small>
+              <small>
+                {f.on_documents
+                  ? "On documents · form " +
+                    (f.form == null ? "—" : f.form.toFixed(1) + "%")
+                  : "On form figures"}
+              </small>
+            </>
+          ) : (
+            <p>Ratio unavailable</p>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
