@@ -3,12 +3,15 @@ the monthly-income breakdown."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from app.ui.components import (
     attention_row_html,
     board_card_html,
     glance_html,
     risk_gauge_html,
 )
+from app.ui.pages import case
 from app.ui.theme import _STYLESHEET, THEME_PALETTES, _variables
 from app.ui.viewmodels import foir_breakdown
 from app.ui.views_portfolio import _case_stage
@@ -77,3 +80,58 @@ def test_home_fragments_escape_user_text():
     )
     assert "₹15,00,000 · 60 months" in card
     assert "At a glance" in glance_html([("Applications", 8, "8 submitted")])
+
+
+def test_popover_panels_follow_the_theme():
+    assert (
+        '[data-testid="stPopoverBody"] { background: var(--bank-surface)' in _STYLESHEET
+    )
+
+
+def _case_client(thread_run_id: str, audit_runs: list[str]):
+    """API stub: a decided thread plus the compact audit copies of its runs."""
+    thread = {
+        "thread_id": "T1",
+        "application_id": "APP1",
+        "latest_run_id": thread_run_id,
+        "workflow_status": "human_reviewed",
+        "human_review_status": "APPROVED",
+    }
+    attributions = [{"feature": "credit_score", "contribution": 4.0}]
+    state = {
+        "thread": thread,
+        "state_summary": {
+            "workflow_status": "human_reviewed",
+            "recommendation": "REJECT",
+            "risk_score": 71.5,
+            "risk": {"local_attributions": attributions},
+        },
+    }
+    return SimpleNamespace(
+        list_threads=lambda **_: {"threads": [thread]},
+        get_thread_state=lambda _tid: state,
+        list_audit_runs=lambda **_: [{"run_id": r} for r in audit_runs],
+        get_audit_run=lambda run_id: {
+            "application_id": "APP1",
+            "run_id": run_id,
+            "pipeline_status": "SUCCESS",
+            "recommendation": "REJECT",
+        },
+    )
+
+
+def test_decided_case_keeps_the_full_workflow_record(monkeypatch):
+    """The audit copy of a decided run has no attributions or document figures."""
+    monkeypatch.setattr(case.st, "session_state", {})
+    loaded = case._load_case("APP1", _case_client("RUN-2", ["RUN-2"]), {}, None)
+    assert loaded["ctx"]["source_mode"] == "langgraph"
+    assert loaded["ctx"]["run_id"] == "RUN-2"
+    assert loaded["ctx"]["risk"]["local_attributions"]
+
+
+def test_an_older_selected_run_still_comes_from_the_audit_record(monkeypatch):
+    monkeypatch.setattr(case.st, "session_state", {case.STATE_SELECTED_RUN_ID: "RUN-1"})
+    client = _case_client("RUN-2", ["RUN-2", "RUN-1"])
+    loaded = case._load_case("APP1", client, {}, None)
+    assert loaded["ctx"]["source_mode"] == "database"
+    assert loaded["ctx"]["run_id"] == "RUN-1"

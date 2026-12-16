@@ -208,8 +208,13 @@ def _load_case(
                     and target != t_meta.get("latest_run_id")
                 )
             )
-            if ctx is None or (
-                newer_in_thread and target == (run_ids[0] if run_ids else None)
+            # A decided run also has an audit row, but that row is a compact copy
+            # without attributions or document-based figures.
+            same_run = bool(target) and target == t_meta.get("latest_run_id")
+            if (
+                ctx is None
+                or same_run
+                or (newer_in_thread and target == (run_ids[0] if run_ids else None))
             ):
                 ctx = _context_from_workflow_state(thread_state)
 
