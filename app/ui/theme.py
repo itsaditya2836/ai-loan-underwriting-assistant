@@ -284,6 +284,7 @@ hr { border-color: var(--bank-border) !important; }
 /* Streamlit's own borders follow the active theme, not config.toml. */
 [data-testid="stVerticalBlock"], [data-testid="stExpander"] details, [data-testid="stExpanderDetails"],
 [data-testid="stPopoverBody"], [data-testid="stDataFrame"] { border-color: var(--bank-border) !important; }
+[data-testid="stPopoverBody"] { background: var(--bank-surface) !important; color: var(--bank-text) !important; }
 /* Streamlit >= 1.50 renders radios with react-aria: hide the dot, style the row. */
 [data-testid="stSidebar"] [data-testid="stRadio"] > label[data-testid="stWidgetLabel"] { display: none; }
 [data-testid="stSidebar"] label[data-testid="stRadioOption"] {
