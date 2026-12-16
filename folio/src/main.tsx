@@ -11,7 +11,9 @@ import {
   Moon,
   LogOut,
   Search,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
   ChevronRight,
   ArrowRight,
   RefreshCw,
@@ -348,6 +350,11 @@ function Workspace({ user, demo, toggle, logout }) {
       return () => window.removeEventListener("beforeunload", warn);
     }
   }, [working, draft]);
+  const sidebarAction = mobile
+    ? "Close menu"
+    : slim
+      ? "Expand sidebar"
+      : "Collapse sidebar";
   const current = rows.find((r) => r.applicant_id === id),
     results =
       modal === "Alerts"
@@ -385,11 +392,26 @@ function Workspace({ user, demo, toggle, logout }) {
         className={"shell " + (slim ? "slim " : "") + (mobile ? "mobile" : "")}
       >
         {mobile && <div className="veil" onClick={() => menu(false)} />}
-        <aside ref={drawer} aria-label="Navigation">
-          <Brand />
-          <button className="closemenu" onClick={() => menu(false)}>
-            Close menu
-          </button>
+        <aside id="sidebar" ref={drawer} aria-label="Navigation">
+          <div className="sidebar-head">
+            <Brand />
+            <button
+              aria-label={sidebarAction}
+              title={sidebarAction}
+              aria-expanded={mobile || !slim}
+              aria-controls="sidebar"
+              onClick={() => {
+                if (mobile) {
+                  menu(false);
+                  return;
+                }
+                localStorage.nav = slim ? "full" : "small";
+                collapse(!slim);
+              }}
+            >
+              {mobile ? <X /> : slim ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </button>
+          </div>
           <nav aria-label="Workspace">
             <small>Workspace</small>
             {nav
@@ -458,17 +480,12 @@ function Workspace({ user, demo, toggle, logout }) {
         <div className="body" inert={mobile}>
           <header className="bar">
             <button
-              className="toggle"
-              aria-label="Toggle navigation"
-              onClick={() => {
-                if (matchMedia("(max-width: 900px)").matches) menu(true);
-                else {
-                  localStorage.nav = slim ? "full" : "small";
-                  collapse(!slim);
-                }
-              }}
+              className="menu-launcher"
+              aria-label="Open menu"
+              aria-controls="sidebar"
+              aria-expanded={mobile}
+              onClick={() => menu(true)}
             >
-              <PanelLeft />
               <Menu />
             </button>
             <div className="crumb">

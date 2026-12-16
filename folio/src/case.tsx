@@ -115,9 +115,6 @@ export function Case({ row }: { row: Row }) {
     create &&
     (!c.run || x.execution_status === "Failed" || terminal(c.status)) &&
     !running;
-  const failed = Object.values(s.agent_execution_details || {}).filter(
-    (d: any) => d.error || ["FAILED", "UNAVAILABLE"].includes(d.llm_status),
-  ).length;
   const overview = tab === "Summary" && c.run && !running;
   const actions = (
     <div className="actions">
@@ -287,38 +284,8 @@ export function Case({ row }: { row: Row }) {
           )}
         </div>
       )}
-      {(tab === "Summary" || tab === "Review") && c.run && !running && (
-        <div className="split">
-          <section className="panel pad stack evidence-summary">
-            <Differences c={c} />
-            <div>
-              <h2>Reasons</h2>
-              <Reasons c={c} />
-            </div>
-            {failed > 0 && (
-              <p className="warn note">
-                {failed} stages reported processing or advisory issues. Inspect
-                the agent map for details.
-              </p>
-            )}
-          </section>
-          <div className="stack">
-            <section className="panel pad advisory">
-              <div className="between">
-                <h2>AI summary</h2>
-                <span className="tag">Advisory</span>
-              </div>
-              <p>
-                {s.ai_case_summary ||
-                  "No summary was returned for this assessment. Review the recorded findings and policy checks. An authorised underwriter makes the final decision."}
-              </p>
-            </section>
-            {c.breakdown && <Repayment c={c} />}
-          </div>
-        </div>
-      )}
-      {tab === "Summary" ? (
-        <Summary c={c} />
+      {tab === "Summary" || tab === "Review" ? (
+        <Summary c={c} reviewOnly={tab === "Review"} running={running} />
       ) : tab === "Documents" ? (
         <Documents c={c} />
       ) : tab === "Agents" || tab === "Activity" ? (
@@ -352,89 +319,134 @@ function Reasons({ c }) {
     <Notes title="Recommendation reasons" items={s.reasons} />
   );
 }
-function Summary({ c }) {
+function Summary({ c, reviewOnly, running }) {
   const { setTab } = useApp(),
     { data: s, profile: p, package: pkg, explanation: exp } = c;
+  const failed = Object.values(s.agent_execution_details || {}).filter(
+    (d: any) => d.error || ["FAILED", "UNAVAILABLE"].includes(d.llm_status),
+  ).length;
+  const evaluated = c.run && !running;
+  if (reviewOnly && !evaluated) return null;
   return (
-    <div className="split">
+    <div className="split summary-columns">
       <div className="stack">
-        {c.run ? (
-          <section className="panel pad stack">
-            <div className="between">
-              <h2>Assessment findings</h2>
-              <Go onClick={() => setTab("Agents")}>Agent map</Go>
+        {evaluated && (
+          <section className="panel pad stack evidence-summary">
+            <Differences c={c} />
+            <div>
+              <h2>Reasons</h2>
+              <Reasons c={c} />
             </div>
-            {pkg.documents_missing?.length > 0 && (
-              <p className="danger note">
-                Missing · {pkg.documents_missing.map(label).join(", ")}
+            {failed > 0 && (
+              <p className="warn note">
+                {failed} stages reported processing or advisory issues. Inspect
+                the agent map for details.
               </p>
             )}
-            <Notes items={s.blocking_factors} title="Blocking findings" />
-            <Notes items={s.review_reasons} title="Required checks" />
-            <Notes items={c.strengths} title="Supporting factors" />
-            <Notes items={s.negative_factors} title="Adverse factors" />
-            <p>
-              A human decision is required. This workspace cannot disburse
-              loans.
-            </p>
           </section>
-        ) : (
-          <Empty>
-            No assessment recorded. An authorised officer can review the profile
-            and start a run.
-          </Empty>
         )}
-        {exp?.factors?.length > 0 && (
-          <section className="panel pad">
-            <h2>What moved the score</h2>
-            <p>{exp.note}</p>
-            {exp.factors.map((f, i) => (
-              <div className="factor" key={i}>
-                <span>
-                  {f.label}
-                  <small>{label(f.source)}</small>
-                </span>
-                <div>
-                  <i
-                    style={{
-                      width:
-                        (Math.abs(f.points) * 45) /
-                          Math.max(
-                            ...exp.factors.map((x) => Math.abs(x.points)),
-                          ) +
-                        "%",
-                    }}
-                    className={f.points > 0 ? "up" : "down"}
-                  />
+        {!reviewOnly && (
+          <>
+            {c.run ? (
+              <section className="panel pad stack">
+                <div className="between">
+                  <h2>Assessment findings</h2>
+                  <Go onClick={() => setTab("Agents")}>Agent map</Go>
                 </div>
-                <b>
-                  {f.points > 0 ? "+" : ""}
-                  {f.points.toFixed(1)}
-                </b>
-              </div>
-            ))}
-          </section>
+                {pkg.documents_missing?.length > 0 && (
+                  <p className="danger note">
+                    Missing · {pkg.documents_missing.map(label).join(", ")}
+                  </p>
+                )}
+                <Notes items={s.blocking_factors} title="Blocking findings" />
+                <Notes items={s.review_reasons} title="Required checks" />
+                <Notes items={c.strengths} title="Supporting factors" />
+                <Notes items={s.negative_factors} title="Adverse factors" />
+                <p>
+                  A human decision is required. This workspace cannot disburse
+                  loans.
+                </p>
+              </section>
+            ) : (
+              <Empty>
+                No assessment recorded. An authorised officer can review the
+                profile and start a run.
+              </Empty>
+            )}
+            {exp?.factors?.length > 0 && (
+              <section className="panel pad">
+                <h2>What moved the score</h2>
+                <p>{exp.note}</p>
+                {exp.factors.map((f, i) => (
+                  <div className="factor" key={i}>
+                    <span>
+                      {f.label}
+                      <small>{label(f.source)}</small>
+                    </span>
+                    <div>
+                      <i
+                        style={{
+                          width:
+                            (Math.abs(f.points) * 45) /
+                              Math.max(
+                                ...exp.factors.map((x) => Math.abs(x.points)),
+                              ) +
+                            "%",
+                        }}
+                        className={f.points > 0 ? "up" : "down"}
+                      />
+                    </div>
+                    <b>
+                      {f.points > 0 ? "+" : ""}
+                      {f.points.toFixed(1)}
+                    </b>
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
         )}
       </div>
       <div className="stack">
-        {c.run && (
-          <section className="panel pad">
-            <h2>Evidence checks</h2>
-            <Facts
-              items={{
-                Verification: <Tag value={s.document_verification_status} />,
-                "Anomaly severity": <Tag value={s.fraud_status} />,
-                Conflicts: s.consistency_conflicts?.length,
-              }}
-            />
-            <Go onClick={() => setTab("Documents")}>Compare documents</Go>
-          </section>
+        {evaluated && (
+          <div className="stack case-advisory">
+            <section className="panel pad advisory">
+              <div className="between">
+                <h2>AI summary</h2>
+                <span className="tag">Advisory</span>
+              </div>
+              <p>
+                {s.ai_case_summary ||
+                  "No summary was returned for this assessment. Review the recorded findings and policy checks. An authorised underwriter makes the final decision."}
+              </p>
+            </section>
+            {c.breakdown && <Repayment c={c} />}
+          </div>
         )}
-        <section className="panel pad">
-          <h2>Declared profile</h2>
-          <Facts items={p} />
-          <small>Credit score is self-declared.</small>
-        </section>
+        {!reviewOnly && (
+          <>
+            {c.run && (
+              <section className="panel pad">
+                <h2>Evidence checks</h2>
+                <Facts
+                  items={{
+                    Verification: (
+                      <Tag value={s.document_verification_status} />
+                    ),
+                    "Anomaly severity": <Tag value={s.fraud_status} />,
+                    Conflicts: s.consistency_conflicts?.length,
+                  }}
+                />
+                <Go onClick={() => setTab("Documents")}>Compare documents</Go>
+              </section>
+            )}
+            <section className="panel pad">
+              <h2>Declared profile</h2>
+              <Facts items={p} />
+              <small>Credit score is self-declared.</small>
+            </section>
+          </>
+        )}
       </div>
     </div>
   );
@@ -747,12 +759,18 @@ function Execution({ c, activity }) {
     (k === "human_review_interrupt" ? c.status : null);
   const node = (k) => {
     const [name, Icon] = nodes[k];
+    const state = label(status(k));
     return (
-      <button key={k} aria-pressed={selected === k} onClick={() => choose(k)}>
+      <button
+        key={k}
+        data-status={state}
+        aria-pressed={selected === k}
+        onClick={() => choose(k)}
+      >
         <Icon />
         <span>
           {name}
-          <small>{label(status(k))}</small>
+          <small>{state}</small>
         </span>
       </button>
     );

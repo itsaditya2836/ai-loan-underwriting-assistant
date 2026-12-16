@@ -88,6 +88,16 @@ async function check(name) {
   if (violations.length) issues.push({ name, violations });
   console.log(name, violations.length);
 }
+async function checkStageColors() {
+  const colors = async (status) =>
+    p
+      .locator(`.graph button[data-status="${status}"] small`)
+      .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).color));
+  const completed = await colors("Completed"),
+    review = await colors("Requires review");
+  assert.ok(completed.length && review.length);
+  assert.ok(review.every((c) => !completed.includes(c)));
+}
 async function checkOverview() {
   const checkText = async (selector, pattern) =>
     assert.match(await p.locator(selector).innerText(), pattern);
@@ -118,9 +128,19 @@ async function checkOverview() {
   ].entries()) {
     assert.ok(Math.abs(bars[i][1] / bars[i][0] - ratio) < 0.04);
   }
+  const gap = async () =>
+    p
+      .locator(".evidence-summary")
+      .evaluate(
+        (el) =>
+          el.nextElementSibling.getBoundingClientRect().top -
+          el.getBoundingClientRect().bottom,
+      );
+  assert.ok(Math.abs((await gap()) - 18) < 1);
   const reason = p.locator(".evidence-summary details").first();
   await reason.locator("summary").press("Enter");
   await reason.locator("p").waitFor();
+  assert.ok(Math.abs((await gap()) - 18) < 1);
   await reason.locator("summary").press("Enter");
   await p.evaluate(() => window.scrollTo(0, 0));
 }
@@ -217,7 +237,9 @@ try {
         .getByLabel("Action", { exact: true })
         .selectOption("REQUEST_ADDITIONAL_INFO");
     if (k === "Financials") await p.locator(".scenario-metrics").waitFor();
+    if (k === "Agents") await p.locator(".graph").waitFor();
     await check(k);
+    if (k === "Agents") await checkStageColors();
     if (k === "Summary" || k === "Financials") {
       await go("Dark theme");
       await check(k + "-dark");
@@ -229,15 +251,32 @@ try {
   await go("Agents");
   await go("Dark theme");
   await check("dark");
+  await checkStageColors();
   await p.locator(".graph button").nth(3).click();
   await p.getByText("Compares the declared", { exact: false }).waitFor();
   await go("Overview");
   await shot("darkhome");
-  await go("Toggle navigation");
+  const sidebar = p.locator("aside");
+  assert.equal(await p.locator(".bar .menu-launcher").isVisible(), false);
+  await sidebar
+    .getByRole("button", { name: "Collapse sidebar" })
+    .press("Enter");
+  assert.equal(
+    await sidebar
+      .getByRole("button", { name: "Expand sidebar" })
+      .getAttribute("aria-expanded"),
+    "false",
+  );
   await shot("collapsed");
-  await go("Toggle navigation");
+  await go("Expand sidebar");
+  assert.equal(
+    await sidebar
+      .getByRole("button", { name: "Collapse sidebar" })
+      .getAttribute("aria-expanded"),
+    "true",
+  );
   await dimensions(390);
-  await go("Toggle navigation");
+  await go("Open menu");
   await shot("navigation");
   await go("Close menu");
   await dimensions(1440);
