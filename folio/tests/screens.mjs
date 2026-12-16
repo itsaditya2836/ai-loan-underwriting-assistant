@@ -58,6 +58,9 @@ async function check(name) {
       await shot(
         name,
         [
+          "Summary",
+          "Summary-dark",
+          "Financials-dark",
           "Agents",
           "Review",
           "Documents",
@@ -84,6 +87,72 @@ async function check(name) {
   );
   if (violations.length) issues.push({ name, violations });
   console.log(name, violations.length);
+}
+async function checkOverview() {
+  const checkText = async (selector, pattern) =>
+    assert.match(await p.locator(selector).innerText(), pattern);
+  await checkText(".gauge", /51\.3 \/ 100/);
+  await checkText(".gauge", /Low 33\.0/);
+  await checkText(".policy-pair", /All 11 rules pass/);
+  await checkText(".foir", /54\.3%/);
+  await checkText(".foir", /32\.2%/);
+  await checkText(".foir", /60%/);
+  assert.deepEqual(await p.locator(".difference > strong").allTextContents(), [
+    "−21.6%",
+    "+₹13,000",
+    "−65.5%",
+  ]);
+  await checkText(".amounts", /₹44,759/);
+  await checkText(".capacity", /₹17,58,638/);
+  const bars = await p
+    .locator(".bars")
+    .evaluateAll((nodes) =>
+      nodes.map((node) =>
+        Array.from(node.children, (bar) => bar.clientWidth / node.clientWidth),
+      ),
+    );
+  for (const [i, ratio] of [
+    98000 / 125000,
+    21000 / 8000,
+    145000 / 420000,
+  ].entries()) {
+    assert.ok(Math.abs(bars[i][1] / bars[i][0] - ratio) < 0.04);
+  }
+  const reason = p.locator(".evidence-summary details").first();
+  await reason.locator("summary").press("Enter");
+  await reason.locator("p").waitFor();
+  await reason.locator("summary").press("Enter");
+  await p.evaluate(() => window.scrollTo(0, 0));
+}
+async function checkSimulator() {
+  const sliders = p.locator(".simulator input[type=range]"),
+    numbers = p.locator(".simulator input[type=number]");
+  const values = () =>
+    numbers.evaluateAll((nodes) => nodes.map((x) => x.valueAsNumber));
+  const metrics = p.locator(".scenario-metrics");
+  const baseline = await metrics.innerText();
+  assert.deepEqual(await values(), [1500000, 60, 125000]);
+  for (const slider of await sliders.all()) await slider.press("ArrowRight");
+  assert.deepEqual(await values(), [1510000, 66, 126000]);
+  await metrics.waitFor();
+  assert.notEqual(await metrics.innerText(), baseline);
+  await go("Use document income (₹98,000)");
+  assert.deepEqual(await values(), [1510000, 66, 98000]);
+  await metrics.waitFor();
+  await go("Compare scenario");
+  await p.locator(".scenario-output table").waitFor();
+  const emi = p.locator(".scenario-output tbody tr").first().locator("td");
+  assert.notEqual(await emi.nth(1).innerText(), await emi.nth(2).innerText());
+  await shot("scenario-comparison", true);
+  await go("Hide comparison");
+  await numbers.nth(1).fill("0");
+  await p.getByText(/Enter a positive amount/).waitFor();
+  assert.equal(await metrics.count(), 0);
+  await go("Reset to the form");
+  await metrics.waitFor();
+  assert.equal(await metrics.innerText(), baseline);
+  assert.deepEqual(await values(), [1500000, 60, 125000]);
+  await p.evaluate(() => window.scrollTo(0, 0));
 }
 async function login(role) {
   await p.goto(url);
@@ -139,11 +208,23 @@ try {
         .first()
         .evaluate((el) => (el.open = true));
     }
+    if (k === "Review") {
+      assert.equal(await p.locator(".difference").count(), 3);
+      await p.locator(".repayment").waitFor();
+    }
     if (k === "Review")
       await p
         .getByLabel("Action", { exact: true })
         .selectOption("REQUEST_ADDITIONAL_INFO");
+    if (k === "Financials") await p.locator(".scenario-metrics").waitFor();
     await check(k);
+    if (k === "Summary" || k === "Financials") {
+      await go("Dark theme");
+      await check(k + "-dark");
+      await go("Light theme");
+      if (k === "Summary") await checkOverview();
+      else await checkSimulator();
+    }
   }
   await go("Agents");
   await go("Dark theme");
