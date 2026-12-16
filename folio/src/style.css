@@ -419,6 +419,25 @@ aside {
 nav {
   margin-top: 36px;
 }
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sidebar-head button {
+  width: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+}
+.sidebar-head button svg {
+  width: 20px;
+  height: 20px;
+}
+.bar .menu-launcher {
+  display: none;
+}
 aside button,
 aside a,
 .bar button,
@@ -542,13 +561,6 @@ footer svg:last-child {
   color: var(--muted);
   font-weight: 450;
 }
-.crumb:before {
-  content: "";
-  height: 20px;
-  width: 1px;
-  background: var(--line);
-  margin: 0 8px;
-}
 .crumb button {
   padding: 0;
 }
@@ -570,9 +582,6 @@ kbd {
   background: var(--panel);
   border-radius: 4px;
   padding: 1px 5px;
-}
-.toggle svg + svg {
-  display: none;
 }
 .demo-note {
   font-size: 11px;
@@ -1059,6 +1068,21 @@ dd {
 }
 .graph button small {
   margin-top: 4px;
+  font-weight: 600;
+}
+.graph button[data-status="Completed"] small {
+  color: var(--accent);
+}
+.graph button[data-status="Requires review"] :is(small, svg) {
+  color: var(--gold);
+}
+.graph button[data-status="Requires review"]:is([aria-pressed="true"], :hover) {
+  background: var(--sand);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.graph button[data-status="Requires review"][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--gold);
 }
 .graph div:not(.parallel) button + button:before {
   content: "→";
@@ -1254,6 +1278,13 @@ dialog::backdrop,
   .slim {
     --width: 76px;
   }
+  .slim .sidebar-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .slim nav {
+    margin-top: 14px;
+  }
   .slim aside {
     padding-inline: 10px;
   }
@@ -1294,6 +1325,15 @@ dialog::backdrop,
   }
 }
 @media (max-width: 1050px) {
+  .summary-columns > .stack {
+    display: contents;
+  }
+  .summary-columns .evidence-summary {
+    order: -2;
+  }
+  .summary-columns .case-advisory {
+    order: -1;
+  }
   .metrics {
     grid-template-columns: 1.25fr 1fr 1fr 1fr;
   }
@@ -1333,11 +1373,9 @@ dialog::backdrop,
   .body {
     margin: 0;
   }
-  .toggle svg:first-child {
-    display: none;
-  }
-  .toggle svg + svg {
-    display: block;
+  .bar .menu-launcher {
+    display: inline-flex;
+    margin-right: 6px;
   }
   .body main {
     padding: 26px 18px;
@@ -1418,7 +1456,6 @@ dialog::backdrop,
   }
   .crumb span,
   .crumb > svg,
-  .crumb:before,
   .crumb button {
     display: none;
   }
@@ -1578,12 +1615,6 @@ dialog::backdrop,
     animation: none !important;
     transition: none !important;
   }
-}
-.closemenu {
-  display: none;
-}
-.mobile .closemenu {
-  display: flex;
 }
 h1:focus {
   outline: 0;
