@@ -1,6 +1,6 @@
 # Render Blueprint for the public demo (see docs/DEPLOYMENT.md).
-# One free Docker web service: Streamlit workbench on Render's $PORT with the
-# FastAPI backend inside the same container. Free instances have 0.1 CPU and
+# One free Docker web service: Folio and FastAPI share Render's $PORT.
+# Free instances have 0.1 CPU and
 # 512 MB, sleep after 15 minutes without visitors and lose their disk when they
 # do, so every wake-up starts from freshly seeded demo data.
 services:
@@ -12,7 +12,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    healthCheckPath: /_stcore/health
+    healthCheckPath: /api/v1/health
     # Deploy a push to main only after its CI checks pass.
     autoDeployTrigger: checksPass
     envVars:

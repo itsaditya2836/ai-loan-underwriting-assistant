@@ -116,6 +116,25 @@ try {
   await click("Preview and review");
   await wait("Document preview");
   await p.getByRole("checkbox").check();
+  // Simulate a lost reply after the server has already registered the profile.
+  await p.route(
+    "**/api/v1/applicants",
+    async (route) => {
+      assert.equal((await route.fetch()).status(), 201);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await click("Submit and assess");
+  await wait("Connection lost");
+  await p.route(
+    "**/api/v1/workflows/applications/*/start",
+    async (route) => {
+      assert.equal((await route.fetch()).status(), 201);
+      await route.abort();
+    },
+    { times: 1 },
+  );
   await click("Submit and assess");
   await wait("Application " + id + " submitted");
   await click("Agents");

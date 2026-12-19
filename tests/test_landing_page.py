@@ -47,6 +47,27 @@ def test_landing_config_uses_workbench_url(monkeypatch) -> None:
     assert '"workbenchUrl": "http://127.0.0.1:8502"' in body
 
 
+def test_built_folio_is_the_same_origin_workbench(tmp_path, monkeypatch) -> None:
+    from config.settings import get_settings
+
+    (tmp_path / "index.html").write_text("<title>Folio</title>")
+    monkeypatch.setattr("app.api.main.DIST_DIR", tmp_path)
+    monkeypatch.setenv("WORKBENCH_URL", "http://localhost:8501")
+    get_settings.cache_clear()
+    try:
+        client = _client()
+        assert (
+            client.get("/?view=signin", follow_redirects=False).headers["location"]
+            == "/folio/"
+        )
+        assert client.get("/landing/landing-config.js").text == (
+            'window.LANDING_CONFIG = {"workbenchUrl": "/folio/"};\n'
+        )
+        assert client.get("/folio/").text == "<title>Folio</title>"
+    finally:
+        get_settings.cache_clear()
+
+
 def test_unsafe_workbench_url_falls_back() -> None:
     assert safe_workbench_url("javascript:alert(1)") == "http://localhost:8501"
     assert safe_workbench_url("") == "http://localhost:8501"

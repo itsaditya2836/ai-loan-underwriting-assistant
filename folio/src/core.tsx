@@ -326,6 +326,28 @@ export function Facts({ items }) {
     </dl>
   );
 }
+export function ApplicantFacts({ profile }: { profile: Dict }) {
+  return (
+    <Facts
+      items={{
+        "Applicant ID": profile.applicant_id,
+        "Full name": profile.name,
+        Age: profile.age,
+        Employment: profile.employment_type,
+        "Years employed": profile.employment_years,
+        "Monthly income": money(profile.monthly_income),
+        "Existing EMI": money(profile.existing_emi),
+        "Loan amount": money(profile.loan_amount),
+        "Loan tenure":
+          profile.loan_tenure == null ? null : profile.loan_tenure + " months",
+        "Credit score": profile.credit_score,
+        "Bank balance": money(profile.bank_balance),
+        "Monthly expenses": money(profile.monthly_expenses),
+        Dependents: profile.number_of_dependents,
+      }}
+    />
+  );
+}
 export function Notes({ items, title, open = false }) {
   if (!items?.length) return null;
   return (
