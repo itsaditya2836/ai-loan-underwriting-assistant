@@ -892,3 +892,44 @@ async def list_documents(
             }
         )
     return documents
+
+
+@router.get(
+    "/{applicant_id}/documents/{filename}/pages/{page}",
+    response_model=Dict[str, Any],
+)
+async def get_document_page_preview(
+    applicant_id: str,
+    filename: str,
+    page: int,
+    user: User = Depends(require_permission(Permission.DOCUMENT_VIEW)),
+) -> Dict[str, Any]:
+    """One page of a stored PDF, rendered on the server as a base64 PNG.
+
+    Same access rules as the document list (DOCUMENT_VIEW plus Loan Officer
+    ownership). The PDF itself is never sent to the browser.
+    """
+    import base64
+
+    from app.document_processing.page_preview import (
+        DocumentPreviewError,
+        render_page,
+        resolve_document_path,
+    )
+
+    safe_app_id = sanitize_applicant_id(applicant_id)
+    _enforce_document_access(safe_app_id, user)
+    try:
+        path = resolve_document_path(
+            resolve_documents_base_dir(), safe_app_id, filename
+        )
+        preview = await run_in_threadpool(render_page, path, page)
+    except DocumentPreviewError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return {
+        "applicant_id": safe_app_id,
+        "filename": preview.filename,
+        "page": preview.page,
+        "page_count": preview.page_count,
+        "image_png_base64": base64.b64encode(preview.png).decode("ascii"),
+    }

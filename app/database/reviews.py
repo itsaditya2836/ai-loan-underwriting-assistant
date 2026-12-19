@@ -117,6 +117,12 @@ def _row_to_review_dict(row: Any) -> Dict[str, Any]:
     d = dict(row)
     d["is_correction"] = bool(d.get("is_correction", 0))
     d.setdefault("event_type", "HUMAN_REVIEW_EVENT")
+    # Imported here: app.review imports this module (no import cycle).
+    from app.review.override import is_ai_override
+
+    d["is_ai_override"] = is_ai_override(
+        d.get("original_ai_recommendation"), d.get("human_decision")
+    )
     return d
 
 

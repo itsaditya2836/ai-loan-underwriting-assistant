@@ -22,10 +22,18 @@ import streamlit as st
 
 from app.auth.permissions import Permission, check_permission
 from app.database.audit import get_applicant_run_history
+from app.review.override import is_ai_override
 from app.review.service import get_case_review_summary, record_additional_info_return
 from app.schemas.applicant import Applicant
 from app.schemas.review import ReviewStatus
 from app.ui.api_client import ApiClientError, build_ui_api_client, is_api_mode_enabled
+from app.ui.case_tools import (
+    render_document_viewer,
+    render_override_panel,
+    render_report_button,
+    render_verdict_explainer,
+    render_what_if,
+)
 from app.ui.components import (
     _esc,
     checks_html,
@@ -77,6 +85,8 @@ from app.ui.viewmodels import (
     count_rules,
     credited_positive_factors,
     first_items,
+    foir_breakdown,
+    format_amount,
     policy_checks,
     reason_headline,
     summary_parts,
@@ -198,8 +208,13 @@ def _load_case(
                     and target != t_meta.get("latest_run_id")
                 )
             )
-            if ctx is None or (
-                newer_in_thread and target == (run_ids[0] if run_ids else None)
+            # A decided run also has an audit row, but that row is a compact copy
+            # without attributions or document-based figures.
+            same_run = bool(target) and target == t_meta.get("latest_run_id")
+            if (
+                ctx is None
+                or same_run
+                or (newer_in_thread and target == (run_ids[0] if run_ids else None))
             ):
                 ctx = _context_from_workflow_state(thread_state)
 
@@ -414,6 +429,15 @@ def _render_header(
         with b2:
             with st.popover("More", width="stretch"):
                 ran_any = False
+                if view.evaluated and not view.in_progress and loaded["ctx"]:
+                    ran_any = True
+                    render_report_button(
+                        record,
+                        loaded["ctx"],
+                        loaded["case_summary"],
+                        get_authenticated_ui_user(),
+                        key="case_menu_report",
+                    )
                 if (
                     perms.can_initiate
                     and view.evaluated
@@ -551,17 +575,85 @@ def _foir_tile_html(view: CaseView, foir: Optional[Dict[str, Any]]) -> str:
             "All EMIs including this loan, over monthly income</div></div>"
         )
     value, cap = float(foir["value"]), float(foir["cap"])
-    width = max(2.0, min(100.0, value))
-    cls = "bad" if foir["over_cap"] else ("" if value > cap * 0.75 else "ok")
+    form = foir.get("form")
+    top = max([100.0, value + 8] + ([float(form) + 8] if form is not None else []))
+    top = float(int((top + 9.999) // 10 * 10))
+    colour = (
+        "var(--bank-danger-fg)"
+        if foir["over_cap"]
+        else (
+            "var(--bank-warning-fg)" if value > cap * 0.85 else "var(--bank-success-fg)"
+        )
+    )
     sub = "On documents" if foir["on_documents"] else "On form figures"
-    if foir["on_documents"] and foir.get("form") is not None:
-        sub += f" · form said {float(foir['form']):.1f}%"
+    form_marker = ""
+    if foir["on_documents"] and form is not None:
+        sub += f" · form said {float(form):.1f}%"
+        form_marker = (
+            f'<i class="form" style="left:{min(float(form), top) / top * 100:.1f}%" '
+            'title="Form figure"></i>'
+        )
     return (
         f'<div class="bento-tile">{head}<span>cap {cap:.0f}%</span></div>'
-        f'<div class="bento-big">{value:.1f}%</div>'
-        f'<div class="bento-bar"><span class="{cls}" style="width:{width:.1f}%"></span>'
-        f'<i style="left:{min(cap, 100):.1f}%"></i></div>'
+        f'<div class="bento-big" style="color:{colour}">{value:.1f}%</div>'
+        f'<div class="foir-scale"><span style="width:{min(value, top) / top * 100:.1f}%;background:{colour}"></span>'
+        f'<i style="left:{cap / top * 100:.1f}%" title="Cap"></i>{form_marker}</div>'
+        f'<div class="foir-ticks"><span>0%</span><span>cap {cap:.0f}%</span><span>{top:.0f}%</span></div>'
         f'<div class="bento-sub">{_esc(sub)}</div></div>'
+    )
+
+
+def _income_tile_html(breakdown: Optional[Dict[str, Any]], tenure: Any) -> str:
+    """Where the monthly income goes, and requested amount against capacity."""
+    if not breakdown:
+        return ""
+    stack = "".join(
+        f'<span style="width:{seg["pct"]}%;background:{seg["colour"]}" title="{_esc(seg["label"])}"></span>'
+        for seg in breakdown["segments"]
+    )
+    rows = []
+    for seg in breakdown["segments"]:
+        label = seg["label"]
+        if label == "New EMI" and tenure:
+            label = f"New EMI · {tenure} months"
+        value_colour = (
+            "var(--bank-danger-fg)"
+            if seg["label"] == "Short each month"
+            else (
+                "var(--bank-success-fg)"
+                if seg["label"] == "Left after EMIs"
+                else "var(--bank-text)"
+            )
+        )
+        rows.append(
+            f'<div><i style="background:{seg["colour"]}"></i>{_esc(label)}'
+            f'<b style="color:{value_colour}">{_esc(seg["text"])}</b></div>'
+        )
+    basis = "on documents" if breakdown["on_documents"] else "on the form"
+    cap_html = ""
+    req, capy = breakdown.get("requested"), breakdown.get("capacity")
+    if req and capy is not None:
+        top = max(req, capy) or 1.0
+        req_colour = (
+            "var(--bank-danger-fg)"
+            if breakdown["over_capacity"]
+            else "var(--bank-primary)"
+        )
+        cap_html = (
+            '<div class="foir-section"><div class="foir-section-title">Requested amount vs capacity</div>'
+            f'<div class="foir-cap-row"><span>Requested</span><b style="color:{req_colour}">{_esc(format_amount(req))}</b></div>'
+            f'<div class="foir-cap-bar"><span style="width:{req / top * 100:.1f}%;background:{req_colour}"></span></div>'
+            f'<div class="foir-cap-row"><span>Capacity at the cap</span><b style="color:var(--bank-success-fg)">{_esc(format_amount(capy))}</b></div>'
+            f'<div class="foir-cap-bar"><span style="width:{capy / top * 100:.1f}%;background:var(--bank-success-fg)"></span></div>'
+            '<div class="bento-sub">Capacity is the largest loan that keeps FOIR at the policy cap over the same tenure.</div></div>'
+        )
+    return (
+        '<div class="bento-tile" style="height:auto">'
+        '<div class="foir-section-title">Where the monthly income goes</div>'
+        f'<div class="bento-sub">Income {basis} {_esc(format_amount(breakdown["income"]))}</div>'
+        f'<div class="foir-stack">{stack}</div>'
+        f'<div class="foir-legend">{"".join(rows)}</div>'
+        f"{cap_html}</div>"
     )
 
 
@@ -617,7 +709,7 @@ def _render_decision_summary(
                 tier_chip = chip(tier)
             st.markdown(
                 '<div class="bento-tile" style="min-height:300px">'
-                f'<div class="bento-tile-label"><span>Credit risk</span>{tier_chip}</div>'
+                f'<div class="bento-tile-label"><span>Risk-o-meter</span>{tier_chip}</div>'
                 f"{gauge}</div>",
                 unsafe_allow_html=True,
             )
@@ -675,6 +767,13 @@ def _render_decision_summary(
                     f'<div class="bento-sub">{_esc(_AI_DISCLAIMER)}</div></div>',
                     unsafe_allow_html=True,
                 )
+            if not pending:
+                income_html = _income_tile_html(
+                    foir_breakdown(record or {}, ctx),
+                    (record or {}).get("loan_tenure"),
+                )
+                if income_html:
+                    st.markdown(income_html, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -739,6 +838,7 @@ def _render_summary_tab(
             "Not evaluated yet", "Run the evaluation to see the policy rules and risk."
         )
         return
+    render_verdict_explainer(ctx)
     c1, c2 = st.columns([6, 5], gap="small")
     with c1, tile():
         checks = policy_checks(ctx, limit=50)
@@ -813,6 +913,7 @@ def _render_review_tab(
 ) -> None:
     case_summary = loaded["case_summary"]
     render_human_vs_ai_summary_panel(case_summary)
+    render_override_panel(chosen_id, loaded, client, role, get_authenticated_ui_user())
     status = str(
         loaded.get("live_review_status")
         or case_summary.get("human_review_status")
@@ -896,6 +997,14 @@ def _render_review_tab(
                     f"{format_compact_status(ev.get('previous_review_status'))} → {format_compact_status(ev.get('new_review_status'))}",
                     (
                         format_compact_status(ev.get("human_decision"))
+                        + (
+                            " (AI override)"
+                            if is_ai_override(
+                                ev.get("original_ai_recommendation"),
+                                ev.get("human_decision"),
+                            )
+                            else ""
+                        )
                         if ev.get("human_decision")
                         else "—"
                     ),
@@ -1137,8 +1246,12 @@ def render_case_page(default_tab: Optional[str] = None) -> None:
     with t_sum:
         _render_summary_tab(view, record, loaded["ctx"], _summary_for_ctx(loaded))
     with t_docs:
+        if view.evaluated and not view.in_progress:
+            render_document_viewer(chosen_id, record, loaded["ctx"], client)
         render_document_review_view(embedded=True)
     with t_an:
+        if view.evaluated and not view.in_progress:
+            render_what_if(chosen_id, record, loaded["ctx"])
         render_underwriting_results_view(embedded=True)
     with t_rev:
         _render_review_tab(chosen_id, record, loaded, client, role)

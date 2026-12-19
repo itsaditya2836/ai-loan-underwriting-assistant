@@ -1104,43 +1104,79 @@ def risk_meter_html(score: Optional[float]) -> str:
     )
 
 
+# Risk-o-meter band colours, low to high (one per model tier band).
+RISK_BAND_COLOURS = ("#3FA77A", "#E3C25A", "#E8A04B", "#C2412D")
+
+
 def risk_gauge_html(score: Optional[float], tier: str = "", sub: str = "") -> str:
-    """Return a semicircle 0–100 risk gauge with the model's tier bands
-    (Low < 35, Medium < 55, Borderline < 72, High) and a needle."""
+    """Return the Risk-o-meter: a segmented semicircle with one segment per
+    model tier band (Low < 35, Medium < 55, Borderline < 72, High), a needle
+    at the score, the band name, and a legend with the active band in bold."""
     import math
 
     from app.ui.viewmodels import RISK_BANDS
 
-    zone_colours = ("#BFE0D1", "#F3DDB1", "#E7B865", "#F2C5BA")
-    arc = "M20 120 A100 100 0 0 1 220 120"
-    zones = "".join(
-        f'<path d="{arc}" fill="none" stroke="{colour}" stroke-width="22" '
-        f'pathLength="100" stroke-dasharray="0 {lo:.0f} {hi - lo:.0f} 100"></path>'
-        for (lo, hi, _), colour in zip(RISK_BANDS, zone_colours)
-    )
+    cx, cy, radius, gap = 120.0, 120.0, 92.0, 0.6  # gap in score points
+    pos = None if score is None else max(0.0, min(100.0, float(score)))
+    active = -1
+    if pos is not None:
+        active = next(
+            (i for i, (lo, hi, _) in enumerate(RISK_BANDS) if lo <= pos < hi),
+            len(RISK_BANDS) - 1,
+        )
+
+    def _pt(value: float) -> str:
+        theta = math.pi * (1 - value / 100)
+        return (
+            f"{cx + radius * math.cos(theta):.2f} {cy - radius * math.sin(theta):.2f}"
+        )
+
+    segments = []
+    for i, ((lo, hi, _), colour) in enumerate(zip(RISK_BANDS, RISK_BAND_COLOURS)):
+        stroke = colour if pos is not None else "var(--bank-border-strong)"
+        opacity = 1.0 if i == active else (0.5 if pos is not None else 0.6)
+        segments.append(
+            f'<path d="M {_pt(lo + gap)} A {radius:.0f} {radius:.0f} 0 0 1 {_pt(hi - gap)}" '
+            f'fill="none" stroke="{stroke}" stroke-width="24" opacity="{opacity}"></path>'
+        )
     needle = ""
-    big = "—"
-    if score is not None:
-        pos = max(0.0, min(100.0, float(score)))
+    if pos is not None:
         theta = math.pi * (1 - pos / 100)
-        x = 120 + 80 * math.cos(theta)
-        y = 120 - 80 * math.sin(theta)
+        x = cx + 74 * math.cos(theta)
+        y = cy - 74 * math.sin(theta)
         needle = (
             f'<line x1="120" y1="120" x2="{x:.1f}" y2="{y:.1f}" stroke="currentColor" '
             'stroke-width="5" stroke-linecap="round"></line>'
-            '<circle cx="120" cy="120" r="9" fill="currentColor"></circle>'
         )
-        big = f"{pos:.1f}"
+    hub = "currentColor" if pos is not None else "var(--bank-border-strong)"
+    big = "—" if pos is None else f"{pos:.1f}"
     label = f"Risk score {big} out of 100" + (f", {tier}" if tier else "")
-    return (
-        '<div class="bento-gauge">'
-        f'<svg viewBox="0 0 240 134" role="img" aria-label="{_esc(label)}" '
+    svg = (
+        f'<svg viewBox="0 0 240 142" role="img" aria-label="{_esc(label)}" '
         'style="color: var(--bank-text)">'
-        f'<path d="{arc}" fill="none" stroke="var(--bank-neutral-bg)" stroke-width="22"></path>'
-        f"{zones}{needle}</svg>"
-        f'<div class="bento-big">{_esc(big)}<small> / 100</small></div>'
-        + (f'<div class="bento-sub">{_esc(sub)}</div>' if sub else "")
-        + "</div>"
+        f"{''.join(segments)}{needle}"
+        f'<circle cx="120" cy="120" r="9" fill="{hub}"></circle>'
+        '<text x="22" y="140" font-size="11" fill="var(--bank-muted)">Low</text>'
+        '<text x="218" y="140" font-size="11" text-anchor="end" fill="var(--bank-muted)">High</text>'
+        "</svg>"
+    )
+    if pos is None:
+        head = '<div class="risk-level"><i style="background:var(--bank-border-strong)"></i>Not scored yet</div>'
+    else:
+        band_name = RISK_BANDS[active][2]
+        head = (
+            f'<div class="risk-level"><i style="background:{RISK_BAND_COLOURS[active]}"></i>'
+            f"{_esc(band_name)}<small> · {_esc(big)} / 100</small></div>"
+        )
+    legend = "".join(
+        f'<span class="{"on" if i == active else ""}"><i style="background:{colour}"></i>'
+        f"{_esc(name)} <em>{lo:.0f}–{hi:.0f}</em></span>"
+        for i, ((lo, hi, name), colour) in enumerate(zip(RISK_BANDS, RISK_BAND_COLOURS))
+    )
+    return (
+        f'<div class="risk-meter bento-gauge">{svg}{head}'
+        + (f'<div class="risk-sub">{_esc(sub)}</div>' if sub else "")
+        + f'<div class="risk-legend">{legend}</div></div>'
     )
 
 
@@ -1154,3 +1190,104 @@ def checks_html(rows: Sequence[Tuple[str, str]]) -> str:
         for s, text in rows
     )
     return f'<ul class="bank-checks">{items}</ul>'
+
+
+# ---------------------------------------------------------------------------
+# Home: needs-attention rows, quick start and the case board
+# ---------------------------------------------------------------------------
+
+_TONE_ICONS = {
+    "danger": "error",
+    "warning": "forum",
+    "info": "hourglass_top",
+    "success": "check_circle",
+    "neutral": "rate_review",
+    "teal": "rate_review",
+    "purple": "rate_review",
+}
+
+
+def material_icon(name: str) -> str:
+    """Return a Material Symbols glyph (the icon font Streamlit already loads)."""
+    return f'<span class="bank-icon" aria-hidden="true">{_esc(name)}</span>'
+
+
+def attention_row_html(name: str, applicant_id: str, badge: str, reason: str) -> str:
+    """One row of the Home "Needs attention" list: a tone square with an icon,
+    who and which case, the status, and why it waits."""
+    low = str(badge).lower()
+    if "fail" in low or "incomplete" in low or "missing" in low:
+        tone = "danger"
+    elif "partial" in low or "info" in low:
+        tone = "warning"
+    elif "awaiting evaluation" in low:
+        tone = "info"
+    else:
+        tone = status_variant_for(badge)
+    return (
+        '<div class="home-attn">'
+        f'<div class="home-attn-icon tone-{_esc(tone)}">'
+        f"{material_icon(_TONE_ICONS.get(tone, 'rate_review'))}</div>"
+        '<div class="home-attn-main">'
+        f'<div class="home-attn-head"><b>{_esc(name)}</b>'
+        f'<span class="home-id">{_esc(applicant_id)}</span>'
+        f"{render_status_pill(badge, tone)}</div>"
+        f'<div class="home-attn-text">{_esc(reason)}</div>'
+        "</div></div>"
+    )
+
+
+def quick_start_html(eyebrow: str, title: str, text: str) -> str:
+    """Heading block of the navy quick-start tile."""
+    return (
+        f'<div class="home-quick-eyebrow">{_esc(eyebrow)}</div>'
+        f'<div class="home-quick-title">{_esc(title)}</div>'
+        f'<div class="home-quick-text">{_esc(text)}</div>'
+    )
+
+
+def board_column_head_html(title: str, sub: str, count: int, dot_token: str) -> str:
+    """Header of one board column: coloured dot, stage name, count, meaning."""
+    return (
+        '<div class="home-col-head">'
+        f'<span class="home-col-dot" style="background:var(--bank-{_esc(dot_token)})"></span>'
+        f'<b>{_esc(title)}</b><span class="home-col-count">{int(count)}</span></div>'
+        f'<div class="home-col-sub">{_esc(sub)}</div>'
+    )
+
+
+def board_card_html(
+    name: str,
+    applicant_id: str,
+    amount_text: str,
+    tenure: Any,
+    line: str,
+    tone: str,
+) -> str:
+    """A case card on the Home board (the whole card is a button)."""
+    try:
+        tenure_text = f" · {int(tenure)} months" if tenure not in (None, "") else ""
+    except (TypeError, ValueError):
+        tenure_text = ""
+    return (
+        '<div class="home-card">'
+        f'<div class="home-card-top"><b>{_esc(name)}</b>'
+        f'<span class="home-id">{_esc(applicant_id)}</span></div>'
+        f'<div class="home-card-amt">{_esc(amount_text)}{_esc(tenure_text)}</div>'
+        f'<div class="home-card-line tone-{_esc(tone)}">{_esc(line)}</div>'
+        "</div>"
+    )
+
+
+def glance_html(items: Sequence[Tuple[str, Any, str]]) -> str:
+    """Compact "at a glance" tile: (label, value, note) per figure."""
+    cells = "".join(
+        f'<div><div class="glance-label">{_esc(label)}</div>'
+        f'<div class="glance-value">{_esc(value)}</div>'
+        f'<div class="glance-note">{_esc(note)}</div></div>'
+        for label, value, note in items
+    )
+    return (
+        '<div class="bento-tile glance"><div class="foir-section-title">At a glance</div>'
+        f'<div class="glance-grid">{cells}</div></div>'
+    )

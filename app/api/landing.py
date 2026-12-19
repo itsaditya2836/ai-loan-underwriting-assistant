@@ -4,9 +4,8 @@ The page itself is static (``landing/`` at the repository root: HTML, CSS and
 vanilla JavaScript, no build step). The API adds two things:
 
 - ``GET /`` redirects to ``/landing/``;
-- ``GET /landing/landing-config.js`` tells the page where the Streamlit
-  workbench runs (``WORKBENCH_URL``), so the Launch buttons follow the
-  deployment instead of a hard-coded port.
+- ``GET /landing/landing-config.js`` tells the page where the workbench runs,
+  defaulting to the local Folio bundle when built.
 
 Nothing here needs authentication and nothing here reads application data.
 """
@@ -36,18 +35,24 @@ def safe_workbench_url(raw: str | None) -> str:
     return _FALLBACK_WORKBENCH_URL
 
 
-def mount_landing_page(application: FastAPI) -> bool:
+def mount_landing_page(
+    application: FastAPI, *, workbench_path: str | None = None
+) -> bool:
     """Serve the landing page at /landing/ when the folder is present."""
     if not (LANDING_DIR / "index.html").is_file():
         return False
 
     @application.get("/", include_in_schema=False)
-    async def landing_root() -> RedirectResponse:
+    async def landing_root(view: str | None = None) -> RedirectResponse:
+        if view == "signin" and workbench_path:
+            return RedirectResponse(url=workbench_path, status_code=307)
         return RedirectResponse(url="/landing/", status_code=307)
 
     @application.get("/landing/landing-config.js", include_in_schema=False)
     async def landing_config() -> Response:
         url = safe_workbench_url(get_settings().workbench_url)
+        if workbench_path and url == _FALLBACK_WORKBENCH_URL:
+            url = workbench_path
         body = f"window.LANDING_CONFIG = {json.dumps({'workbenchUrl': url})};\n"
         return Response(
             content=body,

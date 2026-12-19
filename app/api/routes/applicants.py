@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
 from app.api.dependencies import (
     require_any_permission,
@@ -121,15 +122,20 @@ async def get_applicant(
 async def create_applicant(
     applicant: Applicant,
     user: User = Depends(require_permission(Permission.APPLICANT_CREATE)),
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None,
 ) -> Dict[str, Any]:
-    """Register a new applicant (creation-only; rejects duplicate IDs with 409 Conflict)."""
+    """Register a new applicant or return the receipt for an exact retry."""
     safe_id = sanitize_applicant_id(applicant.applicant_id)
     if safe_id != applicant.applicant_id:
         applicant = applicant.model_copy(update={"applicant_id": safe_id})
+    submission_key = f"api-{user.user_id}-{safe_id}"
+    if idempotency_key:
+        payload = json.dumps([user.user_id, idempotency_key, applicant.model_dump()])
+        submission_key = "api-retry-" + hashlib.sha256(payload.encode()).hexdigest()
     try:
         saved = create_submitted_application(
             applicant=applicant,
-            submission_hash=f"api-{user.user_id}-{applicant.applicant_id}",
+            submission_hash=submission_key,
             application_status="SUBMITTED",
             submitted_by_user_id=user.user_id,
             submitted_by_username=user.username,
@@ -142,6 +148,15 @@ async def create_applicant(
         )
         return saved
     except ApplicationAlreadyExistsError as exc:
+        if idempotency_key:
+            existing = get_submitted_application(safe_id)
+            if (
+                existing
+                and existing["submitted_by_user_id"] == user.user_id
+                and existing["submission_hash"] == submission_key
+                and Applicant.model_validate(existing) == applicant
+            ):
+                return existing
         logger.warning(
             "Duplicate applicant creation rejected for '%s' by user '%s': %s",
             safe_id,

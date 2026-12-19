@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 import streamlit as st
@@ -371,6 +371,16 @@ class UnderwritingApiClient:
     def list_documents(self, applicant_id: str) -> List[Dict[str, Any]]:
         """List stored documents for an applicant."""
         return self._request("GET", f"/api/v1/applicants/{applicant_id}/documents")
+
+    def get_document_page(
+        self, applicant_id: str, filename: str, page: int = 1
+    ) -> Dict[str, Any]:
+        """One stored PDF page rendered by the server as a base64 PNG."""
+        safe_name = quote(str(filename), safe="")
+        return self._request(
+            "GET",
+            f"/api/v1/applicants/{applicant_id}/documents/{safe_name}/pages/{int(page)}",
+        )
 
     # ------------------------------------------------------------------
     # LangGraph Workflows

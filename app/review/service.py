@@ -33,6 +33,7 @@ from app.database.reviews import (
     insert_human_review_event,
 )
 from app.document_processing.security import mask_sensitive_text
+from app.review.override import OverrideReasonError, validate_override_reason
 from app.schemas.review import (
     ACTION_TO_TARGET_STATUS,
     ALLOWED_REVIEW_TRANSITIONS,
@@ -279,6 +280,11 @@ def validate_and_prepare_review_event(
                 f"Optimistic concurrency check failed on run '{source_run_id}': "
                 f"expected status '{expected_prev.value}', found '{prev_status.value}'."
             )
+
+    try:
+        validate_override_reason(run_row["recommendation"], action, decision_reason)
+    except OverrideReasonError as exc:
+        raise InvalidReviewSubmissionError(str(exc)) from exc
 
     target_status = ACTION_TO_TARGET_STATUS[action]
 

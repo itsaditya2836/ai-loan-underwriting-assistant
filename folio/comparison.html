@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Folio · Before and after</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #142f30;
+      background: #f4f6f4;
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+    }
+    header {
+      background: #103d39;
+      color: #fff;
+      padding: 26px 5vw;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    h1,
+    h2,
+    p,
+    figure {
+      margin: 0;
+    }
+    h1 {
+      font-size: 27px;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 24px;
+      letter-spacing: -0.035em;
+    }
+    a {
+      color: #076654;
+    }
+    header a {
+      color: #baf3ce;
+      text-decoration: none;
+      margin-left: 12px;
+    }
+    small,
+    figcaption {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-weight: 650;
+    }
+    header small {
+      color: #b5deb9;
+    }
+    main {
+      margin: 30px 5vw;
+    }
+    nav,
+    .tools {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button,
+    select {
+      font: inherit;
+      border: 1px solid #c9d7d3;
+      color: inherit;
+      background: white;
+      cursor: pointer;
+      padding: 10px 15px;
+      border-radius: 8px;
+      max-width: 100%;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: #126852;
+      color: white;
+    }
+    .tools {
+      margin-left: auto;
+    }
+    article {
+      margin: 30px 0;
+    }
+    p {
+      max-width: 860px;
+      margin: 5px 0;
+      color: #465f60;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2vw;
+    }
+    .grid.single {
+      grid-template-columns: 1fr;
+    }
+    figure {
+      min-width: 0;
+    }
+    img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid #cdd8d4;
+      border-radius: 10px;
+      box-shadow: 0 4px 15px #19372e0b;
+    }
+    .phone img {
+      max-width: 390px;
+    }
+    figcaption {
+      margin-bottom: 10px;
+    }
+    footer {
+      border-top: 1px solid #cadad6;
+      margin-top: 30px;
+      padding-block: 20px;
+    }
+    footer a {
+      display: inline-block;
+      margin: 5px 12px 0 0;
+    }
+    @media (max-width: 850px) {
+      .grid {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+      .tools {
+        margin-left: 0;
+      }
+      header {
+        padding: 18px 5vw;
+      }
+      header a {
+        margin: 0 10px 0 0;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <small>Design review · 16 December 2026</small>
+      <h1>Folio / Loan underwriting</h1>
+    </div>
+    <div>
+      <a href="http://127.0.0.1:8787/folio/">Launch Folio ↗</a
+      ><a href="http://127.0.0.1:8788/">Launch Classic ↗</a>
+    </div>
+  </header>
+  <main>
+    <nav aria-label="Comparisons">
+      <select aria-label="Choose a comparison"></select
+      ><button id="prev">← Previous</button><button id="next">Next →</button>
+      <div class="tools">
+        <button>Both</button><button>Classic</button><button>Folio</button>
+      </div>
+    </nav>
+    <article aria-live="polite">
+      <h2></h2>
+      <p></p>
+    </article>
+    <div class="grid"></div>
+    <footer>
+      <p>
+        Local Chrome captures with synthetic data. Click an image for full
+        resolution. Some pages show a full scroll, others show the relevant
+        viewport. The Classic sign-in password is masked.
+      </p>
+      <div id="extras"></div>
+    </footer>
+  </main>
+  <script>
+    const pages = [
+      [
+        "Overview",
+        "home",
+        "home",
+        "The original dashboard gives several actions equal weight and repeats cases. Folio separates requested value, reviewer workload and recorded decisions. The risk legend and stage bars open filtered lists.",
+      ],
+      [
+        "Navigation",
+        "home",
+        "collapsed",
+        "The compact rail keeps primary actions available with more space for case evidence. The account control opens role and session details.",
+      ],
+      [
+        "Sign in",
+        "login",
+        "login",
+        "Credentials and the synthetic role shortcuts are separated. The preview issues a normal session without printing the demo password.",
+      ],
+      [
+        "Intake",
+        "intake",
+        "intake",
+        "Employment now sits with the applicant. The draft survives moving to other pages during this session. Submission requires a deliberate confirmation.",
+      ],
+      [
+        "Applications",
+        "directory",
+        "directory",
+        "The original list mixed 103 submissions and catalogue entries and marked paused cases unevaluated. Folio opens on the eight tracked cases and presents both risk tiers.",
+      ],
+      [
+        "Assessment",
+        "case",
+        "Summary",
+        "The case overview pairs the risk gauge with policy checks and the repayment cap. Compare the form with document values, expand each reason and see how much monthly income remains after repayments.",
+      ],
+      [
+        "Document intelligence",
+        "Documents",
+        "Documents",
+        "Compare extracted fields with the source page, isolate flagged fields, and inspect the declared value and confidence. The comparison includes payment burden on both bases.",
+      ],
+      [
+        "Agent workflow",
+        "Activity",
+        "Agents",
+        "Classic showed an empty audit state for this paused case. The new graph shows the primary route, parallel checks and join. Status comes from recorded executions or the checkpoint.",
+      ],
+      [
+        "Financials",
+        "Analysis",
+        "Financials",
+        "Adjust the amount, term and income with sliders or exact figures. Compare the updated EMI, repayment ratio, risk and eligibility with the form. The simulation leaves the submitted profile unchanged.",
+      ],
+      [
+        "Review queue",
+        "review",
+        "queue",
+        "Long trigger lists move into the case. The worklist shows a short priority reason alongside both risk tiers and the review state.",
+      ],
+      [
+        "Human decision",
+        "decision",
+        "Review",
+        "The Classic example is a follow-up case, while Folio shows an information request being prepared on APP9605. Reviewers start with a blank action and explicitly confirm before recording it.",
+      ],
+      [
+        "Portfolio",
+        "portfolio",
+        "trends",
+        "Folio distinguishes eight active or decided cases from one recorded historical run. Select an employment group or risk tier to inspect its cases.",
+      ],
+      [
+        "Audit history",
+        "audit",
+        "audit",
+        "The timeline brings together event types, with the newest first. Expand a record for its references, or open a case to inspect the execution trail.",
+      ],
+      [
+        "Case activity",
+        "Activity",
+        "Activity",
+        "The latest checkpoint, individual execution events, provider budget and source IDs remain visible even before a final audit projection.",
+      ],
+      [
+        "Administration",
+        "admin",
+        "admin",
+        "The integration inventory and account list share one read-only screen. Open a service for its reported mode and details.",
+      ],
+      [
+        "Dark theme",
+        "dark",
+        "dark",
+        "Dark surfaces keep selected agents, advisory warnings and reviewer status legible. The two images show different case sections.",
+      ],
+      [
+        "Phone layout",
+        "phone",
+        "dark-390",
+        "The Classic viewport shows the decision tiles stacked vertically. Folio places the four states in a two-column strip and wraps the case controls. Both captures use a 390 px viewport.",
+      ],
+    ];
+    const select = document.querySelector("select"),
+      grid = document.querySelector(".grid"),
+      buttons = [...document.querySelectorAll(".tools button")];
+    pages.forEach(([name], i) =>
+      select.add(
+        new Option(String(i + 1).padStart(2, "0") + "   " + name, String(i)),
+      ),
+    );
+    let mode = 0;
+    function display(index) {
+      index = (index + pages.length) % pages.length;
+      const [name, left, right, caption] = pages[index];
+      select.selectedIndex = index;
+      document.querySelector("h2").textContent = name;
+      document.querySelector("article p").textContent = caption;
+      grid.replaceChildren();
+      grid.className =
+        "grid" + (mode ? " single" : "") + (left === "phone" ? " phone" : "");
+      buttons.forEach((b, i) =>
+        b.setAttribute("aria-pressed", String(i === mode)),
+      );
+      ["Classic", "Folio"].forEach((title, i) => {
+        if (mode && mode !== i + 1) return;
+        const f = document.createElement("figure"),
+          c = document.createElement("figcaption"),
+          a = document.createElement("a"),
+          img = new Image();
+        c.textContent = title;
+        img.alt = title + " · " + name;
+        img.src = a.href = "evidence/" + (i ? right : "old-" + left) + ".jpg";
+        a.target = "_blank";
+        a.append(img);
+        f.append(c, a);
+        grid.append(f);
+      });
+    }
+    select.onchange = () => display(select.selectedIndex);
+    document.querySelector("#next").onclick = () =>
+      display(select.selectedIndex + 1);
+    document.querySelector("#prev").onclick = () =>
+      display(select.selectedIndex - 1);
+    buttons.forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          mode = i;
+          display(select.selectedIndex);
+        }),
+    );
+    for (const file of [
+      "home-1920",
+      "home-1440",
+      "home-1280",
+      "home-1024",
+      "home-768",
+      "home-390",
+      "directory-390",
+      "intake-390",
+      "Summary-390",
+      "Summary-dark",
+      "Summary-dark-390",
+      "Financials-390",
+      "Financials-dark",
+      "scenario-comparison",
+      "Review-390",
+      "Documents-390",
+      "navigation",
+      "account",
+      "darkhome",
+      "search",
+      "runs",
+      "financial-intake",
+      "empty",
+    ]) {
+      const link = document.createElement("a");
+      link.href = "evidence/" + file + ".jpg";
+      link.textContent = file.replace("-", " · ");
+      document.querySelector("#extras").append(link);
+    }
+    display(0);
+  </script>
+</html>

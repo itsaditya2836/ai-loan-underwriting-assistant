@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 # Entry point of the public demo container (Render free web service).
 #
-# One process (deploy/serve.py) runs both servers, to fit in 512 MB:
-#   - Streamlit workbench on $PORT (Render sets it; 7860 locally)
-#   - FastAPI on 127.0.0.1:$API_PORT, reachable only from inside the container
-# Streamlit calls the API server-side, so the API never needs a public port.
+# One process serves the Folio workbench and its same-origin API on $PORT
+# (set by Render, or 7860 locally).
 #
 # Each cycle wipes the data folder, seeds the demo accounts and cases, and runs
-# both servers. A new cycle starts every PUBLIC_DEMO_RESET_HOURS (0: never),
+# the server. A new cycle starts every PUBLIC_DEMO_RESET_HOURS (0: never),
 # or at once if the server process stops. Render also wipes the disk whenever
 # a free service sleeps, so every wake-up starts from fresh demo data.
 set -uo pipefail
 
 PORT="${PORT:-7860}"
-API_PORT="${API_PORT:-8001}"
 DATA_DIR="${DATA_DIR:-$HOME/data}"
 RESET_HOURS="${PUBLIC_DEMO_RESET_HOURS:-24}"
 
@@ -23,7 +20,7 @@ random_secret() { python -c 'import secrets; print(secrets.token_urlsafe(48))'; 
 # life: sessions then end on restart, which a demo can live with.
 export JWT_SECRET_KEY="${JWT_SECRET_KEY:-$(random_secret)}"
 export DEFAULT_ADMIN_PASSWORD="${DEFAULT_ADMIN_PASSWORD:-$(random_secret)}"
-export API_BASE_URL="${API_BASE_URL:-http://127.0.0.1:${API_PORT}}"
+export API_BASE_URL="${API_BASE_URL:-http://127.0.0.1:${PORT}}"
 export DATABASE_URL="${DATABASE_URL:-sqlite:///${DATA_DIR}/loan_underwriting.db}"
 export DOCUMENTS_BASE_DIR="${DOCUMENTS_BASE_DIR:-${DATA_DIR}/documents}"
 
