@@ -12,10 +12,11 @@ from app.api.dependencies import (
     reset_auth_service,
     reset_workflow_service,
 )
+from app.api.main import app
 from app.auth.models import Role, UserCreate
 from app.database.engine import reset_engine
 from config.settings import get_settings
-from folio.server import actions, app, compact
+from folio.server import actions, compact
 
 
 @pytest.fixture()
@@ -92,8 +93,20 @@ def test_owner_and_review_boundaries(client):
     assert (
         client.post(ROOT + "/validate", headers=officer, json=case).status_code == 200
     )
+    registration = officer | {"Idempotency-Key": secrets.token_hex(16)}
+    initial = client.post("/api/v1/applicants", headers=registration, json=case)
+    assert initial.status_code == 201, initial.text
+    retry = client.post("/api/v1/applicants", headers=registration, json=case)
+    assert retry.status_code == 201
+    assert retry.json() == initial.json()
     assert (
-        client.post("/api/v1/applicants", headers=officer, json=case).status_code == 201
+        client.post(
+            "/api/v1/applicants", headers=registration, json=case | {"age": 42}
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post("/api/v1/applicants", headers=officer, json=case).status_code == 409
     )
     scenario = {k: case[k] for k in ["loan_tenure", "monthly_income", "loan_amount"]}
     assert (

@@ -1,26 +1,31 @@
-"""Optional same-origin web client. Classic and its API entry point stay unchanged."""
+"""Same-origin API for the Folio underwriting workbench."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Request, Response, UploadFile
-from fastapi.staticfiles import StaticFiles
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.agents.document_agent import DocumentIntakeAgent
 from app.api.dependencies import (
     get_auth_service,
     get_workflow_service,
     require_permission,
+    sanitize_applicant_id,
+    sanitize_thread_id,
 )
-from app.api.main import create_app
-from app.api.routes import applicants, audit, auth, workflows
+from app.api.routes import applicants, audit, auth, documents, workflows
 from app.api.workflow_coordinator import (
     coordinate_workflow_list_threads,
     coordinate_workflow_state,
+    resolve_owned_thread,
 )
+from app.api.workflow_summaries import build_thread_summary
 from app.auth.models import LoginRequest
 from app.auth.permissions import Permission, get_role_permissions
+from app.database.workflow_store import pending_document_reconciliation
 from app.decision.explainer import explain_verdict
 from app.decision.what_if import Scenario, compare
 from app.document_processing.field_mismatch import document_field_rows, is_money_field
@@ -42,7 +47,6 @@ from app.ui.results_context import (
 from app.ui.services import (
     dossier_allows_supplementary_upload,
     expected_documents_for_employment,
-    preview_uploaded_documents,
     validate_applicant_form_input,
     validate_uploaded_pdf,
 )
@@ -55,17 +59,19 @@ from app.ui.viewmodels import (
 )
 from config.settings import get_settings
 
-app = create_app()
+DIST_DIR = Path(__file__).parent / "dist"
+WORKBENCH_PATH = "/folio/"
+
+router = APIRouter(prefix="/api/v1/folio", tags=["Folio"])
 read = require_permission(Permission.UNDERWRITING_VIEW_RESULTS)
-prefix = "/api/v1/folio"
 
 
-@app.get(prefix + "/config")
+@router.get("/config")
 def configuration():
     return {"demo": get_settings().is_public_demo_account("demo_officer")}
 
 
-@app.post(prefix + "/demo/{role}")
+@router.post("/demo/{role}")
 async def demo(
     role: Literal["officer", "underwriter", "supervisor"],
     request: Request,
@@ -82,7 +88,7 @@ async def demo(
     )
 
 
-@app.get(prefix + "/session")
+@router.get("/session")
 def session(user=Depends(read)):
     return {
         "name": user.full_name or user.username,
@@ -97,7 +103,7 @@ def session(user=Depends(read)):
     }
 
 
-@app.post(prefix + "/validate")
+@router.post("/validate")
 def validate(data: dict, user=Depends(require_permission(Permission.APPLICANT_CREATE))):
     record, errors, warnings = validate_applicant_form_input(data)
     if errors:
@@ -105,31 +111,37 @@ def validate(data: dict, user=Depends(require_permission(Permission.APPLICANT_CR
     return {"record": record, "warnings": warnings}
 
 
-@app.post(prefix + "/preview/{applicant_id}")
+@router.post("/preview/{applicant_id}")
 async def preview(
     applicant_id: str,
     files: list[UploadFile],
     user=Depends(require_permission(Permission.DOCUMENT_UPLOAD)),
 ):
-    from app.api.dependencies import sanitize_applicant_id
-
     safe = sanitize_applicant_id(applicant_id)
-    if len(files) > 10:
+    if len(files) > documents.MAX_FILES_PER_UPLOAD:
         raise HTTPException(422, "Select up to ten PDFs.")
-    staged, hashes = [], set()
-    for file in files:
-        data = await file.read(DEFAULT_MAX_FILE_SIZE_BYTES + 1)
-        item = await run_in_threadpool(
-            validate_uploaded_pdf, file.filename or "", data, hashes
+    names, hashes, warnings = set(), set(), []
+    with TemporaryDirectory(prefix="folio-preview-") as directory:
+        for file in files:
+            data = await file.read(DEFAULT_MAX_FILE_SIZE_BYTES + 1)
+            item = await run_in_threadpool(
+                validate_uploaded_pdf, file.filename or "", data, hashes
+            )
+            if item["status"] != "VALID":
+                raise HTTPException(422, item["validation_error"])
+            name = item["safe_filename"]
+            if name in names:
+                raise HTTPException(422, "Use distinct filenames.")
+            await run_in_threadpool((Path(directory) / name).write_bytes, data)
+            names.add(name)
+            hashes.add(item["sha256"])
+            warnings.extend(item["security_warnings"])
+            # Release this file before reading the next one.
+            del data, item
+        package = await run_in_threadpool(
+            DocumentIntakeAgent().process_package, safe, directory
         )
-        if item["status"] != "VALID":
-            raise HTTPException(422, item["validation_error"])
-        staged.append(item)
-        hashes.add(item["sha256"])
-    if len({f["safe_filename"] for f in staged}) != len(staged):
-        raise HTTPException(422, "Use distinct filenames.")
-    package = await run_in_threadpool(preview_uploaded_documents, safe, staged)
-    if len(package.documents_found) != len(staged) or package.processing_errors:
+    if len(package.documents_found) != len(names) or package.processing_errors:
         raise HTTPException(
             422,
             "One or more PDFs could not be processed. Check the files and try again.",
@@ -145,7 +157,7 @@ async def preview(
             for d in package.documents_found
         ],
         "missing": package.documents_missing,
-        "warnings": [w for f in staged for w in f["security_warnings"]],
+        "warnings": warnings,
     }
 
 
@@ -178,7 +190,7 @@ def compact(state):
     }
 
 
-@app.get(prefix + "/directory")
+@router.get("/directory")
 async def directory(user=Depends(read), service=Depends(get_workflow_service)):
     # One compact reply. Never send entire profiles, transcripts or checkpoints for a list.
     records = await applicants.list_applicants(limit=500, user=user)
@@ -333,21 +345,56 @@ def detail(record, user, state=None, run=None):
     }
 
 
-@app.get(prefix + "/thread/{thread_id}")
+@router.get("/thread/{thread_id}")
 async def inspect_thread(
-    state=Depends(workflows.get_workflow_state_endpoint), user=Depends(read)
+    thread_id: str, user=Depends(read), service=Depends(get_workflow_service)
 ):
+    safe_id = sanitize_thread_id(thread_id)
+    try:
+        state = await run_in_threadpool(
+            coordinate_workflow_state,
+            thread_id=safe_id,
+            user=user,
+            workflow_service=service,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        metadata, _ = await run_in_threadpool(
+            resolve_owned_thread,
+            safe_id,
+            user,
+            service,
+            allow_pending_reconciliation=True,
+        )
+        operation = await run_in_threadpool(
+            pending_document_reconciliation,
+            application_id=metadata["application_id"],
+            db_path=service.state_db_path,
+        )
+        if not operation:
+            raise
+        record = await applicants.get_applicant(metadata["application_id"], user)
+        return {
+            **detail(record, user),
+            "thread": build_thread_summary(metadata).model_dump(),
+            "reconciliation_pending": True,
+            "can_recover_reconciliation": (
+                operation["thread_id"] == safe_id
+                and Permission.REVIEW_SUBMIT_DECISION in get_role_permissions(user.role)
+            ),
+        }
     record = await applicants.get_applicant(state.thread.application_id, user)
     return detail(record, user, state=state.model_dump())
 
 
-@app.get(prefix + "/run/{run_id}")
+@router.get("/run/{run_id}")
 async def inspect_run(run=Depends(audit.get_run_detail), user=Depends(read)):
     record = await applicants.get_applicant(run["application_id"], user)
     return detail(record, user, run=run)
 
 
-@app.get(prefix + "/profile/{applicant_id}")
+@router.get("/profile/{applicant_id}")
 def profile(record=Depends(applicants.get_applicant), user=Depends(read)):
     return detail(record, user)
 
@@ -358,14 +405,14 @@ class ScenarioInput(BaseModel, allow_inf_nan=False, extra="forbid"):
     monthly_income: float = Field(ge=0, le=1e12)
 
 
-@app.post(prefix + "/scenario/{applicant_id}")
+@router.post("/scenario/{applicant_id}")
 def scenario(
     body: ScenarioInput, record=Depends(applicants.get_applicant), user=Depends(read)
 ):
     return compare(record, Scenario(**body.model_dump()))
 
 
-@app.get(prefix + "/report/{thread_id}")
+@router.get("/report/{thread_id}")
 async def report(
     state=Depends(workflows.get_workflow_state_endpoint), user=Depends(read)
 ):
@@ -387,9 +434,3 @@ async def report(
         generated_by=user.username,
     )
     return Response(pdf, media_type="application/pdf")
-
-
-app.mount(
-    "/folio",
-    StaticFiles(directory=Path(__file__).parent / "dist", html=True, check_dir=False),
-)

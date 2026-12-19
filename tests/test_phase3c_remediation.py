@@ -1538,6 +1538,16 @@ def test_f3ca04_scenario_b_auditable_historical_conflict_reconciliation(
             elif fault in {"before_completion", "manifest_transaction"}:
                 assert len(checkpoint_resolutions()) == 1
             assert tc.get(url, headers=_hdr(tokens["uw1"])).status_code == 409
+            folio_path = f"/api/v1/folio/thread/{thread_id}"
+            checker = tc.get(folio_path, headers=_hdr(tokens["uw1"]))
+            assert checker.status_code == 200, checker.text
+            recovery_view = checker.json()
+            assert recovery_view["reconciliation_pending"] is True
+            assert recovery_view["can_recover_reconciliation"] is True
+            assert not recovery_view["package"] and not recovery_view["actions"]
+            officer = tc.get(folio_path, headers=_hdr(tokens["lo1"]))
+            assert officer.status_code == 200, officer.text
+            assert officer.json()["can_recover_reconciliation"] is False
             assert (
                 tc.get(
                     f"/api/v1/applicants/{app_id}/documents",

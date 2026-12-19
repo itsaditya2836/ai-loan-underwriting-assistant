@@ -1,6 +1,14 @@
-# Public demo image: FastAPI + Streamlit + Tesseract OCR in one container.
+# Public demo image: FastAPI + Folio + Tesseract OCR in one container.
 # Built by Render from render.yaml (see docs/DEPLOYMENT.md); runs anywhere Docker
 # does: docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo
+FROM node:24-bookworm-slim AS folio-build
+WORKDIR /build/folio
+COPY folio/package.json folio/package-lock.json ./
+RUN npm ci
+COPY folio/build.mjs folio/index.html ./
+COPY folio/src/ ./src/
+RUN npm run build
+
 FROM python:3.14-slim
 
 RUN apt-get update \
@@ -23,7 +31,14 @@ COPY --chown=user requirements.txt .
 RUN grep -vE '^(pytest|black|ruff)([^a-z_-]|$)' requirements.txt > requirements-runtime.txt \
     && pip install --user -r requirements-runtime.txt
 
-COPY --chown=user . .
+COPY --chown=user app/ ./app/
+COPY --chown=user config/ ./config/
+COPY --chown=user data/ ./data/
+COPY --chown=user deploy/ ./deploy/
+COPY --chown=user landing/ ./landing/
+COPY --chown=user models/ ./models/
+COPY --chown=user folio/server.py ./folio/
+COPY --chown=user --from=folio-build /build/folio/dist/ ./folio/dist/
 
 # Public demo defaults. Secrets (JWT_SECRET_KEY, DEMO_ADMIN_PASSWORD) come from
 # the host's environment; start.sh generates random ones when they are absent.
@@ -35,8 +50,6 @@ ENV APP_ENV=production \
     PUBLIC_DEMO_MODE=true \
     PUBLIC_DEMO_PASSWORD=demo-underwriting \
     PUBLIC_DEMO_RESET_HOURS=24 \
-    STREAMLIT_AUTH_REQUIRED=true \
-    STREAMLIT_LANDING_FIRST=true \
     GEMINI_ENABLED=false \
     GROQ_ENABLED=false \
     LLM_FALLBACK_ENABLED=false \

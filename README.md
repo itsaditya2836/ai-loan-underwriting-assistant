@@ -12,7 +12,15 @@ Given an application and its PDF documents, the assistant:
 4. **Recommends** approve, reject or manual review, and gives the reasons.
 5. **Stops for a human.** An underwriter reviews the evidence and records the final decision. Every step is audited.
 
-The workflow is built from AI agents coordinated by LangGraph, with a FastAPI backend and a Streamlit workbench. Rules and models produce every number and every outcome. An optional LLM (Groq or Gemini) adds plain-language explanations, but it can never change a result. All applicants and documents in the project are synthetic.
+LangGraph coordinates the agents. FastAPI serves the API and **Folio**, the React and TypeScript underwriting workbench. Rules and models produce the numerical results and recommendation. Optional Groq or Gemini calls add plain-language explanations. All applicants and documents in the project are synthetic.
+
+## The Folio workbench
+
+![Folio underwriting overview showing application totals, risk distribution, workflow stages, and recent applications](docs/screenshots/folio-overview.jpg)
+
+- Loan officers enter applications, preview supporting PDFs, and follow requests for additional evidence.
+- Underwriters compare form entries with document findings, inspect agent activity, and record decisions from the review queue.
+- Reviewers can compare affordability scenarios and download a decision report. Supervisors can inspect portfolio and audit activity and record linked corrections.
 
 ## How a case flows
 
@@ -51,39 +59,40 @@ flowchart TD
 
 Indigo boxes are the AI agents, and green is the human. The three specialists run in parallel. LangGraph saves a checkpoint after every step, so a case can wait for review for any length of time and then resume where it stopped. A user who submitted a case can never decide it (Maker-Checker separation). [Agents, stages and settings in detail](docs/HOW_IT_WORKS.md)
 
-![Case page for synthetic applicant APP9605: manual review recommended because the documents show lower income, higher EMIs and a lower balance than the form](landing/assets/screens/case.webp)
-
 ## Run it
 
-You need Python 3.11 or newer (3.14.6 is tested). [Tesseract](https://github.com/tesseract-ocr/tesseract) is optional and only needed for scanned PDFs.
+### Local synthetic demo
+
+Use Python 3.11 or newer and Node.js 24. CI uses Python 3.14. [Tesseract](https://github.com/tesseract-ocr/tesseract) is needed for OCR on scanned PDFs.
 
 ```sh
-python3.14 -m venv .venv
+python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-DEMO_DIR=$(.venv/bin/python scripts/synthetic_demo.py init)
+npm --prefix folio ci
+npm --prefix folio run build
+.venv/bin/python folio/preview.py
 ```
 
-Then run the backend and the frontend in two terminals:
+Open [Folio on localhost](http://127.0.0.1:8787/folio/) and choose **Loan officer**, **Underwriter**, or **Supervisor**. The preview seeds eight synthetic cases and uses a temporary database. It runs with external AI providers disabled and deletes the temporary data when you stop it.
+
+### Docker
 
 ```sh
-.venv/bin/python scripts/synthetic_demo.py backend "$DEMO_DIR"
+docker build -t underwriting-demo .
+docker run --rm -p 127.0.0.1:7860:7860 underwriting-demo
 ```
 
-```sh
-.venv/bin/python scripts/synthetic_demo.py frontend "$DEMO_DIR"
-```
-
-Open http://127.0.0.1:18782. Demo passwords are in `$DEMO_DIR/demo-passwords.json`. Sign in as `demo_officer` to submit a case and as `demo_underwriter` to review it. The demo runs fully offline in its own workspace and needs no API keys. [Full runbook](docs/demo/FINAL_DEMO_RUNBOOK.md)
-
-To host it publicly (landing page on Vercel, workbench as a free Docker web service on Render), see [Deploying the public demo](docs/DEPLOYMENT.md). `docker build -t underwriting-demo . && docker run -p 7860:7860 underwriting-demo` runs the same container locally.
+Open the [local landing page](http://127.0.0.1:7860/) and choose **Launch application**. The image builds Folio and serves it on the same port as FastAPI. The Render service configuration is in [render.yaml](render.yaml).
 
 ## Tests
 
 ```sh
-GEMINI_ENABLED=false GROQ_ENABLED=false LLM_FALLBACK_ENABLED=false .venv/bin/pytest -q
+npm --prefix folio run check
+GEMINI_ENABLED=false GROQ_ENABLED=false LLM_FALLBACK_ENABLED=false \
+  .venv/bin/python -m pytest -q tests folio/tests
 ```
 
-The offline suite has over 1,000 tests and needs no network. CI also runs ruff, black, a model hash check and a schema parity check. The current figures are in [docs/STATUS.md](docs/STATUS.md).
+With the local preview running and Google Chrome installed, run `npm --prefix folio test` for the responsive browser and accessibility checks. CI builds Folio and runs Ruff, Black, the offline Python suite, the model checksum check, and the database schema parity check.
 
 ## Limits
 
@@ -92,12 +101,13 @@ This is an academic prototype. It is trained and tested on synthetic data only, 
 ## Project layout
 
 ```
-app/        API, agents, LangGraph workflow, document processing, rules, risk model, Streamlit UI
-landing/    project landing page, shown before sign-in    deploy/  public demo container (start, seed, upload)
+app/        API, agents, LangGraph workflow, document processing, rules, risk model, legacy Streamlit UI
+folio/      React workbench, API adapter, preview launcher, and UI tests
+landing/    project landing page                          deploy/  public demo startup and seed data
 config/     settings          alembic/  database migrations
 scripts/    demo launcher, evaluation and training        tests/  offline test suite
 data/  models/  test-applicants/    synthetic data, the risk model and test dossiers
 docs/       architecture, methodology, evaluation reports, academic material
 ```
 
-More: [How it works](docs/HOW_IT_WORKS.md) · [Architecture diagrams](docs/architecture/PROJECT_ARCHITECTURE.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) · [LLM providers](docs/PROVIDER_ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md)
+[How it works](docs/HOW_IT_WORKS.md) · [Architecture diagrams](docs/architecture/PROJECT_ARCHITECTURE.md) · [Model methodology](docs/MODEL_AND_METHODOLOGY.md) · [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) · [LLM providers](docs/PROVIDER_ARCHITECTURE.md)

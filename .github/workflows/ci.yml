@@ -31,6 +31,19 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: folio/package-lock.json
+
+      - name: Check and build Folio
+        working-directory: folio
+        run: |
+          npm ci
+          npm run check
+          npm run build
+
       - name: Install Tesseract OCR
         run: |
           sudo apt-get update
@@ -63,4 +76,4 @@ jobs:
         run: python scripts/check_schema_parity.py
 
       - name: Pytest (offline)
-        run: python -m pytest -q -rs -p no:cacheprovider
+        run: python -m pytest -q -rs -p no:cacheprovider tests folio/tests

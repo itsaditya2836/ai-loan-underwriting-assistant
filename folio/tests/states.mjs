@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const b = await chromium.launch({ channel: "chrome" });
 const p = await b.newPage({ viewport: { width: 1024, height: 800 } });
 p.setDefaultTimeout(6000);
-const url = "http://127.0.0.1:8787/folio/";
+const url = process.env.FOLIO_TEST_URL || "http://127.0.0.1:8787/folio/";
 const see = (s) => p.getByText(s, { exact: false }).first().waitFor();
 const click = (name) =>
   p.getByRole("button", { name, exact: true }).first().click();

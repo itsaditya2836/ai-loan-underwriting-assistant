@@ -8,7 +8,7 @@ import {
   label,
   enc,
   Notes,
-  Facts,
+  ApplicantFacts,
   Dict,
   Loading,
   pct,
@@ -92,7 +92,7 @@ export function Intake() {
       if (step === 1) {
         show("Checking the profile…");
         const result = await api("folio/validate", v);
-        update({ ...result, step: 2 });
+        update({ ...result, step: 2, registrationKey: crypto.randomUUID() });
       }
       if (step === 2) {
         show("Classifying documents…");
@@ -109,7 +109,9 @@ export function Intake() {
       if (step === 3) {
         if (!d.created) {
           show("Registering application…");
-          await api("applicants", d.record);
+          await api("applicants", d.record, {
+            "Idempotency-Key": d.registrationKey,
+          });
           update({ created: true });
         }
         if (files.length && !d.uploaded) {
@@ -120,15 +122,29 @@ export function Intake() {
           update({ uploaded: true });
         }
         show("Running underwriting. Waiting for the saved workflow…");
-        const res = await api("workflows/applications/" + enc(id) + "/start", {
-          thread_id: d.thread,
-          use_existing_documents: files.length > 0,
-        });
+        let status: string;
+        try {
+          const res = await api(
+            "workflows/applications/" + enc(id) + "/start",
+            {
+              thread_id: d.thread,
+              use_existing_documents: files.length > 0,
+            },
+          );
+          status = res.status;
+        } catch (startError) {
+          // The workflow may already be saved even if the start reply was lost.
+          const saved = await api("workflows/threads/" + enc(d.thread)).catch(
+            () => null,
+          );
+          if (saved?.thread?.application_id !== id) throw startError;
+          status = saved.thread.workflow_status;
+        }
         setDraft({});
         await refresh();
         lock(false);
         openCase({ applicant_id: id });
-        notify("Application " + id + " submitted · " + label(res.status));
+        notify("Application " + id + " submitted · " + label(status));
       }
     } catch (e: any) {
       err(e.message);
@@ -260,7 +276,7 @@ export function Intake() {
               )}
               {step === 3 && (
                 <>
-                  <Facts items={d.record} />
+                  <ApplicantFacts profile={d.record} />
                   <Notes title="Profile warnings" items={d.warnings} open />
                   <h3>Document preview</h3>
                   {d.preview.found.map((f) => (

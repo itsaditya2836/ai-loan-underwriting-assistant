@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 const dir = process.env.FOLIO_SHOTS || "screenshots";
 await mkdir(dir, { recursive: true });
-const url = "http://127.0.0.1:8787/folio/";
+const url = process.env.FOLIO_TEST_URL || "http://127.0.0.1:8787/folio/";
 const browser = await chromium.launch({ channel: "chrome" });
 const p = await browser.newPage({
   viewport: { width: 1440, height: 950 },
@@ -42,13 +42,13 @@ const shot = async (name, fullPage = false) => {
 const dimensions = async (w) => {
   await p.setViewportSize({
     width: w,
-    height: w === 390 ? 844 : w === 768 ? 1024 : 950,
+    height: w <= 390 ? 844 : w === 768 ? 1024 : 950,
   });
   await p.waitForTimeout(65);
 };
 async function check(name) {
   await p.evaluate(() => document.fonts.ready);
-  for (const w of [1920, 1440, 1280, 1024, 768, 390]) {
+  for (const w of [1920, 1440, 1280, 1024, 768, 390, 320]) {
     await dimensions(w);
     const overflow = await p.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
@@ -114,6 +114,11 @@ async function checkOverview() {
   ]);
   await checkText(".amounts", /₹44,759/);
   await checkText(".capacity", /₹17,58,638/);
+  const profile = p
+    .locator("section")
+    .filter({ has: p.getByRole("heading", { name: "Declared profile" }) })
+    .last();
+  assert.match(await profile.innerText(), /Monthly income\s+₹1,25,000/);
   const bars = await p
     .locator(".bars")
     .evaluateAll((nodes) =>
@@ -180,7 +185,11 @@ async function login(role) {
   await p.getByText("Underwriting overview").waitFor();
 }
 try {
-  await p.goto(url);
+  await p.goto(new URL("/?view=signin", url).href);
+  assert.equal(new URL(p.url()).pathname, "/folio/");
+  await p.goto(new URL("/", url).href);
+  await p.locator("[data-workbench-link]:visible").first().click();
+  assert.equal(new URL(p.url()).pathname, "/folio/");
   await p.getByText("Loan officer", { exact: false }).first().waitFor();
   await check("login");
   await login("Loan officer");
@@ -297,7 +306,7 @@ try {
   await go("Sign out");
   await button("Sign in").waitFor();
   if (process.env.FOLIO_TEST_ADMIN_PASSWORD) {
-    await p.goto("http://127.0.0.1:18663/folio/");
+    await p.goto(url);
     await p.getByLabel("Username").fill("demo_admin");
     await p.getByLabel("Password").fill(process.env.FOLIO_TEST_ADMIN_PASSWORD);
     await go("Sign in");

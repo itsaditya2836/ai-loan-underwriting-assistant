@@ -37,7 +37,6 @@ def main():
             DATABASE_URL=f"sqlite:///{tmp}/demo.db",
             DOCUMENTS_BASE_DIR=str(docs),
             API_BASE_URL=base,
-            WORKBENCH_URL=base + "/folio/",
             GEMINI_ENABLED="false",
             GROQ_ENABLED="false",
             LLM_FALLBACK_ENABLED="false",
@@ -74,7 +73,7 @@ def main():
             threading.Thread(target=seed_cases, daemon=True).start()
             print(f"Folio · {base}/folio/", flush=True)
             uvicorn.Server(
-                uvicorn.Config("folio.server:app", host="127.0.0.1", port=args.port)
+                uvicorn.Config("app.api.main:app", host="127.0.0.1", port=args.port)
             ).run(sockets=[sock])
         finally:
             if classic:

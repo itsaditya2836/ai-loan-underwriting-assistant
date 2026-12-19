@@ -34,6 +34,7 @@ import {
   ErrorBox,
   Empty,
   Facts,
+  ApplicantFacts,
   Go,
   Notes,
   Modal,
@@ -73,6 +74,7 @@ export function Case({ row }: { row: Row }) {
   const { profile: p, thread: t, data: s, execution: x } = c;
   const running = x.execution_status === "Running",
     recovery =
+      c.reconciliation_pending ||
       t.legacy_sync_recoverable ||
       t.reconciliation_pending ||
       x.execution_status === "Recoverable interruption";
@@ -129,11 +131,13 @@ export function Case({ row }: { row: Row }) {
         </button>
       )}
       {(
-        recovery
-          ? t.reconciliation_pending
-            ? review
-            : create || review
-          : canRun
+        c.reconciliation_pending
+          ? c.can_recover_reconciliation
+          : recovery
+            ? t.reconciliation_pending
+              ? review
+              : create || review
+            : canRun
       ) ? (
         <button
           disabled={working}
@@ -200,6 +204,32 @@ export function Case({ row }: { row: Row }) {
         </Modal>
       )}
       <ErrorBox message={error} />
+      {c.reconciliation_pending ? (
+        <div className="note warn">
+          Document reconciliation is pending. An authorised reviewer can recover
+          it from the affected workflow.
+        </div>
+      ) : (
+        <CaseTabs
+          {...{ c, tab, setTab, working, overview, running, recovery, visited }}
+        />
+      )}
+    </>
+  );
+}
+function CaseTabs({
+  c,
+  tab,
+  setTab,
+  working,
+  overview,
+  running,
+  recovery,
+  visited,
+}) {
+  const { thread: t, data: s, execution: x } = c;
+  return (
+    <>
       <div className="tabs">
         {[
           "Summary",
@@ -442,7 +472,7 @@ function Summary({ c, reviewOnly, running }) {
             )}
             <section className="panel pad">
               <h2>Declared profile</h2>
-              <Facts items={p} />
+              <ApplicantFacts profile={p} />
               <small>Credit score is self-declared.</small>
             </section>
           </>
@@ -453,19 +483,23 @@ function Summary({ c, reviewOnly, running }) {
 }
 function Documents({ c }) {
   const { package: pkg, data: s, profile: p } = c,
-    { create } = useApp();
+    { create, user } = useApp();
   const [files, loading] = useLoad(
       "applicants/" + enc(p.applicant_id) + "/documents",
     ),
     [index, pick] = useState(0);
   if (!files) return loading;
+  const canUpload =
+    create &&
+    (c.source === "submitted" ||
+      user.permissions.includes("APPLICANT_VIEW_ALL"));
   const docs = files.map((f) => ({
     ...f,
     ...pkg.documents_found?.find((d) => d.filename === f.filename),
   }));
   return (
     <div className="stack">
-      {(c.follow || !c.run) && create && <EvidenceUpload c={c} />}
+      {(c.follow || !c.run) && canUpload && <EvidenceUpload c={c} />}
       {pkg.documents_missing?.length > 0 && (
         <div className="note warn">
           Missing · {pkg.documents_missing.map(label).join(", ")}

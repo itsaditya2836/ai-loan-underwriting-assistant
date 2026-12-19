@@ -33,6 +33,8 @@ def test_every_registered_business_endpoint_requires_authentication():
         ("get", "/api/v1/health"): 200,
         ("post", "/api/v1/auth/login"): 422,
         ("post", "/api/v1/auth/refresh"): 422,
+        ("get", "/api/v1/folio/config"): 200,
+        ("post", "/api/v1/folio/demo/{role}"): 422,
     }
     api = create_app()
     operations = {

@@ -205,7 +205,7 @@ def test_render_blueprint_runs_the_free_docker_service() -> None:
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text())
     (service,) = blueprint["services"]
     assert service["runtime"] == "docker" and service["plan"] == "free"
-    assert service["healthCheckPath"] == "/_stcore/health"
+    assert service["healthCheckPath"] == "/api/v1/health"
     env = {item["key"]: item for item in service["envVars"]}
     assert env["JWT_SECRET_KEY"] == {"key": "JWT_SECRET_KEY", "generateValue": True}
     assert all("value" not in item for item in env.values())

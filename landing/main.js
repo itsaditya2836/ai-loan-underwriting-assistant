@@ -11,7 +11,7 @@
 
   /* ------------------------------------------------------------ workbench link */
   const config = window.LANDING_CONFIG || {};
-  const workbenchUrl = typeof config.workbenchUrl === "string" && /^https?:\/\//.test(config.workbenchUrl)
+  const workbenchUrl = typeof config.workbenchUrl === "string" && /^(?:https?:\/\/|\/(?!\/))/.test(config.workbenchUrl)
     ? config.workbenchUrl
     : "http://localhost:8501";
 
