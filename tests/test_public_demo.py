@@ -232,3 +232,20 @@ def test_every_seed_case_has_a_profile_and_documents() -> None:
         else:
             assert applicant_id in catalog, applicant_id
             assert list((ROOT / "data/documents" / applicant_id).glob("*.pdf"))
+
+
+def test_seeder_paces_cases_only_when_an_llm_is_on(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import seed_demo
+
+    monkeypatch.delenv("SEED_CASE_PAUSE_SECONDS", raising=False)
+    off = SimpleNamespace(gemini_enabled=False, groq_enabled=False)
+    groq = SimpleNamespace(gemini_enabled=False, groq_enabled=True)
+    assert seed_demo._case_pause_seconds(off) == 0.0
+    assert seed_demo._case_pause_seconds(groq) == seed_demo.LLM_CASE_PAUSE_SECONDS > 0
+    monkeypatch.setenv("SEED_CASE_PAUSE_SECONDS", "5")
+    assert seed_demo._case_pause_seconds(groq) == 5.0
+    monkeypatch.setenv("SEED_CASE_PAUSE_SECONDS", "0")
+    assert seed_demo._case_pause_seconds(groq) == 0.0

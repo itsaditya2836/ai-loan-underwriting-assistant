@@ -41,6 +41,12 @@ SEED_CASES = (
     ("APP9605", None),  # Priya Kulkarni: strong profile, income over-declared
 )
 DEMO_CASES_DIR = ROOT / "data/demo_cases"
+# Seconds to wait between seed cases when an LLM is switched on. The free Groq
+# and Gemini tiers allow only a few calls a minute, and every case makes three
+# to six, so eight cases back to back ran into HTTP 429 on both providers and
+# the last cases were stored with no AI summary. SEED_CASE_PAUSE_SECONDS
+# overrides it (0: no pause).
+LLM_CASE_PAUSE_SECONDS = 40.0
 DEMO_ACCOUNTS = (
     ("demo_officer", "Demo Loan Officer", "LOAN_OFFICER"),
     ("demo_underwriter", "Demo Underwriter", "UNDERWRITER"),
@@ -160,7 +166,12 @@ def seed_cases() -> None:
             )["access_token"]
         officer, underwriter = tokens["demo_officer"], tokens["demo_underwriter"]
 
-        for applicant_id, review_action in SEED_CASES:
+        pause = _case_pause_seconds(settings)
+        if pause:
+            log(f"pausing {pause:.0f}s between cases to stay under LLM rate limits")
+        for index, (applicant_id, review_action) in enumerate(SEED_CASES):
+            if index and pause:
+                time.sleep(pause)
             try:
                 _seed_case(
                     client,
@@ -173,6 +184,29 @@ def seed_cases() -> None:
                 Exception
             ) as exc:  # noqa: BLE001 - one bad case must not stop the rest
                 log(f"{applicant_id} skipped: {exc}")
+
+
+def _case_pause_seconds(settings) -> float:
+    """Pause between seed cases: none with the LLMs off, else a rate-limit gap."""
+    configured = os.environ.get("SEED_CASE_PAUSE_SECONDS", "").strip()
+    if configured:
+        try:
+            return max(0.0, float(configured))
+        except ValueError:
+            log(f"ignoring SEED_CASE_PAUSE_SECONDS={configured!r}")
+    llm_on = settings.gemini_enabled or settings.groq_enabled
+    return LLM_CASE_PAUSE_SECONDS if llm_on else 0.0
+
+
+def _summary_status(client, token, thread_id) -> str:
+    try:
+        state = _call(
+            client, "GET", f"{API}/workflows/threads/{thread_id}", token=token
+        )
+    except Exception:  # noqa: BLE001 - logging only
+        return "UNKNOWN"
+    summary = state.get("state_summary") or {}
+    return str(summary.get("ai_case_summary_status") or "NONE")
 
 
 def _seed_case(client, officer, underwriter, profile, review_action) -> None:
@@ -211,7 +245,8 @@ def _seed_case(client, officer, underwriter, profile, review_action) -> None:
     )
     log(
         f"{applicant_id}: {len(pdfs)} documents, agents finished in "
-        f"{time.monotonic() - started:.1f}s"
+        f"{time.monotonic() - started:.1f}s, AI summary "
+        f"{_summary_status(client, officer, thread_id)}"
     )
     if review_action:
         _call(
