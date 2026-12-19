@@ -32,12 +32,12 @@ from app.ui.api_client import (
     is_api_mode_enabled,
 )
 from app.ui.components import (
-    _esc,
+    attention_row_html,
+    board_column_head_html,
     format_compact_status,
-    format_inr,
     format_pipeline_status_display,
     format_risk_score_display,
-    get_theme_tokens,
+    glance_html,
     is_clean_awaiting_verification,
     render_alert_box,
     render_banking_table,
@@ -47,9 +47,8 @@ from app.ui.components import (
     render_kpi_row,
     render_kv_grid,
     render_page_title,
-    render_pipeline_visual,
     render_section_heading,
-    render_status_pill,
+    status_variant_for,
 )
 from app.ui.services import (
     compute_dashboard_metrics,
@@ -72,6 +71,13 @@ from app.ui.state import (
     store_workflow_snapshot,
 )
 from app.ui.theme import tile
+from app.ui.viewmodels import format_amount
+from app.ui.views_home import (
+    _BOARD_CARD_LIMIT,
+    _BOARD_STAGES,
+    _render_board_card,
+    _render_quick_start,
+)
 from app.ui.views_results import (
     workflow_execution_summary,
 )
@@ -422,7 +428,7 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
     # ------------------------------------------------------------------
     # Application Pipeline Stage Distribution (strictly from tracked SQLite data)
     # ------------------------------------------------------------------
-    tokens = get_theme_tokens()
+
     stage_counts = {
         "awaiting_run": 0,
         "incomplete_or_failed": 0,
@@ -431,6 +437,24 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
         "human_finalized": 0,
     }
     priority_tasks: List[Dict[str, str]] = []
+    # "Where your cases are": every tracked case on one board column.
+    board: Dict[str, List[Dict[str, Any]]] = {k: [] for k, *_ in _BOARD_STAGES}
+
+    def _board(
+        stage: str, aid: str, rec: Dict[str, Any], line: str, tone: str, **ids: Any
+    ) -> None:
+        board[stage].append(
+            {
+                "aid": aid,
+                "name": str(rec.get("name") or "Unknown"),
+                "amount": rec.get("loan_amount"),
+                "tenure": rec.get("loan_tenure"),
+                "line": line,
+                "tone": tone,
+                "run_id": ids.get("run_id") or None,
+                "thread_id": ids.get("thread_id") or None,
+            }
+        )
 
     for aid in sorted(tracked_ids):
         sub = next((a for a in submitted_apps if a["applicant_id"] == aid), None)
@@ -442,6 +466,7 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
 
         if run is None and thread is None:
             stage_counts["awaiting_run"] += 1
+            _board("evaluating", aid, rec, "Waiting for the agents", "info")
             priority_tasks.append(
                 {
                     "applicant_id": aid,
@@ -460,16 +485,29 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
         if run is None and thread is not None:
             t_status = str(thread.get("workflow_status", "")).lower()
             t_rev = str(thread.get("human_review_status") or ReviewStatus.PENDING.value)
+            t_ids = {
+                "run_id": thread.get("latest_run_id"),
+                "thread_id": thread.get("thread_id"),
+            }
             if t_rev in {ReviewStatus.APPROVED.value, ReviewStatus.REJECTED.value}:
                 stage_counts["human_finalized"] += 1
+                _board(
+                    "decided",
+                    aid,
+                    rec,
+                    format_compact_status(t_rev),
+                    status_variant_for(t_rev),
+                    **t_ids,
+                )
             elif t_status == "failed":
                 stage_counts["incomplete_or_failed"] += 1
+                _board("attention", aid, rec, "Workflow failed", "danger", **t_ids)
                 priority_tasks.append(
                     {
                         "applicant_id": aid,
                         "name": app_name,
                         "badge": "Workflow Failed",
-                        "reason": f"Workflow thread `{thread.get('thread_id')}` requires triage/recovery",
+                        "reason": "The agent workflow stopped before a decision. Open the case to re-run or triage it.",
                         "target_page": "Application Details",
                         "run_id": str(thread.get("latest_run_id") or ""),
                         "thread_id": str(thread.get("thread_id") or ""),
@@ -479,6 +517,24 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
                 )
             else:
                 stage_counts["manual_review"] += 1
+                if t_status == "awaiting_human_review":
+                    _board(
+                        "underwriter",
+                        aid,
+                        rec,
+                        "Paused for human review",
+                        "neutral",
+                        **t_ids,
+                    )
+                else:
+                    _board(
+                        "evaluating",
+                        aid,
+                        rec,
+                        f"Agents: {format_compact_status(t_status) or 'running'}",
+                        "info",
+                        **t_ids,
+                    )
                 rev_target = (
                     "Underwriter Review Queue"
                     if can_role_access_page(active_role, "Underwriter Review Queue")
@@ -491,7 +547,13 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
                         "badge": workflow_execution_summary({"thread": thread})[
                             "execution_status"
                         ],
-                        "reason": f"Workflow `{thread.get('thread_id')}` ({t_status}); review {t_rev}",
+                        "reason": (
+                            "The agents finished and paused the case for an "
+                            "underwriter's review."
+                            if t_status == "awaiting_human_review"
+                            else f"Workflow {format_compact_status(t_status).lower()}; "
+                            f"review {format_compact_status(t_rev).lower()}."
+                        ),
                         "target_page": rev_target,
                         "run_id": str(thread.get("latest_run_id") or ""),
                         "thread_id": str(thread.get("thread_id") or ""),
@@ -515,10 +577,23 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
         ai_rec = str(run.get("recommendation", "MANUAL_REVIEW")).upper()
 
         is_clean_pause = is_clean_awaiting_verification(run)
+        r_ids = {
+            "run_id": run.get("run_id"),
+            "thread_id": (thread or {}).get("thread_id"),
+        }
         if is_final:
             stage_counts["human_finalized"] += 1
+            _board(
+                "decided",
+                aid,
+                rec,
+                format_compact_status(hum_status),
+                status_variant_for(hum_status),
+                **r_ids,
+            )
         elif pipe_status == "FAILED":
             stage_counts["incomplete_or_failed"] += 1
+            _board("attention", aid, rec, "Evaluation failed", "danger", **r_ids)
             priority_tasks.append(
                 {
                     "applicant_id": aid,
@@ -536,6 +611,18 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
             pipe_status == "PARTIAL_SUCCESS" and not is_clean_pause
         ):
             stage_counts["incomplete_or_failed"] += 1
+            _board(
+                "attention",
+                aid,
+                rec,
+                (
+                    f"{docs_missing} document(s) missing"
+                    if docs_missing > 0
+                    else "Partial evaluation"
+                ),
+                "danger" if docs_missing > 0 else "warning",
+                **r_ids,
+            )
             incomplete_reason = (
                 f"{docs_missing} required document(s) missing verification"
                 if docs_missing > 0
@@ -556,8 +643,17 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
             )
         elif ai_rec == "APPROVE":
             stage_counts["ai_approved"] += 1
+            _board("underwriter", aid, rec, "AI: Approve", "success", **r_ids)
         else:
             stage_counts["manual_review"] += 1
+            _board(
+                "underwriter",
+                aid,
+                rec,
+                f"AI: {format_compact_status(ai_rec)}",
+                status_variant_for(ai_rec),
+                **r_ids,
+            )
 
         if not is_final and pipe_status != "FAILED":
             rev_target = (
@@ -592,60 +688,34 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
 
     priority_tasks.sort(key=lambda t: (t["priority"], t["applicant_id"]))
 
-    render_kpi_row(
-        [
-            {
-                "label": "Applications",
-                "value": total_tracked,
-                "meta": f"{len(submitted_apps)} submitted · {len(catalog)} in catalog",
-                "accent": "indigo",
-            },
-            {
-                "label": "Evaluated",
-                "value": metrics["evaluated_completed_applications"],
-                "meta": (
-                    f"{failed_excluded} failed run(s) excluded"
-                    if failed_excluded
-                    else "Latest completed audit run per case"
-                ),
-                "accent": "teal",
-            },
-            {
-                "label": "Awaiting review",
-                "value": pending_human,
-                "meta": f"{review_metrics['pending_reviews']} awaiting claim · {review_metrics['in_progress']} active",
-                "accent": "amber",
-            },
-            {
-                "label": "Human approvals",
-                "value": human_approved,
-                "meta": f"{ai_approved} AI recommended approve",
-                "accent": "coral" if failed_excluded > 0 else "teal",
-            },
-        ]
-    )
-
-    with tile(key="priority_tasks"):
+    attn_col, quick_col = st.columns([7, 5], gap="small")
+    with attn_col, tile(key="priority_tasks"):
         render_section_heading(
             "Needs attention",
-            f"{len(priority_tasks)} open" if priority_tasks else "",
+            (
+                f"{len(priority_tasks)} case(s) wait on a person"
+                if priority_tasks
+                else "Nothing waits on you right now"
+            ),
         )
         if not priority_tasks:
             render_empty_state(
-                "All Clear",
+                "All clear",
                 "No applications currently await verification, triage, or human review.",
             )
         else:
 
             def _task_row(idx: int, task: Dict[str, str]) -> None:
                 with st.container(key=f"priority_task_{idx}"):
-                    c_info, c_btn = st.columns([4.0, 1.3], vertical_alignment="center")
+                    c_info, c_btn = st.columns([4.0, 1.2], vertical_alignment="center")
                     with c_info:
-                        pill = render_status_pill(task["badge"])
                         st.markdown(
-                            f'<div class="banking-task-title">{_esc(task["name"])}'
-                            f"<span>{_esc(task['applicant_id'])}</span></div>"
-                            f'{pill} <span class="banking-task-reason">{_esc(task["reason"])}</span>',
+                            attention_row_html(
+                                task["name"],
+                                task["applicant_id"],
+                                task["badge"],
+                                task["reason"],
+                            ),
                             unsafe_allow_html=True,
                         )
                     with c_btn:
@@ -662,23 +732,50 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
                             )
                             st.rerun()
 
-            for idx, task in enumerate(priority_tasks[:5]):
+            for idx, task in enumerate(priority_tasks[:3]):
                 _task_row(idx, task)
-            if len(priority_tasks) > 5:
-                with st.expander(f"Show {len(priority_tasks) - 5} more"):
-                    for idx, task in enumerate(priority_tasks[5:], start=5):
+            if len(priority_tasks) > 3:
+                with st.expander(f"Show {len(priority_tasks) - 3} more"):
+                    for idx, task in enumerate(priority_tasks[3:], start=3):
                         _task_row(idx, task)
 
+    with quick_col:
+        _render_quick_start(active_role, pending_human, review_metrics)
+        st.markdown(
+            glance_html(
+                [
+                    ("Applications", total_tracked, f"{len(submitted_apps)} submitted"),
+                    (
+                        "Evaluated",
+                        metrics["evaluated_completed_applications"],
+                        "latest completed run",
+                    ),
+                    (
+                        "Awaiting review",
+                        pending_human,
+                        f"{review_metrics['pending_reviews']} unclaimed",
+                    ),
+                    (
+                        "Human approvals",
+                        human_approved,
+                        f"{ai_approved} AI approve",
+                    ),
+                ]
+            ),
+            unsafe_allow_html=True,
+        )
+
     # ------------------------------------------------------------------
-    # Recent Applications Table + Contextual Open
+    # Where your cases are: one board column per stage
     # ------------------------------------------------------------------
-    with tile(key="recent_applications"):
-        rec_head, rec_cta = st.columns([3.2, 1.1], vertical_alignment="center")
-        with rec_head:
+    with tile(key="case_board"):
+        b_head, b_cta = st.columns([4, 1], vertical_alignment="center")
+        with b_head:
             render_section_heading(
-                "Recent applications",
+                "Where your cases are",
+                f"{total_tracked} tracked case(s) by stage. Open one to see its detail.",
             )
-        with rec_cta:
+        with b_cta:
             if st.button(
                 "View all",
                 type="tertiary",
@@ -688,201 +785,50 @@ def render_dashboard_overview(catalog: Optional[List[Dict[str, Any]]] = None) ->
             ):
                 navigate_to("Applications")
                 st.rerun()
-
-        recent_rows: List[List[str]] = []
-        recent_ids: List[str] = []
-        seen_ids: set[str] = set()
-
-        for r in latest_all:
-            aid = r["application_id"]
-            if aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            rec = catalog_map.get(aid) or (
-                {} if api_mode else (get_applicant_record(aid) or {})
-            )
-            q_item = queue_by_app.get(aid)
-            thread = threads_by_app.get(aid)
-            hum_status = (
-                (thread.get("human_review_status") if thread else None)
-                or (q_item.get("human_review_status") if q_item else None)
-                or ReviewStatus.PENDING.value
-            )
-            missing_cnt = int(r.get("documents_missing_count") or 0)
-            doc_summary = (
-                f"{r.get('documents_found_count', 0)} Processed"
-                if missing_cnt == 0
-                else f"Missing {missing_cnt}"
-            )
-            recent_ids.append(aid)
-            recent_rows.append(
-                [
-                    aid,
-                    str(rec.get("name", "N/A")),
-                    format_inr(rec.get("loan_amount")),
-                    doc_summary,
-                    format_compact_status(r.get("recommendation")),
-                    format_compact_status(hum_status),
-                    _format_utc_short(r.get("timestamp")),
-                ]
-            )
-            if len(recent_rows) >= 8:
-                break
-
-        for t in all_threads:
-            if len(recent_rows) >= 8:
-                break
-            aid = t.get("application_id")
-            if not aid or aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            rec = catalog_map.get(aid) or {}
-            recent_ids.append(aid)
-            recent_rows.append(
-                [
-                    aid,
-                    str(rec.get("name", "N/A")),
-                    format_inr(rec.get("loan_amount")),
-                    "Workflow Tracked",
-                    format_compact_status(t.get("workflow_status")),
-                    format_compact_status(t.get("human_review_status") or "PENDING"),
-                    _format_utc_short(t.get("updated_at") or t.get("created_at")),
-                ]
-            )
-
-        for sub in submitted_apps:
-            if len(recent_rows) >= 8:
-                break
-            aid = sub["applicant_id"]
-            if aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            recent_ids.append(aid)
-            recent_rows.append(
-                [
-                    aid,
-                    str(sub.get("name", "N/A")),
-                    format_inr(sub.get("loan_amount")),
-                    "Not Run",
-                    "Not Evaluated",
-                    "Pending",
-                    _format_utc_short(sub.get("created_at")),
-                ]
-            )
-
-        render_banking_table(
-            headers=[
-                "Application ID",
-                "Applicant",
-                "Loan Amount",
-                "Documents",
-                "AI Recommendation",
-                "Human Status",
-                "Updated (UTC)",
-            ],
-            rows=recent_rows,
-            pill_columns={4, 5},
-            empty_message="No applications have been submitted or evaluated yet.",
-        )
-
-        if recent_ids:
-            o_sel, o_btn = st.columns([3.0, 1.1], vertical_alignment="bottom")
-            with o_sel:
-                open_aid = st.selectbox(
-                    "Open a case",
-                    options=recent_ids,
-                    format_func=lambda a: (
-                        f"{a} — {(catalog_map.get(a) or {}).get('name', 'N/A')}"
-                    ),
-                    key="dash_open_ws_select",
+        cols = st.columns(len(_BOARD_STAGES), gap="small")
+        for col, (stage, title, sub, dot) in zip(cols, _BOARD_STAGES):
+            cards = board[stage]
+            with col, st.container(key=f"home_col_{stage}"):
+                st.markdown(
+                    board_column_head_html(title, sub, len(cards), dot),
+                    unsafe_allow_html=True,
                 )
-            with o_btn:
-                if st.button(
-                    "Open case",
-                    icon=":material/open_in_new:",
-                    key="dash_btn_open_ws",
-                    width="stretch",
-                ):
-                    open_thread_id = (threads_by_app.get(open_aid) or {}).get(
-                        "thread_id"
+                if not cards:
+                    st.markdown(
+                        '<div class="home-board-empty">No cases</div>',
+                        unsafe_allow_html=True,
                     )
-                    open_run_id = (latest_by_app.get(open_aid) or {}).get("run_id")
-                    navigate_to(
-                        "Application Details",
-                        applicant_id=open_aid,
-                        run_id=open_run_id,
-                        thread_id=open_thread_id,
+                for card in cards[:_BOARD_CARD_LIMIT]:
+                    _render_board_card(card)
+                if len(cards) > _BOARD_CARD_LIMIT:
+                    st.markdown(
+                        f'<div class="home-board-more">+{len(cards) - _BOARD_CARD_LIMIT} more '
+                        "in Applications</div>",
+                        unsafe_allow_html=True,
                     )
-                    st.rerun()
-
-    with st.expander("Pipeline breakdown", icon=":material/stacked_bar_chart:"):
-        render_section_heading(
-            "Application pipeline",
-            f"{total_tracked} tracked applications",
-        )
-        render_pipeline_visual(
-            [
-                {
-                    "label": "Awaiting Eval",
-                    "count": stage_counts["awaiting_run"],
-                    "color": tokens["muted"],
-                },
-                {
-                    "label": "Attention",
-                    "count": stage_counts["incomplete_or_failed"],
-                    "color": tokens["coral"],
-                },
-                {
-                    "label": "In Review",
-                    "count": stage_counts["manual_review"],
-                    "color": tokens["amber"],
-                },
-                {
-                    "label": "AI Approve",
-                    "count": stage_counts["ai_approved"],
-                    "color": tokens["teal"],
-                },
-                {
-                    "label": "Finalized",
-                    "count": stage_counts["human_finalized"],
-                    "color": tokens["primary"],
-                },
-            ]
-        )
         st.caption(
-            f"Human Decisions Recorded: {human_approved} Approved · {review_metrics['rejected_by_underwriter']} Rejected · "
-            f"Avg Pipeline Latency: {audit_sum['avg_latency_ms']:.1f} ms"
+            f"Human decisions recorded: {human_approved} approved · "
+            f"{review_metrics['rejected_by_underwriter']} rejected · "
+            f"{ai_approved} AI recommended approve · "
+            f"{metrics['evaluated_completed_applications']} evaluated"
+            + (
+                f" · {failed_excluded} failed run(s) excluded"
+                if failed_excluded
+                else ""
+            )
+            + f" · avg pipeline latency {audit_sum['avg_latency_ms']:.0f} ms"
         )
-        if api_mode and all_threads:
-            interrupted_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower() == "awaiting_human_review"
-            )
-            completed_wf_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower()
-                in {"completed", "human_reviewed"}
-            )
-            failed_wf_cnt = sum(
-                1
-                for t in all_threads
-                if str(t.get("workflow_status", "")).lower() == "failed"
-            )
-            st.caption(
-                f"LangGraph Workflows: {len(all_threads)} thread(s) · "
-                f"{interrupted_cnt} interrupted awaiting human review · "
-                f"{completed_wf_cnt} completed · {failed_wf_cnt} failed/recoverable"
-            )
 
 
 def render_applications_directory_view() -> None:
     """Render filterable applications registry backed by SQLite & catalog."""
+    auth_user = get_authenticated_ui_user()
+    role_value = str(getattr(getattr(auth_user, "role", None), "value", "") or "")
     render_page_title(
-        "Applications",
-        "Every application you can access, with its AI recommendation and review state.",
+        "My cases" if role_value == "loan_officer" else "Applications",
+        "Every application you can access, where it is now, and who has the next step.",
     )
+    pills_slot = st.container()
 
     api_mode = is_api_mode_enabled()
     threads_by_app: Dict[str, Dict[str, Any]] = {}
@@ -959,7 +905,8 @@ def render_applications_directory_view() -> None:
             key="apps_page_limit",
         )
 
-    rows: List[List[str]] = []
+    rows: List[List[Any]] = []
+    row_stages: List[str] = []
     matching_ids: List[str] = []
     for rec in catalog:
         aid = rec["applicant_id"]
@@ -1015,12 +962,20 @@ def render_applications_directory_view() -> None:
                     format_pipeline_status_display(latest) if latest else "Not Started"
                 )
             )
+            stage, progress, next_step = _case_stage(
+                latest,
+                str((thread or {}).get("workflow_status") or "").lower(),
+                hum_dec_raw,
+            )
+            row_stages.append(stage)
             rows.append(
                 [
                     aid,
                     name,
-                    source.title(),
-                    format_inr(rec.get("loan_amount")),
+                    format_amount(rec.get("loan_amount")),
+                    progress,
+                    stage,
+                    next_step,
                     format_compact_status(latest_rec) if latest else "Not Evaluated",
                     format_compact_status(latest["risk_category"]) if latest else "—",
                     wf_display,
@@ -1037,12 +992,18 @@ def render_applications_directory_view() -> None:
             case_rev = get_case_review_summary(
                 aid, run_id=latest["run_id"] if latest else None
             )
+            stage, progress, next_step = _case_stage(
+                latest, "", case_rev.get("human_decision") if latest else None
+            )
+            row_stages.append(stage)
             rows.append(
                 [
                     aid,
                     name,
-                    source.title(),
-                    format_inr(rec.get("loan_amount")),
+                    format_amount(rec.get("loan_amount")),
+                    progress,
+                    stage,
+                    next_step,
                     format_compact_status(latest_rec) if latest else "Not Evaluated",
                     format_compact_status(latest["risk_category"]) if latest else "—",
                     (
@@ -1059,6 +1020,23 @@ def render_applications_directory_view() -> None:
                 ]
             )
 
+    counts = {stage: row_stages.count(stage) for stage in _STAGE_ORDER}
+    with pills_slot:
+        stage_pick = st.pills(
+            "Stage",
+            options=["All", *_STAGE_ORDER],
+            format_func=lambda v: (
+                f"All {len(rows)}" if v == "All" else f"{v} {counts.get(v, 0)}"
+            ),
+            default="All",
+            key="apps_stage_pills",
+            label_visibility="collapsed",
+        )
+    if stage_pick and stage_pick != "All":
+        keep = [i for i, stage in enumerate(row_stages) if stage == stage_pick]
+        rows = [rows[i] for i in keep]
+        matching_ids = [r[0] for r in rows]
+
     if not rows:
         render_empty_state(
             "No Matching Applications",
@@ -1070,8 +1048,10 @@ def render_applications_directory_view() -> None:
         [
             "ID",
             "Applicant",
-            "Source",
             "Loan amount",
+            "Progress",
+            "Stage",
+            "Next step",
             "AI recommendation",
             "Risk",
             "Workflow",
@@ -1083,8 +1063,10 @@ def render_applications_directory_view() -> None:
         else [
             "ID",
             "Applicant",
-            "Source",
             "Loan amount",
+            "Progress",
+            "Stage",
+            "Next step",
             "AI recommendation",
             "Risk",
             "Human review",
@@ -1116,9 +1098,55 @@ def render_applications_directory_view() -> None:
         key=table_key,
         column_config={
             "ID": st.column_config.TextColumn(width="small"),
-            "Loan amount": st.column_config.TextColumn(width="small"),
+            "Loan amount": st.column_config.TextColumn(width="medium"),
+            "Progress": st.column_config.ProgressColumn(
+                "Progress",
+                min_value=0,
+                max_value=5,
+                format="%d of 5",
+                width="small",
+                help="Application, documents, evaluation, human review, decision",
+            ),
         },
     )
+
+
+# Where a case is, in the order a case moves.
+_STAGE_ORDER = (
+    "Not evaluated",
+    "Evaluating",
+    "Needs attention",
+    "With underwriter",
+    "Decided",
+)
+
+
+def _case_stage(
+    latest: Optional[Dict[str, Any]],
+    workflow_status: str,
+    human_decision: Optional[str],
+) -> tuple[str, int, str]:
+    """Return (stage, steps done of 5, next step) for an Applications row."""
+    decision = str(human_decision or "").upper()
+    if decision.startswith("APPROV") or decision.startswith("REJECT"):
+        closed = "approved" if decision.startswith("APPROV") else "rejected"
+        return "Decided", 5, f"Closed · {closed}"
+    if workflow_status in {"human_reviewed", "completed"}:
+        return "Decided", 5, "Closed · decision recorded"
+    if workflow_status in {"running", "queued", "in_progress", "started"}:
+        return "Evaluating", 2, "Agents: evaluating"
+    if latest is None:
+        if workflow_status == "awaiting_human_review":
+            return "With underwriter", 3, "Underwriter: claim and review"
+        if workflow_status == "failed":
+            return "Needs attention", 2, "Re-run or triage the workflow"
+        return "Not evaluated", 1, "Run the evaluation"
+    pipe = str(latest.get("pipeline_status") or "").upper()
+    if pipe == "FAILED":
+        return "Needs attention", 2, "Re-run or triage the evaluation"
+    if int(latest.get("documents_missing_count") or 0) > 0:
+        return "Needs attention", 2, "Upload the missing documents"
+    return "With underwriter", 3, "Underwriter: claim and review"
 
 
 def _open_selected_application(table_key: str) -> None:

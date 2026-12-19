@@ -20,3 +20,9 @@ docs/
 test-applicants/
 frontend/
 data/processed/
+folio/node_modules/
+folio/dist/
+folio/screenshots/
+folio/evidence/
+landing/dist/
+.local-demo-data/

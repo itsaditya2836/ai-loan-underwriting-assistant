@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.dependencies import get_auth_service, reset_workflow_service
 from app.api.landing import mount_landing_page
@@ -36,6 +37,8 @@ from app.orchestration.service import (
 )
 from app.utils.helpers import get_logger, setup_logging
 from config.settings import get_settings
+from folio.server import DIST_DIR, WORKBENCH_PATH
+from folio.server import router as folio_router
 
 logger = get_logger(__name__)
 
@@ -91,7 +94,7 @@ def create_app() -> FastAPI:
         allow_origins=cors_origins,
         allow_credentials=bool(cors_origins) and "*" not in cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
 
     @application.exception_handler(RequestValidationError)
@@ -141,14 +144,22 @@ def create_app() -> FastAPI:
     application.include_router(
         integrations.router, prefix="/api/v1/integrations", tags=["Integrations"]
     )
+    application.include_router(folio_router)
 
     @application.get("/api/v1/health", tags=["Health"])
     async def health_check() -> dict:
         return {"status": "ok", "version": "1.0.0"}
 
-    # Public landing page at / (static files in landing/, registered last so
-    # every /api route keeps priority).
-    mount_landing_page(application)
+    folio_available = (DIST_DIR / "index.html").is_file()
+    if folio_available:
+        application.mount(
+            WORKBENCH_PATH.rstrip("/"),
+            StaticFiles(directory=DIST_DIR, html=True),
+            name="folio",
+        )
+    mount_landing_page(
+        application, workbench_path=WORKBENCH_PATH if folio_available else None
+    )
 
     return application
 
