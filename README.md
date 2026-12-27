@@ -16,6 +16,7 @@ A human underwriter makes the decision.
 
 **[Open the live demo](https://loan-underwriting-demo.onrender.com/folio/)** &nbsp;·&nbsp;
 [Project page](https://ai-loan-underwriting-assistant.vercel.app) &nbsp;·&nbsp;
+[Watch the video](#watch-the-video) &nbsp;·&nbsp;
 [Run it locally](#run-it-locally) &nbsp;·&nbsp;
 [How it works](docs/HOW_IT_WORKS.md)
 
@@ -26,6 +27,12 @@ A human underwriter makes the decision.
 <img src="docs/images/hero.webp" alt="Folio, the underwriting workbench: an applicant's case summary with a risk gauge, policy checks and repayment ratio, in front of the portfolio overview in dark mode">
 
 </div>
+
+## Watch the video
+
+One application, from the form to the underwriter's decision, in 2 minutes 9 seconds. It has sound. Every applicant and document shown is synthetic.
+
+<a href="https://ai-loan-underwriting-assistant.vercel.app/assets/folio-promo.mp4"><img src="docs/images/promo-poster.webp" alt="Play the Folio video: the underwriting overview open on a MacBook, with a play button"></a>
 
 ## The problem
 
