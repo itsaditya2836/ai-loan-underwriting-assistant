@@ -254,7 +254,7 @@ def build_decision_report(
         topMargin=16 * mm,
         bottomMargin=16 * mm,
         title=f"Underwriting decision report {app_id}",
-        author="AI Loan Underwriting Assistant",
+        author="Folio",
     )
     story: List[Any] = []
     story.append(Paragraph("Underwriting decision report", styles["title"]))
@@ -440,7 +440,7 @@ def build_decision_report(
         canvas.setFont("Helvetica", 7)
         canvas.setFillColor(MUTED)
         canvas.drawString(
-            18 * mm, 9 * mm, f"Case {app_id} · AI Loan Underwriting Assistant"
+            18 * mm, 9 * mm, f"Case {app_id} · Folio, an AI Loan Underwriting Assistant"
         )
         canvas.drawRightString(
             A4[0] - 18 * mm, 9 * mm, f"Page {canvas.getPageNumber()}"

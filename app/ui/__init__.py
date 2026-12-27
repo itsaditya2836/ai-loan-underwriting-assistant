@@ -1,4 +1,4 @@
-"""UI package for the AI Loan Underwriting Assistant dashboard."""
+"""UI package for the Folio dashboard."""
 
 from app.ui.dashboard import render_dashboard
 

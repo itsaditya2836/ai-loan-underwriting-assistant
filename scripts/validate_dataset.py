@@ -1,4 +1,4 @@
-"""Dataset and Document Validation Suite for AI Loan Underwriting Assistant.
+"""Dataset and Document Validation Suite for Folio.
 
 Performs comprehensive consistency, integrity, and mathematical validation across:
 - data/synthetic_data/applicants.csv

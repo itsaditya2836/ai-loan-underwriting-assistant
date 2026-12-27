@@ -1,6 +1,6 @@
 # Project Demonstration Guide (10–15 Minutes)
 
-This guide provides a structured walkthrough for demonstrating the **AI Loan Underwriting Assistant** using synthetic applicant data and an isolated local database (never mutating historical reference databases).
+This guide provides a structured walkthrough for demonstrating **Folio**, an AI Loan Underwriting Assistant, using synthetic applicant data and an isolated local database (never mutating historical reference databases).
 
 ---
 
@@ -46,7 +46,7 @@ STREAMLIT_AUTH_REQUIRED=true .venv/bin/streamlit run app/main.py --server.port 8
 
 ### Step 3 — Launch Services & Confirm Clean Health (0:30)
 - **Navigate to:** `http://localhost:8501` in the browser.
-- **Should appear:** Header `"AI Loan Underwriting Assistant"` and `"Sign In Required"` sidebar prompt blocking workspace access until authentication.
+- **Should appear:** Header `"Folio"` and `"Sign In Required"` sidebar prompt blocking workspace access until authentication.
 - **Demonstrates:** Fail-closed authentication gate when `STREAMLIT_AUTH_REQUIRED=true` or `APP_ENV=production`.
 
 ### Step 4 — Sign In as Synthetic Loan Officer (0:45)

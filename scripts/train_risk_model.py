@@ -1,4 +1,4 @@
-"""Reproducible training script for the AI Loan Underwriting ML Risk Model.
+"""Reproducible training script for the Folio ML Risk Model.
 
 Trains a scikit-learn Pipeline (median imputation + RandomForestClassifier) using
 the shared RiskFeatureContract, a stratified 80/20 train/test split, and
@@ -392,7 +392,7 @@ def evaluate_partition(
 def _print_training_summary(metadata: Dict[str, Any]) -> None:
     """Print an honest human-readable summary of training, CV, and test metrics."""
     print("=" * 72)
-    print("AI LOAN UNDERWRITING — ML RISK MODEL TRAINING SUMMARY")
+    print("FOLIO — ML RISK MODEL TRAINING SUMMARY")
     print("=" * 72)
     print(
         f"Dataset          : {metadata['dataset_path']} (N={metadata['total_sample_count']})"
@@ -601,7 +601,7 @@ def train_risk_model(
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Train and validate the AI Loan Underwriting ML Risk Model."
+        description="Train and validate the Folio ML Risk Model."
     )
     parser.add_argument("--dataset", default=DEFAULT_DATASET_PATH)
     parser.add_argument("--model-out", default=DEFAULT_MODEL_PATH)

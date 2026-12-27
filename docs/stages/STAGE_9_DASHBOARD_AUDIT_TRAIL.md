@@ -1,5 +1,6 @@
 # STAGE 9 — DASHBOARD & AUDIT TRAIL
 
+**Project:** Folio  
 **Project Title:** AI Loan Underwriting Assistant: A Multi-Agent Agentic AI System for Faster Loan Processing  
 **Stage:** Stage 9 — Dashboard & Audit Trail  
 **Status:** **COMPLETE** (Final Application Interface Stage)  

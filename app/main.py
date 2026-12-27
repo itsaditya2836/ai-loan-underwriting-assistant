@@ -24,12 +24,10 @@ def run_cli_verification() -> None:
     setup_logging()
     settings = get_settings()
     logger = get_logger("app.main")
-    logger.info(
-        f"AI Loan Underwriting Assistant initialized in '{settings.app_env}' mode."
-    )
+    logger.info(f"Folio initialized in '{settings.app_env}' mode.")
     init_db()
     logger.info("Database and audit tables initialized successfully.")
-    print("AI Loan Underwriting Assistant initialized successfully.")
+    print("Folio initialized successfully.")
     print("To launch the Streamlit dashboard, run:")
     print("    .venv/bin/streamlit run app/main.py")
 

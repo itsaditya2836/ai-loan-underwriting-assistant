@@ -1,4 +1,4 @@
-# How it works
+# How Folio works
 
 The detail behind the [README](../README.md): each stage, the agents, the screens, how to run it against your own settings, and the configuration.
 
@@ -46,9 +46,9 @@ LLM advice goes through a provider manager (Groq `openai/gpt-oss-20b`, Gemini `g
 
 Opening the workbench shows the [landing page](../landing/README.md) first. **Launch application** opens the sign-in card. There are four roles (`LOAN_OFFICER`, `UNDERWRITER`, `SUPERVISOR`, `ADMINISTRATOR`), and each one sees only the pages its permissions allow.
 
-| Dashboard | Documents | Analysis |
+| Overview | Documents | Agent analysis |
 | --- | --- | --- |
-| ![Dashboard](../landing/assets/screens/overview.webp) | ![Documents](../landing/assets/screens/documents.webp) | ![Analysis](../landing/assets/screens/analysis.webp) |
+| ![Overview](../landing/assets/screens/overview.webp) | ![Documents](../landing/assets/screens/documents.webp) | ![Agent analysis](../landing/assets/screens/analysis.webp) |
 | **Applicant intake** | **Review queue** | **Workflow and audit** |
 | ![Intake](../landing/assets/screens/intake.webp) | ![Review queue](../landing/assets/screens/review.webp) | ![Workflow and audit](../landing/assets/screens/audit.webp) |
 
@@ -91,6 +91,6 @@ For the offline demo, `synthetic_demo.py cases "$DEMO_DIR"` runs three synthetic
 | `app/eligibility/`, `app/fraud/`, `app/risk/`, `app/decision/` | Policy rules, anomaly rules, risk model and recommendation logic |
 | `app/review/`, `app/database/`, `alembic/` | Human review, storage and the 8 schema migrations |
 | `app/llm/` | Provider manager, prompts, budgets and grounding checks |
-| `app/main.py`, `app/ui/` | Streamlit workbench |
+| `app/main.py`, `app/ui/` | Earlier Streamlit interface |
 
 [Academic report outline](academic/PROJECT_REPORT_OUTLINE.md) · [Phase reports](reports/README.md) · [Stage history](stages/README.md) · [Quality assurance](quality_assurance/PROGRESS.md)

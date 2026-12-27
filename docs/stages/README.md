@@ -1,6 +1,6 @@
 # Stage Engineering Reports Index
 
-Archived stage-by-stage implementation reports, evaluation benchmarks, and production readiness documentation for the **AI Loan Underwriting Assistant**:
+Archived stage-by-stage implementation reports, evaluation benchmarks, and production readiness documentation for **Folio**, an AI Loan Underwriting Assistant:
 
 | Report | Scope |
 | :--- | :--- |

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Loan Underwriting Assistant · Multi-agent decision support for underwriters</title>
-  <meta name="description" content="An AI-assisted loan underwriting workbench that reads applicant documents, checks them against the application, runs deterministic policy and a local risk model, and hands a traceable recommendation to a human underwriter.">
+  <title>Folio · AI Loan Underwriting Assistant</title>
+  <meta name="description" content="Folio is an AI Loan Underwriting Assistant that reads applicant documents, checks them against the application, runs deterministic policy and a local risk model, and hands a traceable recommendation to a human underwriter.">
   <meta name="theme-color" content="#0B0E29">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,13 +21,13 @@
 <!-- ============================================================ NAV -->
 <header class="nav" data-nav>
   <div class="nav__inner wrap">
-    <a class="brand" href="#overview" aria-label="Loan Underwriting Assistant, back to top">
+    <a class="brand" href="#overview" aria-label="Folio, back to top">
       <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
         <rect x="1" y="1" width="30" height="30" rx="7" fill="#3730A3"/>
         <path d="M9 10.5h14M9 15.5h9" stroke="#E7E8FB" stroke-width="2.2" stroke-linecap="round"/>
         <path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#E8B04B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span class="brand__name">Loan Underwriting <span class="brand__sub">Assistant</span></span>
+      <span class="brand__name">Folio</span>
     </a>
     <nav class="nav__links" aria-label="Sections" id="nav-menu">
       <a href="#overview">Overview</a>
@@ -56,9 +56,9 @@
   <div class="hero__bg" aria-hidden="true"></div>
   <div class="wrap hero__grid">
     <div class="hero__copy">
-      <p class="eyebrow eyebrow--dark">Multi-agent decision support for loan underwriting</p>
+      <p class="eyebrow eyebrow--dark">Folio · AI Loan Underwriting Assistant</p>
       <h1 id="hero-title" class="hero__title">Intelligent underwriting. <em>Informed decisions.</em></h1>
-      <p class="hero__lede">An AI-powered loan underwriting assistant that combines intelligent document processing, multi-agent reasoning, financial analysis, fraud detection and human oversight to support transparent and efficient lending decisions.</p>
+      <p class="hero__lede">Folio is an AI Loan Underwriting Assistant that combines intelligent document processing, multi-agent reasoning, financial analysis, fraud detection and human oversight to support transparent and efficient lending decisions.</p>
       <div class="hero__actions">
         <a class="btn btn--light" href="http://localhost:8501" data-workbench-link>
           Launch application
@@ -558,9 +558,9 @@ document_dossier_events uploads and recovery">
 <section class="section showcase" aria-labelledby="show-title">
   <div class="wrap">
     <div class="section-head section-head--center">
-      <p class="eyebrow">Inside the workbench</p>
+      <p class="eyebrow">Inside Folio</p>
       <h2 id="show-title" class="h2">The application, <em>as it runs today.</em></h2>
-      <p class="lede">Screenshots of the Streamlit workbench connected to the FastAPI backend, using the synthetic test applicants.</p>
+      <p class="lede">Screenshots of Folio running on its FastAPI backend, using the synthetic test applicants.</p>
     </div>
 
     <div class="frame">
@@ -573,7 +573,7 @@ document_dossier_events uploads and recovery">
         <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-intake" data-shot="intake" tabindex="-1">Applicant intake</button>
         <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-case" data-shot="case" tabindex="-1">Case summary</button>
         <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-documents" data-shot="documents" tabindex="-1">Documents</button>
-        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-analysis" data-shot="analysis" tabindex="-1">Analysis</button>
+        <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-analysis" data-shot="analysis" tabindex="-1">Agent analysis</button>
         <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-review" data-shot="review" tabindex="-1">Review queue</button>
         <button role="tab" aria-selected="false" aria-controls="shot-panel" id="tab-audit" data-shot="audit" tabindex="-1">Workflow &amp; audit</button>
       </div>
@@ -613,10 +613,10 @@ document_dossier_events uploads and recovery">
     <div class="section-head">
       <p class="eyebrow">Technology</p>
       <h2 id="tech-title" class="h2">Built on a <em>small, verifiable</em> stack.</h2>
-      <p class="lede">Every item below is in <span class="mono">requirements.txt</span> or the code. Nothing here needs a cloud service to run; the LLM providers are optional.</p>
+      <p class="lede">Every item below is in <span class="mono">requirements.txt</span>, <span class="mono">folio/package.json</span> or the code. Nothing here needs a cloud service to run; the LLM providers are optional.</p>
     </div>
     <div class="stack">
-      <div class="stack__row reveal"><h3>Frontend</h3><p><b>Streamlit</b> workbench with a custom theme. This page: HTML, CSS and vanilla JavaScript, no build step.</p></div>
+      <div class="stack__row reveal"><h3>Frontend</h3><p>Folio is built with <b>React</b> and <b>TypeScript</b>; the earlier <b>Streamlit</b> interface is still included. This page: HTML, CSS and vanilla JavaScript, no build step.</p></div>
       <div class="stack__row reveal"><h3>Backend and API</h3><p><b>FastAPI</b> on <b>Uvicorn</b>, versioned <span class="mono">/api/v1</span> routes, <b>Pydantic</b> v2 and pydantic-settings, <b>httpx</b> client in the workbench.</p></div>
       <div class="stack__row reveal"><h3>Multi-agent orchestration</h3><p><b>LangGraph</b> <span class="mono">StateGraph</span> with parallel branches, interrupts and <b>langgraph-checkpoint-sqlite</b>.</p></div>
       <div class="stack__row reveal"><h3>Large language models</h3><p><b>Groq</b> (<span class="mono">openai/gpt-oss-20b</span>, OpenAI-compatible SDK) and <b>Google Gemini</b> (<span class="mono">gemini-3.1-flash-lite</span>, google-genai), behind one ProviderManager with structured output and a budget ledger.</p></div>
@@ -654,7 +654,7 @@ document_dossier_events uploads and recovery">
   <div class="wrap cta__inner">
     <div class="cta__about">
       <p class="eyebrow eyebrow--dark">About the project</p>
-      <p>AI Loan Underwriting Assistant is an AIML engineering mini project: <i>a multi-agent agentic AI system for faster loan processing</i>. It is a local engineering prototype. All applicants, documents and model training data are synthetic, and the model metrics apply only to that synthetic data.</p>
+      <p>Folio is an AI Loan Underwriting Assistant, built as an AIML engineering mini project: <i>a multi-agent agentic AI system for faster loan processing</i>. It is a local engineering prototype. All applicants, documents and model training data are synthetic, and the model metrics apply only to that synthetic data.</p>
     </div>
     <h2 id="cta-title" class="cta__title">From complex documents to <em>informed lending decisions.</em></h2>
     <div class="cta__actions">
@@ -680,9 +680,9 @@ document_dossier_events uploads and recovery">
           <path d="M9 10.5h14M9 15.5h9" stroke="#E7E8FB" stroke-width="2.2" stroke-linecap="round"/>
           <path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#E8B04B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="brand__name">Loan Underwriting <span class="brand__sub">Assistant</span></span>
+        <span class="brand__name">Folio</span>
       </a>
-      <p>A multi-agent decision-support prototype for loan underwriting: document intelligence, deterministic policy, a local risk model, optional LLM advice and mandatory human review.</p>
+      <p>An AI Loan Underwriting Assistant: document intelligence, deterministic policy, a local risk model, optional LLM advice and mandatory human review.</p>
     </div>
     <nav aria-label="Footer: sections">
       <h3>Explore</h3>
@@ -698,7 +698,7 @@ document_dossier_events uploads and recovery">
     </nav>
     <nav aria-label="Footer: technology">
       <h3>Built with</h3>
-      <span>FastAPI · Streamlit</span><span>LangGraph · Pydantic</span><span>scikit-learn</span><span>PyMuPDF · Tesseract</span><span>SQLite · Alembic</span>
+      <span>FastAPI · React</span><span>LangGraph · Pydantic</span><span>scikit-learn</span><span>PyMuPDF · Tesseract</span><span>SQLite · Alembic</span>
     </nav>
   </div>
   <div class="wrap footer__base">

@@ -1,6 +1,6 @@
 # Landing page
 
-The public introduction to the AI Loan Underwriting Assistant. It is plain HTML, CSS and JavaScript with no build step and no npm dependencies. Fonts (Geist, Geist Mono, Instrument Serif) load from Google Fonts with system fallbacks.
+The public introduction to Folio, an AI Loan Underwriting Assistant. It is plain HTML, CSS and JavaScript with no build step and no npm dependencies. Fonts (Geist, Geist Mono, Instrument Serif) load from Google Fonts with system fallbacks.
 
 ## Run it
 
@@ -36,7 +36,7 @@ Without the API, any static server works and the buttons fall back to the value 
 | `main.js` | Navigation, scroll reveal, the hero case animation, the architecture explorer (node data in `NODES`, edges in `EDGES`), the How It Works stage card and the screenshot tabs. |
 | `landing-config.js` | Static default for the workbench URL. The API answers this path from settings; the Vercel build writes it from `WORKBENCH_URL`. |
 | `vercel.json`, `build.sh` | Vercel build: copies the page to `dist/` and sets the Launch links. |
-| `assets/screens/*.webp` | Workbench screenshots for the showcase: `overview`, `intake`, `case`, `documents`, `analysis`, `review`, `audit`. Capture at 1440 × 900. A missing file shows a note instead of a broken image. |
+| `assets/screens/*.webp` | Folio screenshots for the showcase: `overview`, `intake`, `case`, `documents`, `analysis`, `review`, `audit`. Capture at 1440 × 900. A missing file shows a note instead of a broken image. |
 
 ## Keeping it accurate
 

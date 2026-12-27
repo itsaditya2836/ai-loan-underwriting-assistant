@@ -1,4 +1,4 @@
-"""Database abstraction module for the Loan Underwriting Assistant.
+"""Database abstraction module for Folio.
 
 Provides clean connection management to the underlying database (SQLite for
 the prototype phase). Modular design allows seamless replacement with PostgreSQL

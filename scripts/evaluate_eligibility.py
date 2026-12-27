@@ -1,4 +1,4 @@
-"""Eligibility Evaluation Script for AI Loan Underwriting Assistant.
+"""Eligibility Evaluation Script for Folio.
 
 Evaluates Stage 4 Underwriting Eligibility across:
 1. All 30 ingested applicant document packages (APP0001 - APP0030) using Stage 3 intake.

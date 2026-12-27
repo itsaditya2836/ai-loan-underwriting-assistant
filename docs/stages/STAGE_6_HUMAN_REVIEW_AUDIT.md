@@ -1,6 +1,6 @@
 # STAGE 6 — HUMAN UNDERWRITER REVIEW & AUDIT
 
-**Project:** AI Loan Underwriting Assistant  
+**Project:** Folio, an AI Loan Underwriting Assistant  
 **Stage:** Stage 6 — Human Underwriter Review & Audit  
 **Status:** **COMPLETE**  
 **Governance Model:** Human-in-the-Loop Underwriting with Immutable Append-Only AI & Human Audit Ledgers

@@ -1,4 +1,4 @@
-/* AI Loan Underwriting Assistant: landing page behaviour.
+/* Folio: landing page behaviour.
    No dependencies. Every effect has a static fallback and honours reduced motion. */
 (() => {
   "use strict";
@@ -504,13 +504,13 @@
 
   /* ------------------------------------------------------------ application showcase */
   const SHOTS = {
-    overview: { file: "overview", url: "Overview", caption: "Dashboard: the work queue, cases that need attention and recent decisions for the signed-in role.", alt: "Workbench dashboard with case counts and a list of cases that need attention" },
-    intake: { file: "intake", url: "New application", caption: "Applicant intake: a four-step form for the loan officer: applicant details, financials, supporting PDFs, then review and submit.", alt: "New application form at step 1 of 4, applicant details" },
+    overview: { file: "overview", url: "Overview", caption: "Overview: the amount requested, the review workload, risk distribution and the cases that need attention first.", alt: "Folio overview with case counts, a risk distribution chart and priority reviews" },
+    intake: { file: "intake", url: "New application", caption: "Applicant intake: a four-step form for the loan officer: applicant details, financials, supporting PDFs, then confirm.", alt: "New application form at step 1 of 4, applicant details" },
     case: { file: "case", url: "Case · Summary", caption: "Case summary: recommendation, risk gauge, policy and FOIR tiles, and form versus document figures in one view.", alt: "Case summary page with recommendation, risk gauge and comparison tiles" },
-    documents: { file: "documents", url: "Case · Documents", caption: "Documents: every uploaded file with its origin, detected type, processing status and the run that used it, plus the required-document checklist.", alt: "Documents tab listing four classified PDFs and the package status" },
-    analysis: { file: "analysis", url: "Case · Analysis", caption: "Analysis: eligibility, risk, fraud and verification results side by side, then the recorded findings grouped by why human review is needed.", alt: "Analysis tab with evaluation details and grouped findings" },
-    review: { file: "review", url: "Review queue", caption: "Review queue: cases waiting for a human decision, most urgent first, with the AI recommendation, risk and the triggers behind it.", alt: "Underwriter review queue listing three pending cases" },
-    audit: { file: "audit", url: "Case · Workflow and audit", caption: "Workflow and audit: the LangGraph thread and stage, the human review status, and each specialist's non-authoritative LLM advisory.", alt: "Workflow and audit panel with thread status and specialist advisories" },
+    documents: { file: "documents", url: "Case · Documents", caption: "Documents: the original page beside the extracted values, with every mismatch marked.", alt: "Document viewer showing a bank statement beside extracted fields marked as mismatches" },
+    analysis: { file: "analysis", url: "Case · Agents", caption: "Agent analysis: each stage of the workflow with its status, and the recorded result of the stage you select.", alt: "Agent workflow diagram with the credit risk stage selected" },
+    review: { file: "review", url: "Review queue", caption: "Review queue: cases waiting for a human decision, most urgent first, with the AI recommendation and the risk on documents and on the form.", alt: "Review queue listing pending cases with loan amount, recommendation and risk" },
+    audit: { file: "audit", url: "Case · Activity", caption: "Workflow and audit: the case timeline, and the thread, run and checkpoint behind it.", alt: "Case timeline beside trace details for the workflow run" },
   };
   const tabs = $$("[data-shot]");
   const img = $("[data-shot-img]");

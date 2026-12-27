@@ -128,7 +128,7 @@ function App() {
       <section>
         <Brand />
         <div>
-          <small>LOAN UNDERWRITING</small>
+          <small>AI LOAN UNDERWRITING ASSISTANT</small>
           <h1>
             Every decision
             <br />

@@ -146,7 +146,7 @@ def _on_nav_change() -> None:
 def configure_page() -> None:
     """Configure Streamlit page metadata once at the application entry point."""
     st.set_page_config(
-        page_title="AI Loan Underwriting Assistant",
+        page_title="Folio · AI Loan Underwriting Assistant",
         layout="wide",
         initial_sidebar_state="auto",
     )
@@ -159,8 +159,8 @@ def _render_brand() -> None:
         <div class="bank-brand">
             <div class="bank-brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#2453C9"/><path d="M9 10.5h14M9 15.5h9" stroke="#E6EDFB" stroke-width="2.2" stroke-linecap="round"/><path d="M9.5 21.2l2.8 2.8 5.6-5.6" fill="none" stroke="#F2B544" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div>
-                <div class="bank-brand-name">Loan Underwriting</div>
-                <div class="bank-brand-sub">Decision-support workbench</div>
+                <div class="bank-brand-name">Folio</div>
+                <div class="bank-brand-sub">AI Loan Underwriting Assistant</div>
             </div>
         </div>
         """,

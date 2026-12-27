@@ -1,4 +1,4 @@
-"""Synthetic Applicant Dataset Generator for AI Loan Underwriting Assistant.
+"""Synthetic Applicant Dataset Generator for Folio.
 
 Generates 100 realistic, logically consistent, reproducible synthetic applicant profiles
 for personal and home loan underwriting prototype testing.

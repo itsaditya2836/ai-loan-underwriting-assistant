@@ -1,6 +1,6 @@
 # STAGE 8 — PRODUCTION READINESS, SECURITY HARDENING & FINAL VALIDATION
 
-**Project:** AI Loan Underwriting Assistant  
+**Project:** Folio, an AI Loan Underwriting Assistant  
 **Stage:** Stage 8 — Production Readiness, Security Hardening & Final Validation  
 **Readiness Classification:** **`READY FOR CONTROLLED TESTING`**
 

@@ -79,8 +79,8 @@ def create_app() -> FastAPI:
     is_dev = settings.app_env.strip().lower() == "development"
 
     application = FastAPI(
-        title="AI Loan Underwriting Assistant API",
-        description="Backend API for the AI Loan Underwriting Assistant with authentication, RBAC, and audit.",
+        title="Folio API",
+        description="Backend API for Folio, an AI Loan Underwriting Assistant, with authentication, RBAC, and audit.",
         version="1.0.0",
         lifespan=lifespan,
         docs_url="/api/docs" if is_dev else None,

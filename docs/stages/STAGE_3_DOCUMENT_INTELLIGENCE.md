@@ -2,7 +2,7 @@
 
 ## Overview
 
-Stage 3 implements a deterministic, local **Document Intelligence & Document Intake Pipeline** for the **AI Loan Underwriting Assistant**. It validates input PDFs, inspects documents page-by-page to separate digital text pages from scanned or blank pages, applies targeted local Pillow preprocessing and Tesseract OCR only where needed, classifies supported underwriting documents via multi-signal scoring, extracts context-grounded fields with domain validation, tracks per-page provenance and heuristic confidence, and surfaces missing/invalid/ambiguous/duplicate evidence without fabricating missing financial values.
+Stage 3 implements a deterministic, local **Document Intelligence & Document Intake Pipeline** for **Folio**, an AI Loan Underwriting Assistant. It validates input PDFs, inspects documents page-by-page to separate digital text pages from scanned or blank pages, applies targeted local Pillow preprocessing and Tesseract OCR only where needed, classifies supported underwriting documents via multi-signal scoring, extracts context-grounded fields with domain validation, tracks per-page provenance and heuristic confidence, and surfaces missing/invalid/ambiguous/duplicate evidence without fabricating missing financial values.
 
 > **Scope Notice:**  
 > Stage 3 performs document intelligence and evidence verification only. It does **not** alter Stage 4 eligibility thresholds, Stage 5 risk model features, or Stage 8 decisioning rules, and introduces zero external LLMs or cloud OCR APIs.

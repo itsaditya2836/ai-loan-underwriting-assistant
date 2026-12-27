@@ -301,7 +301,7 @@ def evaluate_models(
     )
 
     print("=" * 72)
-    print("AI LOAN UNDERWRITING — HONEST RISK MODEL EVALUATION REPORT")
+    print("FOLIO — HONEST RISK MODEL EVALUATION REPORT")
     print("=" * 72)
     print(f"Model Artifact   : {model_path} ({metadata.get('model_version')})")
     print(

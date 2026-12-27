@@ -1,4 +1,4 @@
-"""Streamlit UI Shell for AI Loan Underwriting Assistant.
+"""Streamlit UI Shell for Folio, an AI Loan Underwriting Assistant.
 
 Serves as the decision-support dashboard for loan officers.
 Stage 1: Displays UI layout skeleton with clear placeholders for future stages.
@@ -8,7 +8,7 @@ import streamlit as st
 
 # Page Configuration
 st.set_page_config(
-    page_title="AI Loan Underwriting Assistant",
+    page_title="Folio · AI Loan Underwriting Assistant",
     page_icon="🏦",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -52,7 +52,7 @@ st.markdown(
 
 # Header Section
 st.markdown(
-    '<div class="main-title">🏦 AI Loan Underwriting Assistant</div>',
+    '<div class="main-title">🏦 Folio</div>',
     unsafe_allow_html=True,
 )
 st.markdown(
@@ -91,7 +91,7 @@ with st.sidebar:
     st.info("Environment: Development\n\nDatabase: SQLite (Connected)")
 
     st.markdown("---")
-    st.caption("AI Loan Underwriting Assistant v0.1.0\nStage 1: Project Setup")
+    st.caption("Folio v0.1.0\nStage 1: Project Setup")
 
 # Dashboard Layout: Tabs for organized view of the 10 core sections
 tab1, tab2, tab3, tab4, tab5 = st.tabs(

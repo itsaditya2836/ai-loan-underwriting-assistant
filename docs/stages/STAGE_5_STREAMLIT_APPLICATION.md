@@ -1,6 +1,6 @@
 # STAGE 5 — COMPLETE STREAMLIT APPLICATION
 
-**Project:** AI Loan Underwriting Assistant  
+**Project:** Folio, an AI Loan Underwriting Assistant  
 **Stage:** Stage 5 — Complete Streamlit Application (UI & Application Workflow Completion)  
 **Status:** **COMPLETE**  
 **Governance Model:** Human-in-the-Loop (HITL) Decision Support (Read-Only Advisory Recommendation)

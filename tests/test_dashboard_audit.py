@@ -292,7 +292,7 @@ def test_streamlit_page_config_called_once_at_entrypoint(monkeypatch):
     monkeypatch.setattr(st, "set_page_config", lambda **kwargs: calls.append(kwargs))
     dashboard.configure_page()
     assert len(calls) == 1
-    assert calls[0]["page_title"] == "AI Loan Underwriting Assistant"
+    assert calls[0]["page_title"] == "Folio · AI Loan Underwriting Assistant"
 
 
 def test_cli_verification_entrypoint_runs_without_streamlit_config(monkeypatch):

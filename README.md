@@ -2,7 +2,9 @@
 
 <img src="docs/images/mark.svg" width="60" alt="">
 
-# AI Loan Underwriting Assistant
+# Folio
+
+### An AI Loan Underwriting Assistant
 
 **Does the loan application match the evidence?**<br>
 Specialist agents read the documents, check them against the form, and explain what they found.<br>
@@ -44,7 +46,7 @@ Answering them means opening every salary slip, bank statement and ID, copying f
 - **Reasons get lost.** If the checks aren't recorded, it is hard to explain later why a loan was approved or refused.
 - **Handing it all to an AI is not the answer.** A language model can invent a number or a justification, and nobody can audit that.
 
-This project automates the reading, comparing and calculating, shows the evidence behind every finding, and leaves the judgement to a person.
+Folio automates the reading, comparing and calculating, shows the evidence behind every finding, and leaves the judgement to a person.
 
 ## One case, start to finish
 
@@ -61,7 +63,7 @@ Priya Kulkarni, a synthetic applicant, asks for **₹15,00,000 over 60 months**.
 
 Using the document figures, EMIs would take **54.3%** of her income instead of 32.2%, and her risk score rises from **33 (low)** to **51 (medium)**.
 
-She still passes the policy rules, so a simple rules engine would let her through. The assistant recommends **manual review** instead, lists the three discrepancies, and waits for an underwriter.
+She still passes the policy rules, so a simple rules engine would let her through. Folio recommends **manual review** instead, lists the three discrepancies, and waits for an underwriter.
 
 <br clear="both">
 
@@ -131,7 +133,7 @@ flowchart TB
     class A,Z edge
 ```
 
-An orchestrator built on LangGraph runs six specialist agents, three of them in parallel. It saves a checkpoint after each step, so a case can wait for its reviewer and then continue from where it stopped.
+Folio's orchestrator, built on LangGraph, runs six specialist agents, three of them in parallel. It saves a checkpoint after each step, so a case can wait for its reviewer and then continue from where it stopped.
 
 **What decides what**
 
@@ -169,8 +171,8 @@ To see the case above, sign in as **Underwriter** and search for `APP9605`.
 <br>
 
 ```sh
-docker build -t underwriting-demo .
-docker run --rm -p 127.0.0.1:7860:7860 underwriting-demo
+docker build -t folio .
+docker run --rm -p 127.0.0.1:7860:7860 folio
 ```
 
 Open <http://127.0.0.1:7860/> and choose **Launch application**. See the [deployment guide](docs/DEPLOYMENT.md) for hosting.
@@ -233,7 +235,7 @@ CI runs more than 1,100 offline tests on every push to `main`, along with lintin
 
 ## Limits
 
-This is an academic project, not a lending product. Please don't use it for real applicants.
+Folio is an academic project, not a lending product. Please don't use it for real applicants.
 
 - **Every applicant and document is synthetic.** The risk model was trained on 100 generated profiles, so its scores say nothing about real borrowers. [Model and methodology](docs/MODEL_AND_METHODOLOGY.md)
 - **The credit score is self-declared.** No credit bureau is connected.

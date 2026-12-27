@@ -1,5 +1,6 @@
 # STAGE 8 — DECISION & REASONING AGENT
 
+**Project:** Folio  
 **Project Title:** AI Loan Underwriting Assistant: A Multi-Agent Agentic AI System for Faster Loan Processing  
 **Stage:** Stage 8 — Decision & Reasoning Agent  
 **Status:** COMPLETE (Stage 9 Dashboard & Audit Trail implemented subsequently)  

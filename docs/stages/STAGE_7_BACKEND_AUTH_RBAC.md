@@ -1,6 +1,6 @@
 # STAGE 7 — BACKEND ARCHITECTURE, AUTHENTICATION, RBAC & EXTERNAL INTEGRATIONS
 
-**Project:** AI Loan Underwriting Assistant  
+**Project:** Folio, an AI Loan Underwriting Assistant  
 **Stage:** Stage 7 — Backend Architecture, Authentication, RBAC & External Integrations  
 **Status:** **COMPLETE**
 

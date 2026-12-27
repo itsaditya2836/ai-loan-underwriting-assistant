@@ -1,6 +1,6 @@
-# Deploying the public demo
+# Deploying the Folio demo
 
-The landing page runs on **Vercel** as a static site. The workbench (FastAPI, Streamlit, Tesseract OCR and the risk model) runs in one Docker container as a free **Render** web service. Visitors read the landing page, press Launch application, and land on the workbench's sign-in card with one-click demo accounts.
+The landing page runs on **Vercel** as a static site. Folio itself (FastAPI, Streamlit, Tesseract OCR and the risk model) runs in one Docker container as a free **Render** web service. Visitors read the landing page, press Launch application, and land on the workbench's sign-in card with one-click demo accounts.
 
 ```
 Vercel (landing/)  ──Launch──▶  https://loan-underwriting-demo.onrender.com/?view=signin

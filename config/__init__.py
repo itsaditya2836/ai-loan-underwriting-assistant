@@ -1,4 +1,4 @@
-"""Configuration package for AI Loan Underwriting Assistant."""
+"""Configuration package for Folio."""
 
 from config.settings import Settings, get_settings
 

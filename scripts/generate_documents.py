@@ -1,4 +1,4 @@
-"""Realistic Sample Loan Document Generator for AI Loan Underwriting Assistant.
+"""Realistic Sample Loan Document Generator for Folio.
 
 Generates complete 4-document packages for applicants APP0001 through APP0030:
 1. Loan Application (loan_application.pdf)
