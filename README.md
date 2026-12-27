@@ -10,7 +10,7 @@
 Specialist agents read the documents, check them against the form, and explain what they found.<br>
 A human underwriter makes the decision.
 
-[![CI](https://github.com/itsaditya2836/ai-loan-underwriting-assistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/itsaditya2836/ai-loan-underwriting-assistant/actions/workflows/ci.yml)
+[![CI](https://github.com/itsaditya2836/folio-loan-underwriting/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/itsaditya2836/folio-loan-underwriting/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-102f30?logo=python&logoColor=abedbd)
 ![FastAPI](https://img.shields.io/badge/FastAPI-102f30?logo=fastapi&logoColor=abedbd)
 ![LangGraph](https://img.shields.io/badge/LangGraph-102f30?logo=langchain&logoColor=abedbd)
@@ -151,8 +151,8 @@ Folio's orchestrator, built on LangGraph, runs six specialist agents, three of t
 You need Python 3.11 or newer, Node.js 24, and [Tesseract](https://github.com/tesseract-ocr/tesseract) for scanned PDFs. No API keys are required.
 
 ```sh
-git clone https://github.com/itsaditya2836/ai-loan-underwriting-assistant.git
-cd ai-loan-underwriting-assistant
+git clone https://github.com/itsaditya2836/folio-loan-underwriting.git
+cd folio-loan-underwriting
 
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt

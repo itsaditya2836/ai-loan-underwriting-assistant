@@ -3,7 +3,7 @@
 (() => {
   "use strict";
 
-  const REPO = "https://github.com/itsaditya2836/ai-loan-underwriting-assistant/blob/main/";
+  const REPO = "https://github.com/itsaditya2836/folio-loan-underwriting/blob/main/";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
